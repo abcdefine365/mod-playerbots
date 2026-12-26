@@ -723,9 +723,9 @@ bool StrandAction::Execute(Event /*event*/)
 
     if (attacking)
     {
-        // A use packet does not guarantee a charge. Leave this group of piles before another attempt.
+        // Nearby piles have overlapping search areas. Clear both radii before retrying a failed pickup.
         bool const carrying = bot->HasAura(ChargeAura);
-        if (_lastPickup && (carrying || bot->GetExactDist2d(*_lastPickup) > PickupRange))
+        if (_lastPickup && (carrying || bot->GetExactDist2d(*_lastPickup) > 2.0f * PickupRange))
             _lastPickup.reset();
 
         if (!carrying && !_lastPickup && bg.GetStartTime() >= _nextCharge && bot->GetExactDist(objective) > PickupRange)
