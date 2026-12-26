@@ -62,6 +62,19 @@ bool Clickable(GameObject* object)
            !object->HasGameObjectFlag(GO_FLAG_IN_USE);
 }
 
+// A combat flag can outlast the fight at the previous gate. Follow a passing engine if it is safe
+// to leave the skirmish. Do not stop a cast, drop a target or pull a healer off the group.
+bool CanRejoin(Player* guard, Creature* engine, float distance)
+{
+    if (distance < 10.0f || distance > 65.0f || !guard->getAttackers().empty() || guard->GetHealthPct() < 55.0f ||
+        PlayerbotAI::IsHeal(guard) || guard->IsNonMeleeSpellCast(false))
+        return false;
+
+    Unit* victim = guard->GetVictim();
+    return !victim || (victim->GetVictim() != guard && victim->GetVictim() != engine &&
+                       !victim->IsWithinDistInMap(engine, EscortLeash));
+}
+
 Unit* InterceptTarget(Player* guard, Creature* engine)
 {
     Unit* victim = guard->GetVictim();
@@ -308,15 +321,18 @@ struct StrandPlan final : DataMap::Base
                 if (member->GetTeamId() != state.attackers || orders.contains(id) || Front(member) != lane)
                     continue;
                 float const distance = member->GetExactDist(engine);
+                auto const last = previous.find(id);
+                bool const following =
+                    last != previous.end() && (last->second.escort == guid || last->second.rendezvous == guid);
                 bool const intercept = seat && distance <= 45.0f && InterceptTarget(member, engine);
                 if (distance >= EscortRange || (!seat && (distance > 75.0f || member->IsInCombat())) ||
                     (distance > EscortLeash && !intercept &&
-                     (member->IsInCombat() || member->GetVictim() || member->IsNonMeleeSpellCast(false))))
+                     (member->IsInCombat() || member->GetVictim() || member->IsNonMeleeSpellCast(false)) &&
+                     !(seat && following && CanRejoin(member, engine, distance))))
                     continue;
 
-                auto const last = previous.find(id);
                 float cost = distance + (seat ? 0.0f : 15.0f);
-                if (last != previous.end() && (last->second.escort == guid || last->second.rendezvous == guid))
+                if (following)
                     cost -= EscortPreference;
                 if (distance < 20.0f)
                     cost -= 25.0f;
@@ -626,7 +642,7 @@ bool StrandAction::Escort(Creature* engine)
     }
 
     if (bot->GetVictim() || botAI->GetState() == BOT_STATE_COMBAT || bot->IsInCombat())
-        return false;
+        return CanRejoin(bot, engine, bot->GetExactDist(engine)) && Approach(engine->GetPosition(), 4.0f);
 
     // Stop an old objective route instead of passing the engine while waiting for the next survey.
     if (bot->GetExactDist(engine) <= 8.0f)
