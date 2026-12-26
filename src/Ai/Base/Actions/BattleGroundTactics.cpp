@@ -5,6 +5,15 @@
  */
 
 #include "BattleGroundTactics.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <mutex>
+#include <optional>
+#include <span>
+#include <tuple>
+
 #include "ArenaTeam.h"
 #include "ArenaTeamMgr.h"
 #include "BattleGroundJoinAction.h"
@@ -40,13 +49,7 @@
 #include "Timer.h"
 #include "Vehicle.h"
 #include "VehicleActions.h"
-#include <algorithm>
-#include <array>
-#include <cmath>
-#include <mutex>
-#include <optional>
-#include <span>
-#include <tuple>
+#include "World.h"
 
 // common bg positions
 constexpr float BG_OBJECTIVE_REACHED_DISTANCE = 4.0f;  // The bot is at the point when it is nearer than this distance
@@ -1786,6 +1789,7 @@ struct PointResponse final : DataMap::Base
     std::map<ObjectGuid, uint32> Orders;
     ObjectGuid Carrier;
     ObjectGuid Escort;
+    ObjectGuid Runner;
     std::optional<uint32> Recovery;
 
     struct Request
@@ -1916,6 +1920,48 @@ std::optional<Position> BasinResponse(BattlegroundAB* basin, Player* bot)
     return BasinBanner(it->second);
 }
 
+enum class EyePriority
+{
+    Towers,
+    Balanced,
+    Flag
+};
+
+EyePriority EyeScorePlan(BattlegroundEY* eye, TeamId team, GameObject* flag, float approach)
+{
+    uint32 owned = 0;
+    float delivery = FLT_MAX;
+    for (auto const& [point, object, trigger] : EY_AttackObjectives)
+    {
+        if (!eye->GetCapturePointInfo(point).IsUnderControl(team))
+            continue;
+        ++owned;
+        if (flag)
+            delivery = std::min(delivery, flag->GetExactDist(EY_NodePositions.at(point)));
+    }
+    if (!owned || !flag || !flag->isSpawned())
+        return EyePriority::Towers;
+
+    uint32 const configured = sWorld->getIntConfig(CONFIG_BATTLEGROUND_EYEOFTHESTORM_CAPTUREPOINTS);
+    uint32 const limit = configured ? configured : uint32(BG_EY_MAX_TEAM_SCORE);
+    uint32 const score = eye->GetTeamScore(team);
+    uint32 const remaining = limit - std::min(score, limit);
+    uint32 const income = BG_EY_TickPoints[owned - 1];
+    uint32 const bonus = BG_EY_FlagPoints[owned - 1];
+    // Estimate the trip at normal run speed. The capture spell adds time before the return leg.
+    float const seconds = (approach + delivery) / 7.0f + 8.0f;
+    uint32 const ticks = uint32(seconds / 2.0f);
+    if (income * ticks >= remaining)
+        return EyePriority::Towers;
+    if (bonus + income * ticks >= remaining || owned == EY_POINTS_MAX)
+        return EyePriority::Flag;
+
+    uint32 const extra = BG_EY_TickPoints[owned] - income;
+    if (bonus < extra * ticks)
+        return EyePriority::Towers;
+    return bonus >= 2 * extra * ticks ? EyePriority::Flag : EyePriority::Balanced;
+}
+
 std::optional<Position> EyeResponse(BattlegroundEY* eye, Player* bot)
 {
     if (!eye || eye->GetBgMap() != bot->GetMap() || !bot->IsAlive() || bot->GetGUID() == eye->GetFlagPickerGUID())
@@ -1998,7 +2044,54 @@ std::optional<Position> EyeResponse(BattlegroundEY* eye, Player* bot)
                          }
                          return true;
                      });
+
+        ObjectGuid const previous = plan->Runner;
+        plan->Runner.Clear();
+        if (ownsTower && eye->GetFlagState() == BG_EY_FLAG_STATE_ON_BASE)
+        {
+            GameObject* flag = eye->GetBGObject(BG_EY_OBJECT_FLAG_NETHERSTORM);
+            if (flag && flag->isSpawned())
+            {
+                float best = 260.0f;
+                for (auto const& ref : eye->GetBgMap()->GetPlayers())
+                {
+                    Player* member = ref.GetSource();
+                    if (!member || !member->IsInWorld() || !member->IsAlive() || member->IsBeingTeleported() ||
+                        member->GetTeamId() != team || member->IsInCombat() || member->IsNonMeleeSpellCast(false) ||
+                        plan->Orders.contains(member->GetGUID()))
+                        continue;
+                    PlayerbotAI* ai = GET_PLAYERBOT_AI(member);
+                    if (!ai || ai->HasGameClientMaster())
+                        continue;
+                    float const distance = member->GetExactDist(flag);
+                    float const cost = distance - (member->GetGUID() == previous ? 35.0f : 0.0f);
+                    if (cost >= best)
+                        continue;
+                    bool holdsPost = false;
+                    for (uint32 point = 0; point < EY_POINTS_MAX; ++point)
+                        if (eye->GetCapturePointInfo(point).IsUnderControl(team) &&
+                            member->GetExactDist(EY_NodePositions.at(point)) < BG_EY_POINT_RADIUS)
+                            holdsPost = true;
+                    if (holdsPost)
+                        continue;
+
+                    EyePriority const priority = EyeScorePlan(eye, team, flag, distance);
+                    if (priority == EyePriority::Flag || (priority == EyePriority::Balanced && distance < 120.0f))
+                    {
+                        best = cost;
+                        plan->Runner = member->GetGUID();
+                    }
+                }
+                if (plan->Runner && plan->Runner != previous)
+                    LOG_DEBUG("playerbots", "Eye {}: team {} sends flag runner at score {}", eye->GetInstanceID(),
+                              uint32(team), eye->GetTeamScore(team));
+            }
+        }
     }
+    if (plan->Runner == bot->GetGUID() && eye->GetFlagState() == BG_EY_FLAG_STATE_ON_BASE)
+        if (GameObject* flag = eye->GetBGObject(BG_EY_OBJECT_FLAG_NETHERSTORM); flag && flag->isSpawned())
+            return flag->GetPosition();
+
     auto const it = plan->Orders.find(bot->GetGUID());
     if (plan->Escort == bot->GetGUID() && picker)
     {
@@ -4670,7 +4763,9 @@ bool BGTactics::selectObjective(bool reset)
                 // 3. Pick up the flag
                 if (!foundObjective)
                 {
-                    if (GameObject* flag = bg->GetBGObject(BG_EY_OBJECT_FLAG_NETHERSTORM); flag && flag->isSpawned())
+                    if (GameObject* flag = bg->GetBGObject(BG_EY_OBJECT_FLAG_NETHERSTORM);
+                        flag && flag->isSpawned() &&
+                        EyeScorePlan(eyeOfTheStormBG, team, flag, bot->GetExactDist(flag)) != EyePriority::Towers)
                     {
                         pos.Set(flag->GetPositionX(), flag->GetPositionY(), flag->GetPositionZ(), flag->GetMapId());
                         foundObjective = true;
@@ -4725,7 +4820,8 @@ bool BGTactics::selectObjective(bool reset)
                         foundObjective = true;
                     }
                     else if (GameObject* flag = bg->GetBGObject(BG_EY_OBJECT_FLAG_NETHERSTORM);
-                             flag && flag->isSpawned())
+                             flag && flag->isSpawned() &&
+                             EyeScorePlan(eyeOfTheStormBG, team, flag, bot->GetExactDist(flag)) != EyePriority::Towers)
                     {
                         pos.Set(flag->GetPositionX(), flag->GetPositionY(), flag->GetPositionZ(), flag->GetMapId());
                         foundObjective = true;
