@@ -133,7 +133,9 @@ void WarsongStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode("bg active", {NextAction("bg check flag", ACTION_EMERGENCY + 1.0f)}));
     triggers.push_back(
         new TriggerNode("enemy flagcarrier near", {NextAction("attack enemy flag carrier", ACTION_RAID + 1.0f)}));
-    triggers.push_back(new TriggerNode("bg active", {NextAction("bg protect fc", ACTION_BG + 2.0f)}));
+    // A nearby escort must be able to resume following before routine actions consume the tick.
+    // Regroup and active interception still outrank the short follow.
+    triggers.push_back(new TriggerNode("bg active", {NextAction("bg protect fc", ACTION_HIGH + 0.5f)}));
     triggers.push_back(new TriggerNode("often", {NextAction("bg use buff", ACTION_BG)}));
     triggers.push_back(new TriggerNode("low health", {NextAction("bg use buff", ACTION_MOVE)}));
     triggers.push_back(new TriggerNode("low mana", {NextAction("bg use buff", ACTION_MOVE)}));
