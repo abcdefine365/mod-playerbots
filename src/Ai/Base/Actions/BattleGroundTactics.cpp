@@ -1833,10 +1833,10 @@ struct PointResponse final : DataMap::Base
                 float cost = distance - continuity;
                 if (request.SecondsLeft > 0.0f)
                 {
-                    if (distance < BG_EY_POINT_RADIUS)
+                    if (distance < float(BG_EY_POINT_RADIUS))
                         continue;
                     float const speed = std::max(1.0f, member->GetSpeed(MOVE_RUN));
-                    float const travel = (distance - BG_EY_POINT_RADIUS) / speed;
+                    float const travel = (distance - float(BG_EY_POINT_RADIUS)) / speed;
                     cost = travel * 7.0f - continuity;
                     if (travel > request.SecondsLeft)
                         cost += 80.0f;
@@ -2016,9 +2016,15 @@ std::optional<Position> EyeResponse(BattlegroundEY* eye, Player* bot)
                         continue;
                     PlayerbotAI* ai = GET_PLAYERBOT_AI(member);
                     float const distance = member->GetExactDist(carrier);
-                    if (ai && !ai->HasGameClientMaster() && distance < nearest)
+                    if (!ai || ai->HasGameClientMaster() || distance > 200.0f)
+                        continue;
+                    // Prefer a healer already within range of a wounded runner.
+                    bool const canHeal = distance < 35.0f && carrier->GetHealthPct() < 70.0f &&
+                                         PlayerbotAI::IsHeal(member) && member->IsWithinLOSInMap(carrier);
+                    float const cost = distance - (canHeal ? 25.0f : 0.0f);
+                    if (cost < nearest)
                     {
-                        nearest = distance;
+                        nearest = cost;
                         plan->Escort = member->GetGUID();
                     }
                 }
@@ -2038,7 +2044,7 @@ std::optional<Position> EyeResponse(BattlegroundEY* eye, Player* bot)
                          {
                              auto const& tower = eye->GetCapturePointInfo(point);
                              if (tower.IsUnderControl(team) &&
-                                 member->GetExactDist(EY_NodePositions.at(point)) < BG_EY_POINT_RADIUS &&
+                                 member->GetExactDist(EY_NodePositions.at(point)) < float(BG_EY_POINT_RADIUS) &&
                                  tower._playersCount[team] <= tower._playersCount[enemy] + 1)
                                  return false;
                          }
@@ -2070,7 +2076,7 @@ std::optional<Position> EyeResponse(BattlegroundEY* eye, Player* bot)
                     bool holdsPost = false;
                     for (uint32 point = 0; point < EY_POINTS_MAX; ++point)
                         if (eye->GetCapturePointInfo(point).IsUnderControl(team) &&
-                            member->GetExactDist(EY_NodePositions.at(point)) < BG_EY_POINT_RADIUS)
+                            member->GetExactDist(EY_NodePositions.at(point)) < float(BG_EY_POINT_RADIUS))
                             holdsPost = true;
                     if (holdsPost)
                         continue;
@@ -3347,11 +3353,18 @@ bool BGTactics::Execute(Event /*event*/)
                     return false;
                 return MoveTo(bot->GetMapId(), post->GetPositionX(), post->GetPositionY(), post->GetPositionZ());
             }
-            if (auto const support = EyeResponse(eye, bot); support && bot->GetExactDist(*support) > 12.0f)
+            if (auto const support = EyeResponse(eye, bot))
             {
+                if (bot->GetExactDist(*support) <= 12.0f)
+                {
+                    if (bot->isMoving() &&
+                        bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
+                        bot->StopMoving();
+                    return false;
+                }
                 PositionInfo& objective = context->GetValue<PositionMap&>("position")->Get()["bg objective"];
-                if (!objective.isSet() || objective.x != support->GetPositionX() ||
-                    objective.y != support->GetPositionY())
+                // A moving carrier should not restart the route on every update.
+                if (!objective.isSet() || support->GetExactDist(objective.x, objective.y, objective.z) > 8.0f)
                 {
                     objective.Set(support->GetPositionX(), support->GetPositionY(), support->GetPositionZ(),
                                   bot->GetMapId());
