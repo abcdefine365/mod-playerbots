@@ -1793,6 +1793,7 @@ struct PointResponse final : DataMap::Base
     ObjectGuid Escort;
     ObjectGuid Runner;
     std::optional<uint32> Recovery;
+    bool Regroup = false;
 
     struct Request
     {
@@ -2051,6 +2052,7 @@ std::optional<Position> EyeResponse(BattlegroundEY* eye, Player* bot)
         plan->Carrier = picker;
         plan->Escort.Clear();
         plan->Recovery.reset();
+        plan->Regroup = false;
         bool ownsTower = false;
         std::vector<PointResponse::Request> requests;
         // Count incoming pressure before the two-second capture bar update. Keep it separate from bar speed.
@@ -2101,15 +2103,28 @@ std::optional<Position> EyeResponse(BattlegroundEY* eye, Player* bot)
                 plan->Recovery = goal.point;
                 requests.push_back({goal.point, EY_NodePositions.at(goal.point), 3, true});
                 float nearest = 200.0f;
+                bool isolated = true;
+                bool threatened = false;
                 for (auto const& ref : eye->GetBgMap()->GetPlayers())
                 {
                     Player* member = ref.GetSource();
                     if (!member || member == carrier || !member->IsInWorld() || !member->IsAlive() ||
-                        member->GetTeamId() != team || member->IsBeingTeleported() || member->IsInCombat() ||
-                        member->IsNonMeleeSpellCast(false))
+                        member->IsBeingTeleported())
+                        continue;
+
+                    float const distance = member->GetExactDist(carrier);
+                    if (member->GetTeamId() != team)
+                    {
+                        if (distance < 60.0f && carrier->CanSeeOrDetect(member) &&
+                            carrier->IsValidAttackTarget(member) && carrier->IsWithinLOSInMap(member))
+                            threatened = true;
+                        continue;
+                    }
+                    if (distance < 30.0f)
+                        isolated = false;
+                    if (member->IsInCombat() || member->IsNonMeleeSpellCast(false))
                         continue;
                     PlayerbotAI* ai = GET_PLAYERBOT_AI(member);
-                    float const distance = member->GetExactDist(carrier);
                     if (!ai || ai->HasGameClientMaster() || distance > 200.0f)
                         continue;
                     // Prefer a healer already within range of a wounded runner.
@@ -2122,6 +2137,7 @@ std::optional<Position> EyeResponse(BattlegroundEY* eye, Player* bot)
                         plan->Escort = member->GetGUID();
                     }
                 }
+                plan->Regroup = isolated && threatened && plan->Escort && nearest < 150.0f;
                 LOG_DEBUG("playerbots", "Eye {}: team {} recover tower {} escort {}", eye->GetInstanceID(),
                           uint32(team), goal.point, bool(plan->Escort));
             }
@@ -3422,6 +3438,26 @@ bool BGTactics::Execute(Event /*event*/)
 
             if (getName() == "check flag" || (!goal.controlled && bot->IsInCombat()))
                 return false;
+
+            // Until a deposit opens, meet the assigned guard before running alone through a visible enemy.
+            if (!goal.controlled)
+            {
+                auto const* plan = bot->GetMap()->CustomData.Get<PointResponse>(
+                    bot->GetTeamId() == TEAM_ALLIANCE ? "playerbots.eye.alliance" : "playerbots.eye.horde");
+                if (plan && plan->Carrier == bot->GetGUID() && plan->Regroup && eye->GetStartTime() < plan->Next)
+                {
+                    Player* guard = ObjectAccessor::GetPlayer(eye->GetBgMap(), plan->Escort);
+                    if (guard && guard->IsAlive() && !guard->IsBeingTeleported() &&
+                        guard->GetTeamId() == bot->GetTeamId() && bot->GetExactDist(guard) > 25.0f &&
+                        MoveNear(guard, 8.0f, MovementPriority::MOVEMENT_COMBAT))
+                    {
+                        objective.Reset();
+                        LOG_DEBUG("playerbots", "Eye {}: team {} carrier regroups", eye->GetInstanceID(),
+                                  uint32(bot->GetTeamId()));
+                        return true;
+                    }
+                }
+            }
 
             bool const changed = !objective.isSet() || objective.x != area->x || objective.y != area->y;
             objective.Set(area->x, area->y, area->z, bot->GetMapId());
