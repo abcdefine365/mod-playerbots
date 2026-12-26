@@ -646,6 +646,21 @@ bool StrandAction::Escort(Creature* engine)
     if (bot->GetVictim() || botAI->GetState() == BOT_STATE_COMBAT || bot->IsInCombat())
         return CanRejoin(bot, engine, bot->GetExactDist(engine)) && Approach(engine->GetPosition(), 4.0f);
 
+    // A moving engine outruns a guard that stops at its last sampled position. Use the same open
+    // approach as its driver until the engine stops or the guard reaches the front of the group.
+    if (engine->isMoving() && engine->getAttackers().empty() && bot->GetExactDist(engine) < EscortLeash)
+    {
+        auto& bg = *bot->GetBattleground()->ToBattlegroundSA();
+        uint32 const front = StrandPlan::Get(bg).Front(bot);
+        if (front != BG_SA_TITAN_RELIC)
+        {
+            Position const goal = GatePoint(front, 5.0f);
+            float const remaining = engine->GetExactDist(goal);
+            if (remaining > 15.0f && bot->GetExactDist(goal) + 5.0f > remaining)
+                return Approach(goal, 3.0f);
+        }
+    }
+
     // Stop an old objective route instead of passing the engine while waiting for the next survey.
     if (bot->GetExactDist(engine) <= 8.0f)
     {
