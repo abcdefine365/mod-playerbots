@@ -270,11 +270,13 @@ void CheckBotTransport(Player* player)
         return;
 
     Transport* previous = player->GetTransport();
-    LOG_DEBUG("playerbots",
-              "Transport {}: {} deck check {} to {} offset {:.1f} {:.1f} {:.1f} moving {} mounted {} combat {}",
-              player->GetInstanceId(), player->GetName(), previous ? previous->GetEntry() : 0,
-              transport ? transport->GetEntry() : 0, player->GetTransOffsetX(), player->GetTransOffsetY(),
-              player->GetTransOffsetZ(), player->isMoving(), player->IsMounted(), player->IsInCombat());
+    LOG_DEBUG(
+        "playerbots",
+        "Transport {}: {} deck check {} to {} offset {:.1f} {:.1f} {:.1f} moving {} mounted {} combat {} motion {}",
+        player->GetInstanceId(), player->GetName(), previous ? previous->GetEntry() : 0,
+        transport ? transport->GetEntry() : 0, player->GetTransOffsetX(), player->GetTransOffsetY(),
+        player->GetTransOffsetZ(), player->isMoving(), player->IsMounted(), player->IsInCombat(),
+        uint32(player->GetMotionMaster()->GetCurrentMovementGeneratorType()));
     if (previous)
         previous->RemovePassenger(player, true);
 
