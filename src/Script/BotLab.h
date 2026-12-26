@@ -379,10 +379,18 @@ private:
                     // Use the same horizontal distance as the five-second evade checks in both boss scripts.
                     Position const& home = general->GetHomePosition();
                     Unit* victim = general->GetVictim();
+                    char const* kind = !victim              ? "none"
+                                       : victim->IsPlayer() ? "player"
+                                       : victim->IsPet()    ? "pet"
+                                                            : "other";
                     out << "{\"combat\":" << int(general->IsInCombat())
                         << ",\"evade\":" << int(general->IsInEvadeMode())
                         << ",\"distance\":" << general->GetDistance2d(home.GetPositionX(), home.GetPositionY())
-                        << ",\"victim\":\"" << (victim ? JsonEscape(victim->GetName()) : "") << "\"}";
+                        << ",\"victimType\":\"" << kind << '\"' << ",\"victim\":\""
+                        << (victim ? JsonEscape(victim->GetName()) : "") << '\"';
+                    if (victim)
+                        out << ",\"victimDistance\":" << victim->GetExactDist(home);
+                    out << '}';
                 }
                 else
                     out << "null";
@@ -512,6 +520,11 @@ private:
                 << ',' << (ai ? ai->GetRange("flee") : 0.0f) << ',' << (ai ? ai->GetRange("shoot") : 0.0f) << ']'
                 << ",\"vehicle\":" << (vehicle ? vehicle->GetEntry() : 0) << ",\"target\":\""
                 << (target ? JsonEscape(target->GetName()) : "") << "\"";
+            if (valley)
+                out << ",\"guardNode\":" << ValleyGeneralAction::GuardNode(match->ToBattlegroundAV(), player)
+                    << ",\"healer\":" << int(ai && PlayerbotAI::IsHeal(player))
+                    << ",\"tank\":" << int(ai && PlayerbotAI::IsTank(player))
+                    << ",\"targetEntry\":" << (target && target->IsCreature() ? target->GetEntry() : 0);
             if (hasFlag)
                 out << ",\"carryingFlag\":"
                     << (player->GetGUID() == firstCarrier || player->GetGUID() == secondCarrier ? "true" : "false");

@@ -1913,11 +1913,15 @@ struct ValleyGroup final : DataMap::Base
         return h ^ (h >> 13);
     }
 
+    static char const* Key(TeamId team)
+    {
+        return team == TEAM_ALLIANCE ? "playerbots.av.alliance" : "playerbots.av.horde";
+    }
+
     static ValleyGroup const& AtGeneral(BattlegroundAV* valley, TeamId team, Creature* general)
     {
         auto* map = valley->GetBgMap();
-        auto* group = map->CustomData.GetDefault<ValleyGroup>(team == TEAM_ALLIANCE ? "playerbots.av.alliance"
-                                                                                    : "playerbots.av.horde");
+        auto* group = map->CustomData.GetDefault<ValleyGroup>(Key(team));
         if (valley->GetStartTime() < group->Next)
             return *group;
 
@@ -2371,6 +2375,19 @@ std::optional<KeepOrder> GetKeepOrder(BattlegroundIC* island, Player* player)
     return KeepOrder{KeepPhase::Defend, goal};
 }
 }  // namespace
+
+int32 ValleyGeneralAction::GuardNode(BattlegroundAV const* valley, Player* member)
+{
+    // A sample must never refresh assignments or create a team cache.
+    TeamId const team = member->GetTeamId();
+    auto const* group = member->GetMap()->CustomData.Get<ValleyGroup>(ValleyGroup::Key(team));
+    if (group)
+        for (auto const& post : group->Posts)
+            if (post.Assigned(member->GetGUID()) && post.Contested(valley, team))
+                return static_cast<int32>(post.Node);
+
+    return -1;
+}
 
 bool ValleyGeneralAction::isUseful()
 {
