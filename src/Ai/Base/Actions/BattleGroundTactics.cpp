@@ -2030,6 +2030,23 @@ std::optional<Position> EyeResponse(BattlegroundEY* eye, Player* bot)
         plan->Recovery.reset();
         bool ownsTower = false;
         std::vector<PointResponse::Request> requests;
+        // Count incoming pressure before the two-second capture bar update. Keep it separate from bar speed.
+        std::array<int32, EY_POINTS_MAX> incoming{};
+        for (auto const& ref : eye->GetBgMap()->GetPlayers())
+        {
+            Player* member = ref.GetSource();
+            if (!member || !member->IsInWorld() || member->GetTeamId() != enemy || !member->IsAlive() ||
+                member->IsBeingTeleported() || !member->isMoving() || !member->CanCaptureTowerPoint())
+                continue;
+            for (uint32 point = 0; point < EY_POINTS_MAX; ++point)
+            {
+                auto const& center = EY_NodePositions.at(point);
+                float const range = member->GetExactDist(center);
+                if (range >= float(BG_EY_POINT_RADIUS) && range < 100.0f &&
+                    member->HasInArc(float(M_PI) / 2.0f, &center))
+                    ++incoming[point];
+            }
+        }
         for (uint32 point = 0; point < EY_POINTS_MAX; ++point)
         {
             auto const& tower = eye->GetCapturePointInfo(point);
@@ -2038,14 +2055,17 @@ std::optional<Position> EyeResponse(BattlegroundEY* eye, Player* bot)
             ownsTower = true;
             // Count eligible players from the capture bar. Stealth and invisibility do not move it.
             int32 const deficit = tower._playersCount[enemy] - tower._playersCount[team];
-            if (deficit > 0 || (!tower._playersCount[team] && !tower._playersCount[enemy]))
+            int32 const pressure = deficit + incoming[point];
+            bool const contested = tower._playersCount[enemy] || incoming[point];
+            if (pressure >= 0 && (contested || !tower._playersCount[team]))
             {
                 float const margin = team == TEAM_ALLIANCE ? tower._barStatus - BG_EY_PROGRESS_BAR_NEUTRAL_HIGH
                                                            : BG_EY_PROGRESS_BAR_NEUTRAL_LOW - tower._barStatus;
                 float const seconds =
                     2.0f * (1.0f + margin / std::clamp<int32>(deficit, 1, BG_EY_POINT_MAX_CAPTURERS_COUNT));
-                requests.push_back(
-                    {point, EY_NodePositions.at(point), uint32(std::clamp(deficit + 1, 1, 4)), deficit > 0, seconds});
+                // Extra cover lets the first arrivals survive focused fire at the edge of the tower.
+                uint32 const need = contested ? uint32(std::clamp(pressure + 2, 2, 4)) : 1u;
+                requests.push_back({point, EY_NodePositions.at(point), need, contested, seconds});
             }
         }
         // With no deposit available, send one guard to the runner and a separate group to the same tower.
@@ -2084,6 +2104,7 @@ std::optional<Position> EyeResponse(BattlegroundEY* eye, Player* bot)
             }
         }
 
+        auto const* posts = bot->GetMap()->CustomData.Get<BannerGuards<EY_POINTS_MAX>>("playerbots.eye.guards");
         plan->Assign(
             eye, team, requests,
             [&](Player* member)
@@ -2096,7 +2117,8 @@ std::optional<Position> EyeResponse(BattlegroundEY* eye, Player* bot)
                     auto const& tower = eye->GetCapturePointInfo(point);
                     if (tower.IsUnderControl(team) &&
                         member->GetExactDist(EY_NodePositions.at(point)) < float(BG_EY_POINT_RADIUS) &&
-                        tower._playersCount[team] <= tower._playersCount[enemy] + 1)
+                        ((posts && posts->guards[point] == member->GetGUID()) ||
+                         tower._playersCount[team] <= tower._playersCount[enemy] + incoming[point] + 1))
                         return false;
                 }
                 return true;
@@ -3409,6 +3431,9 @@ bool BGTactics::Execute(Event /*event*/)
             }
             if (auto const support = EyeResponse(eye, bot))
             {
+                if (!bot->IsMounted() && bot->GetExactDist(*support) > 85.0f && bot->IsOutdoors() &&
+                    botAI->DoSpecificAction("check mount state", Event(), true))
+                    return true;
                 if (bot->GetExactDist(*support) <= 12.0f)
                 {
                     if (bot->isMoving() &&
