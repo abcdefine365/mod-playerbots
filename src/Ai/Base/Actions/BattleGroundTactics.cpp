@@ -6802,6 +6802,15 @@ bool BGTactics::protectFC()
     Unit* target = AI_VALUE(Unit*, "current target");
     if ((!bot->IsInCombat() || !IsWsgEscortTargetAllowed(botAI, target)) && IsMovingAllowed(teamFC))
     {
+        // The follow action runs before the long route. Close a gap at riding speed when
+        // trailing a runner in open midfield, without delaying a guard already ahead.
+        float const direction = bot->GetTeamId() == TEAM_ALLIANCE ? 1.0f : -1.0f;
+        if (!botAI->HasGameClientMaster() && !bot->IsMounted() && !bot->IsInCombat() && !bot->GetVictim() &&
+            teamFC->GetPositionX() >= 1100.0f && teamFC->GetPositionX() <= 1350.0f &&
+            direction * (teamFC->GetPositionX() - bot->GetPositionX()) > 30.0f && bot->IsOutdoors() &&
+            botAI->DoSpecificAction("check mount state", Event(), true))
+            return true;
+
         if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
         {
             auto* follow = static_cast<FollowMovementGenerator<Player>*>(bot->GetMotionMaster()->top());
