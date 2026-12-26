@@ -1524,12 +1524,16 @@ void TryIsleJump(BattlegroundIC* island, Player* player, MotionTransport* ship, 
     uint32 const now = island->GetStartTime();
     if (now >= flight.NextAimLog)
     {
+        auto const goal = player->movespline->FinalDestination();
         LOG_DEBUG(
             "playerbots",
-            "Isle {}: {} jump check deck {:.1f} {:.1f} {:.1f}, mounted {} stopped {} combat {} rooted {} casting {}",
+            "Isle {}: {} jump check deck {:.1f} {:.1f} {:.1f}, mounted {} stopped {} combat {} rooted {} casting {} "
+            "motion {} local {} goal {:.1f} {:.1f} {:.1f}",
             island->GetInstanceID(), player->GetName(), player->GetTransOffsetX(), player->GetTransOffsetY(),
             player->GetTransOffsetZ(), player->IsMounted(), player->IsStopped(), player->IsInCombat(),
-            player->HasUnitState(UNIT_STATE_NOT_MOVE), player->IsNonMeleeSpellCast(false));
+            player->HasUnitState(UNIT_STATE_NOT_MOVE), player->IsNonMeleeSpellCast(false),
+            uint32(player->GetMotionMaster()->GetCurrentMovementGeneratorType()), player->movespline->onTransport,
+            goal.x, goal.y, goal.z);
         flight.NextAimLog = now + 10 * IN_MILLISECONDS;
     }
 
@@ -1979,6 +1983,8 @@ bool IsleGunshipAction::UpdateDrop(Player* player)
     if (!player->movespline->Finalized())
         return true;
 
+    LOG_DEBUG("playerbots", "Isle {}: {} ends descent after {} ms, trigger {} open {}", island->GetInstanceID(),
+              player->GetName(), elapsed, player->HasAura(ParachuteTrigger), open);
     MovementInfo movement = player->m_movementInfo;
     movement.pos.Relocate(player->GetPosition());
     player->HandleFall(movement);
@@ -2167,7 +2173,8 @@ bool IsleGunshipAction::Execute(Event /*event*/)
                               "Isle {}: {} falls after losing gunship deck at {:.1f}, ground {:.1f}, "
                               "off deck {} ms, trigger {} open {}",
                               island->GetInstanceID(), bot->GetName(), bot->GetPositionZ(), ground.GetPositionZ(),
-                              now - flight.LostDeckAt, bot->HasAura(ParachuteTrigger), bot->HasAura(SPELL_PARACHUTE_IC));
+                              now - flight.LostDeckAt, bot->HasAura(ParachuteTrigger),
+                              bot->HasAura(SPELL_PARACHUTE_IC));
                     return true;
                 }
             }
