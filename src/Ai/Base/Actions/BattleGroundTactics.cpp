@@ -1826,11 +1826,15 @@ struct PointResponse final : DataMap::Base
             {
                 Request const& request = requests[i];
                 float const distance = member->GetExactDist(request.Center);
-                if (distance > 350.0f || distance < 12.0f)
+                bool const rescue = request.Urgent && bg->ToBattlegroundAB();
+                // A mounted responder can cross the Basin before a contested banner becomes occupied.
+                if (distance > (rescue ? 520.0f : 350.0f) || distance < 12.0f)
                     continue;
 
                 float const continuity = last != previous.end() && last->second == request.Point ? 45.0f : 0.0f;
                 float cost = distance - continuity;
+                if (rescue)
+                    cost = distance * 7.0f / std::max(1.0f, member->GetSpeed(MOVE_RUN)) - continuity;
                 if (request.SecondsLeft > 0.0f)
                 {
                     if (distance < float(BG_EY_POINT_RADIUS))
@@ -1841,7 +1845,7 @@ struct PointResponse final : DataMap::Base
                     if (travel > request.SecondsLeft)
                         cost += 80.0f;
                 }
-                candidates.emplace_back(cost + (request.Urgent ? 0.0f : 400.0f), i, member->GetGUID());
+                candidates.emplace_back(cost + (request.Urgent ? 0.0f : 600.0f), i, member->GetGUID());
             }
         }
 
@@ -1903,15 +1907,45 @@ std::optional<Position> BasinResponse(BattlegroundAB* basin, Player* bot)
                 requests.push_back({i, BasinBanner(i), urgent ? 2u : 1u, urgent});
         }
 
-        plan->Assign(basin, team, requests,
-                     [&](Player* member)
-                     {
-                         for (uint32 i = 0; i < allies.size(); ++i)
-                             if (member->GetExactDist(BasinBanner(i)) < 35.0f &&
-                                 (HoldingBasinBanner(basin, i, team) || recapture(i)))
-                                 return false;
-                         return true;
-                     });
+        auto const* posts =
+            bot->GetMap()->CustomData.Get<BannerGuards<BG_AB_DYNAMIC_NODES_COUNT>>("playerbots.basin.guards");
+        auto const available = [&](Player* member)
+        {
+            for (uint32 i = 0; i < allies.size(); ++i)
+            {
+                if (posts && posts->guards[i] == member->GetGUID() && HoldingBasinBanner(basin, i, team))
+                    return false;
+                if (member->GetExactDist(BasinBanner(i)) >= 35.0f)
+                    continue;
+                if (recapture(i))
+                    return false;
+                if (!HoldingBasinBanner(basin, i, team))
+                    continue;
+
+                // Release spare defenders only while a live guard remains on a quiet post.
+                Player* guard = posts && posts->guards[i]
+                                    ? ObjectAccessor::GetPlayer(basin->GetBgMap(), posts->guards[i])
+                                    : nullptr;
+                return !enemies[i] && allies[i] > 1 && guard && guard->IsAlive() && guard->GetTeamId() == team &&
+                       guard->GetExactDist(BasinBanner(i)) < 25.0f;
+            }
+            return true;
+        };
+        plan->Assign(basin, team, requests, available);
+
+        uint32 contested = 0;
+        uint32 covered = 0;
+        for (auto const& request : requests)
+        {
+            if (!recapture(request.Point))
+                continue;
+            ++contested;
+            if (std::ranges::any_of(plan->Orders, [&](auto const& order) { return order.second == request.Point; }))
+                ++covered;
+        }
+        if (contested > 1)
+            LOG_DEBUG("playerbots", "Basin {}: team {} concurrent {} assigned {}", basin->GetInstanceID(), uint32(team),
+                      contested, covered);
     }
 
     auto const it = plan->Orders.find(bot->GetGUID());
