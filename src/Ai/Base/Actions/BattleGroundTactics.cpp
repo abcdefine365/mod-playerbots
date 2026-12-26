@@ -5792,8 +5792,29 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
     // Set up appropriate search ranges and object lists based on BG type
     switch (bgType)
     {
-        case BATTLEGROUND_AV:
         case BATTLEGROUND_AB:
+        {
+            BattlegroundAB* basin = bg->ToBattlegroundAB();
+            if (!basin || bg->GetBgMap() != bot->GetMap() || bg->GetStatus() != STATUS_IN_PROGRESS)
+                return false;
+
+            // A banner changes GUID on assault. The nearby object cache can still contain the old banner.
+            for (uint32 i = 0; i < BG_AB_DYNAMIC_NODES_COUNT; ++i)
+            {
+                if (bot->GetExactDist(BasinBanner(i)) > 12.0f || HoldingBasinBanner(basin, i, bot->GetTeamId()))
+                    continue;
+
+                GameObject* banner =
+                    basin->GetBGObject(i * BG_AB_OBJECTS_PER_NODE + basin->GetCapturePointInfo(i)._state);
+                if (banner && banner->isSpawned() && banner->InSamePhase(bot))
+                    closeObjects.push_back(banner->GetGUID());
+            }
+            if (!closeObjects.empty())
+                closePlayers = *context->GetValue<GuidVector>("closest friendly players");
+            flagRange = INTERACTION_DISTANCE;
+            break;
+        }
+        case BATTLEGROUND_AV:
         case BATTLEGROUND_IC:
         {
             // For territory control BGs, use standard interaction range
@@ -5980,11 +6001,30 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
         if (!go->isSpawned() || go->GetGoState() != GO_STATE_READY)
             continue;
 
-        // Verify we can interact with it
-        if (!bot->CanUseBattlegroundObject(go) && bgType != BATTLEGROUND_WS)
+        bool const eligible = bot->CanUseBattlegroundObject(go);
+        float const dist = bot->GetDistance(go);
+        if (bgType == BATTLEGROUND_AB)
+        {
+            float const range = std::min(flagRange, go->GetInteractionDistance());
+            bool const visible = bot->IsWithinLOSInMap(go);
+            LOG_DEBUG("playerbots",
+                      "Basin {}: {} banner {} distance {:.1f} range {:.1f} eligible {} los {} moving {} combat {}",
+                      bg->GetInstanceID(), bot->GetName(), go->GetEntry(), dist, range, eligible, visible,
+                      bot->isMoving(), bot->IsInCombat());
+            if (!eligible || bot->IsNonMeleeSpellCast(false))
+                return false;
+
+            if (dist > range || !visible)
+            {
+                if (bot->IsInCombat() || bot->GetVictim() || botAI->HasGameClientMaster())
+                    return false;
+                // Finish the short approach even if the route already considers the objective reached.
+                return MoveNear(go, 1.5f, MovementPriority::MOVEMENT_COMBAT) || bot->isMoving();
+            }
+        }
+        if (!eligible && bgType != BATTLEGROUND_WS)
             continue;
 
-        float const dist = bot->GetDistance(go);
         if (flagRange && dist > flagRange)
             continue;
 
@@ -6058,7 +6098,14 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
 
                 Spell* spell = new Spell(bot, spellInfo, TRIGGERED_NONE);
                 spell->m_targets.SetGOTarget(go);
-                spell->prepare(&spell->m_targets);
+                SpellCastResult const result = spell->prepare(&spell->m_targets);
+                if (bgType == BATTLEGROUND_AB)
+                {
+                    LOG_DEBUG("playerbots", "Basin {}: {} banner {} cast result {}", bg->GetInstanceID(),
+                              bot->GetName(), go->GetEntry(), uint32(result));
+                    if (result != SPELL_CAST_OK)
+                        return false;
+                }
 
                 botAI->WaitForSpellCast(spell);
 
