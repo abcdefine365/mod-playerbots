@@ -1768,6 +1768,128 @@ bool HoldingBasinBanner(BattlegroundAB const* basin, uint32 point, TeamId team)
            node._state == (team == TEAM_ALLIANCE ? BG_AB_NODE_STATE_ALLY_CONTESTED : BG_AB_NODE_STATE_HORDE_CONTESTED);
 }
 
+// Keep the roster local to the map. Fill one slot at each contested point before sending a second responder.
+struct PointResponse final : DataMap::Base
+{
+    uint32 Next = 0;
+    std::map<ObjectGuid, uint32> Orders;
+
+    struct Request
+    {
+        uint32 Point;
+        Position Center;
+        uint32 Need;
+        bool Urgent;
+    };
+
+    void Assign(Battleground* bg, TeamId team, std::vector<Request> const& requests, auto const& available)
+    {
+        Next = bg->GetStartTime() + 2 * IN_MILLISECONDS;
+        auto const previous = std::move(Orders);
+        Orders.clear();
+        if (requests.empty())
+            return;
+
+        std::vector<std::tuple<float, uint32, ObjectGuid>> candidates;
+        for (auto const& ref : bg->GetBgMap()->GetPlayers())
+        {
+            Player* member = ref.GetSource();
+            if (!member || !member->IsInWorld() || !member->IsAlive() || member->IsBeingTeleported() ||
+                member->GetTeamId() != team || member->IsInCombat() || member->GetVictim() ||
+                member->IsNonMeleeSpellCast(false))
+                continue;
+            PlayerbotAI* ai = GET_PLAYERBOT_AI(member);
+            if (!ai || ai->HasGameClientMaster() || !available(member))
+                continue;
+
+            auto const last = previous.find(member->GetGUID());
+            for (uint32 i = 0; i < requests.size(); ++i)
+            {
+                Request const& request = requests[i];
+                float const distance = member->GetExactDist(request.Center);
+                if (distance > 350.0f || distance < 12.0f)
+                    continue;
+
+                float const continuity = last != previous.end() && last->second == request.Point ? 45.0f : 0.0f;
+                candidates.emplace_back(distance - continuity + (request.Urgent ? 0.0f : 400.0f), i, member->GetGUID());
+            }
+        }
+
+        std::sort(candidates.begin(), candidates.end());
+        std::vector<uint32> filled(requests.size());
+        constexpr uint32 maxResponders = 4;
+        for (uint32 wave = 0; wave < maxResponders && Orders.size() < maxResponders; ++wave)
+            for (auto const& [cost, index, guid] : candidates)
+            {
+                Request const& request = requests[index];
+                if (filled[index] != wave || wave >= request.Need || !Orders.emplace(guid, request.Point).second)
+                    continue;
+
+                ++filled[index];
+                auto const last = previous.find(guid);
+                if (last == previous.end() || last->second != request.Point)
+                    LOG_DEBUG("playerbots", "Relief {}: team {} point {} slot {} urgent {}", bg->GetInstanceID(),
+                              uint32(team), request.Point, wave, request.Urgent);
+                if (Orders.size() == maxResponders)
+                    break;
+            }
+    }
+};
+
+std::optional<Position> BasinResponse(BattlegroundAB* basin, Player* bot)
+{
+    TeamId const team = bot->GetTeamId();
+    if (basin->GetBgMap() != bot->GetMap())
+        return std::nullopt;
+
+    auto* plan = bot->GetMap()->CustomData.GetDefault<PointResponse>(team == TEAM_ALLIANCE ? "playerbots.basin.alliance"
+                                                                                           : "playerbots.basin.horde");
+    auto const recapture = [basin, team](uint32 point)
+    {
+        auto const& node = basin->GetCapturePointInfo(point);
+        return node._captured && node._state == (team == TEAM_ALLIANCE ? BG_AB_NODE_STATE_HORDE_CONTESTED
+                                                                       : BG_AB_NODE_STATE_ALLY_CONTESTED);
+    };
+    if (basin->GetStartTime() >= plan->Next)
+    {
+        std::array<uint32, BG_AB_DYNAMIC_NODES_COUNT> allies{};
+        std::array<uint32, BG_AB_DYNAMIC_NODES_COUNT> enemies{};
+        for (auto const& ref : basin->GetBgMap()->GetPlayers())
+        {
+            Player* member = ref.GetSource();
+            if (!member || !member->IsInWorld() || !member->IsAlive() || member->IsBeingTeleported())
+                continue;
+            for (uint32 i = 0; i < allies.size(); ++i)
+                if (member->GetExactDist(BasinBanner(i)) < 35.0f)
+                    ++(member->GetTeamId() == team ? allies : enemies)[i];
+        }
+
+        std::vector<PointResponse::Request> requests;
+        for (uint32 i = 0; i < allies.size(); ++i)
+        {
+            bool const held = HoldingBasinBanner(basin, i, team);
+            bool const urgent = recapture(i) || (held && enemies[i] > allies[i]);
+            if (urgent || (held && !allies[i]))
+                requests.push_back({i, BasinBanner(i), urgent ? 2u : 1u, urgent});
+        }
+
+        plan->Assign(basin, team, requests,
+                     [&](Player* member)
+                     {
+                         for (uint32 i = 0; i < allies.size(); ++i)
+                             if (member->GetExactDist(BasinBanner(i)) < 35.0f &&
+                                 (HoldingBasinBanner(basin, i, team) || recapture(i)))
+                                 return false;
+                         return true;
+                     });
+    }
+
+    auto const it = plan->Orders.find(bot->GetGUID());
+    if (it == plan->Orders.end() || (!recapture(it->second) && !HoldingBasinBanner(basin, it->second, team)))
+        return std::nullopt;
+    return BasinBanner(it->second);
+}
+
 // Reinforce one nearby threatened point per team. Keep local defenders and the flag carrier on their tasks.
 struct BannerRelief final : DataMap::Base
 {
@@ -3028,6 +3150,17 @@ bool BGTactics::Execute(Event /*event*/)
                 return false;
             return MoveNear(bot->GetMapId(), post->GetPositionX(), post->GetPositionY(), post->GetPositionZ(), 4.0f);
         }
+
+        if (auto const support = BasinResponse(basin, bot); support && bot->GetExactDist(*support) > 12.0f)
+        {
+            PositionInfo& objective = context->GetValue<PositionMap&>("position")->Get()["bg objective"];
+            if (!objective.isSet() || objective.x != support->GetPositionX() || objective.y != support->GetPositionY())
+            {
+                objective.Set(support->GetPositionX(), support->GetPositionY(), support->GetPositionZ(),
+                              bot->GetMapId());
+                return moveToObjective(false) || selectObjectiveWp(*vPaths) || moveToObjective(true);
+            }
+        }
     }
 
     if (bgType == BATTLEGROUND_EY && bg->GetStatus() == STATUS_IN_PROGRESS && bot->IsAlive() &&
@@ -4152,14 +4285,7 @@ bool BGTactics::selectObjective(bool reset)
             BattlegroundAB* ab = static_cast<BattlegroundAB*>(bg);
             TeamId team = bot->GetTeamId();
 
-            auto const recapture = [ab, team](uint32 point)
-            {
-                auto const& node = ab->GetCapturePointInfo(point);
-                return node._captured && node._state == (team == TEAM_ALLIANCE ? BG_AB_NODE_STATE_HORDE_CONTESTED
-                                                                               : BG_AB_NODE_STATE_ALLY_CONTESTED);
-            };
-            auto const holding = [ab, team](uint32 point) { return HoldingBasinBanner(ab, point, team); };
-            if (auto goal = BannerRelief::Goal(bg, bot, BG_AB_DYNAMIC_NODES_COUNT, BasinBanner, recapture, holding))
+            if (auto goal = BasinResponse(ab, bot))
             {
                 posMap["bg objective"].Set(goal->GetPositionX(), goal->GetPositionY(), goal->GetPositionZ(), bot->GetMapId());
                 return true;
