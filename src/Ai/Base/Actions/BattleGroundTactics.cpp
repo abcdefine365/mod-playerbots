@@ -3530,10 +3530,64 @@ bool WsgObjectiveRouteAction::isUseful()
     return true;
 }
 
+namespace
+{
+// Meet a departing carrier on the observed side of the base. The carrier keeps its own route.
+Position WarsongMeeting(Player* guard, Unit* carrier)
+{
+    bool const alliance = guard->GetTeamId() == TEAM_ALLIANCE;
+    float const direction = alliance ? 1.0f : -1.0f;
+    float const separation = direction * (guard->GetPositionX() - carrier->GetPositionX());
+    if (separation < 45.0f || guard->GetExactDist(carrier) < 70.0f)
+        return carrier->GetPosition();
+
+    BattleBotPath const& tunnel =
+        alliance ? vPath_WSG_HordeTunnel_to_HordeFlagRoom : vPath_WSG_AllianceTunnel_to_AllianceFlagRoom;
+    BattleBotPath const& ramp =
+        alliance ? vPath_WSG_HordeGraveyard_to_HordeTunnel : vPath_WSG_AllianceGraveyard_to_AllianceTunnel;
+    BattleBotWaypoint const& exit = tunnel.front();
+    if (direction * (exit.x - carrier->GetPositionX()) < 25.0f)
+        return carrier->GetPosition();
+
+    // A height difference distinguishes the ramp from the tunnel below it.
+    auto const nearest = [carrier](BattleBotPath const& path)
+    {
+        float distance = FLT_MAX;
+        for (auto const& point : path)
+            distance = std::min(distance, carrier->GetExactDist(point.x, point.y, point.z));
+        return distance;
+    };
+    if (nearest(ramp) + 5.0f < nearest(tunnel))
+    {
+        for (auto const& point : ramp)
+            if (direction * (point.x - carrier->GetPositionX()) > 30.0f && point.z < 330.0f)
+                return {point.x, point.y, point.z};
+    }
+    return {exit.x, exit.y, exit.z};
+}
+}  // namespace
+
 bool WsgObjectiveRouteAction::Execute(Event /*event*/)
 {
     if (!_wsgInstanceId)
         RefreshWsgObjective();
+
+    if (!botAI->HasGameClientMaster() && AI_VALUE(WsgTeamAssignment, "wsg team assignment").Escort)
+    {
+        Unit* carrier = AI_VALUE(Unit*, "team flag carrier");
+        if (carrier != bot && IsValidWsgCarrier(bot, carrier, true))
+        {
+            Position const meeting = WarsongMeeting(bot, carrier);
+            PositionInfo& objective = context->GetValue<PositionMap&>("position")->Get()["bg objective"];
+            if (!objective.isSet() || meeting.GetExactDist(objective.x, objective.y, objective.z) > 30.0f)
+            {
+                objective.Set(meeting.GetPositionX(), meeting.GetPositionY(), meeting.GetPositionZ(), bot->GetMapId());
+                LOG_DEBUG("playerbots", "Warsong {}: {} meets carrier at {:.1f} {:.1f} from {:.1f} yards",
+                          bot->GetInstanceId(), bot->GetName(), meeting.GetPositionX(), meeting.GetPositionY(),
+                          bot->GetExactDist(carrier));
+            }
+        }
+    }
 
     if (!bot->IsInCombat() && !botAI->HasGameClientMaster() && !PlayerHasFlag::IsCapturingFlag(bot) &&
         AI_VALUE(WsgTeamAssignment, "wsg team assignment").WaitForSupport)
@@ -4235,7 +4289,7 @@ bool BGTactics::selectObjective(bool reset)
                     PatrolMidfield();
             }
             else if (friendlyCarrier && friendlyCarrier != bot && escortRole)
-                target.Relocate(friendlyCarrier->GetPosition());
+                target.Relocate(WarsongMeeting(bot, friendlyCarrier));
             else if (baseDefender && !assignment.CommittedAttack)
                 target.Relocate(team == TEAM_ALLIANCE ? WS_FLAG_POS_ALLIANCE : WS_FLAG_POS_HORDE);
             else if ((assignment.Valid ? assignment.Defender : role < defendersCount) && !assignment.CommittedAttack)
