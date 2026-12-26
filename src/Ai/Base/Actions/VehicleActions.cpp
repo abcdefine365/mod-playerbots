@@ -603,6 +603,23 @@ struct CounterFire
     }
 };
 
+Unit* ConvoyThreat(Player* guard, Unit* vehicle)
+{
+    if (!guard->IsWithinDistInMap(vehicle, EscortLeash))
+        return nullptr;
+
+    Unit* threat = IsleSiege::EscortThreat(guard, vehicle);
+    if (!threat || vehicle->IsWithinDistInMap(threat, EscortLeash))
+        return threat;
+
+    // Return fire from beside the vehicle. A distant caster must not pull melee guards away.
+    if (guard->IsWithinDistInMap(vehicle, 15.0f) && guard->IsWithinDistInMap(threat, 30.0f) &&
+        PlayerbotAI::IsRanged(guard, true))
+        return threat;
+
+    return nullptr;
+}
+
 // Cache one survey per attacking team and instance. All retained references are GUIDs.
 class IsleSiegePlan final : public DataMap::Base
 {
@@ -987,6 +1004,7 @@ private:
             float cost;
             ObjectGuid player;
             ObjectGuid vehicle;
+            bool threatened;
         };
         std::vector<Candidate> candidates;
         for (Player* foot : infantry)
@@ -995,8 +1013,6 @@ private:
                 continue;
 
             auto const last = previous.find(foot->GetGUID());
-            float score = EscortRange;
-            Unit* protect = nullptr;
             for (Unit* base : convoy)
             {
                 float const range = foot->GetExactDist(base);
@@ -1004,8 +1020,7 @@ private:
                     continue;
 
                 // Idle escorts can follow. An occupied fighter must be able to counterattack now.
-                Unit* enemy = IsleSiege::EscortThreat(foot, base);
-                bool const threat = enemy && range <= EscortLeash && base->IsWithinDistInMap(enemy, EscortLeash);
+                bool const threat = ConvoyThreat(foot, base) != nullptr;
                 if (!threat && foot->IsInCombat() && range > EscortLeash)
                     continue;
 
@@ -1015,17 +1030,24 @@ private:
                     last != previous.end() && last->second == base->GetGUID() && range <= EscortLeash;
                 float const cost =
                     range - (glaive ? 15.0f : 0.0f) - (threat ? 35.0f : 0.0f) - (continuing ? 12.0f : 0.0f);
-                if (cost < score)
-                {
-                    score = cost;
-                    protect = base;
-                }
+                candidates.push_back({cost, foot->GetGUID(), base->GetGUID(), threat});
             }
-            if (protect)
-                candidates.push_back({score, foot->GetGUID(), protect->GetGUID()});
         }
 
         std::ranges::sort(candidates, {}, &Candidate::cost);
+        // Cover separate fights before filling the remaining slots with nearby followers.
+        std::vector<ObjectGuid> covered;
+        for (Candidate const& candidate : candidates)
+        {
+            if (!candidate.threatened || std::ranges::find(covered, candidate.vehicle) != covered.end() ||
+                !_escorts.emplace(candidate.player, candidate.vehicle).second)
+                continue;
+
+            covered.push_back(candidate.vehicle);
+            if (_escorts.size() == EscortCount)
+                return;
+        }
+
         for (Candidate const& candidate : candidates)
         {
             _escorts.emplace(candidate.player, candidate.vehicle);
@@ -2439,8 +2461,7 @@ bool IsleEscortAction::Execute(Event /*event*/)
         return false;
 
     // Meet close attackers at the vehicle. Do not chase a ranged attacker away from the convoy.
-    if (Unit* nearest = IsleSiege::EscortThreat(bot, vehicle);
-        nearest && bot->IsWithinDistInMap(vehicle, EscortLeash) && vehicle->IsWithinDistInMap(nearest, EscortLeash))
+    if (Unit* nearest = ConvoyThreat(bot, vehicle))
     {
         if (bot->GetVictim() == nearest || AI_VALUE(Unit*, "current target") == nearest)
             return false;
