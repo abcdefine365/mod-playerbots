@@ -1919,16 +1919,20 @@ struct ValleyGroup final : DataMap::Base
         Pull,
         Reinforce,
         Finish,
-        BreakStalemate
+        BreakStalemate,
+        Regroup
     };
 
     static constexpr float RoomRadius = 40.0f;
     static constexpr uint32 StalemateDelay = 90 * IN_MILLISECONDS;
+    static constexpr uint32 RegroupDelay = 18 * IN_MILLISECONDS;
+    static constexpr float ApproachRadius = 125.0f;
     static constexpr uint32 MarshalCount = 4;
     bool InBase = false;
     Strength Room;
     uint32 Marshals = 0;
     Order Plan = Order::Gather;
+    uint32 RegroupUntil = 0;
     ObjectGuid MainTank;
     ObjectGuid OffTank;
     ObjectGuid OffTarget;
@@ -2112,6 +2116,15 @@ struct ValleyGroup final : DataMap::Base
         return *group;
     }
 
+    bool Committed() const { return Plan != Order::Gather && Plan != Order::Regroup; }
+
+    bool OnMineDuty(BattlegroundAV const* valley, Player* member) const
+    {
+        TeamId const team = member->GetTeamId();
+        return valley->GetMineOwner(team == TEAM_HORDE ? AV_SOUTH_MINE : AV_NORTH_MINE) != team &&
+               std::find(Miners.begin(), Miners.end(), member->GetGUID()) != Miners.end();
+    }
+
     bool CanOpen(Player* player) const
     {
         return MainTank.IsEmpty() ? PlayerbotAI::IsTank(player) : MainTank == player->GetGUID();
@@ -2158,16 +2171,31 @@ struct ValleyGroup final : DataMap::Base
             Assembled = now;
 
         bool const engaged = general->IsInCombat() && general->GetVictim() && !general->IsInEvadeMode();
-        bool const committed = Plan != Order::Gather;
-        Plan = Order::Gather;
-        if (general->IsInEvadeMode())
-            return;
-
+        bool const committed = Committed();
         if (engaged && general->GetHealthPct() <= 20.0f)
         {
+            RegroupUntil = 0;
             Plan = Order::Finish;
             return;
         }
+
+        // Give the next wave time to assemble if the last attack lost its tanks or healers.
+        if (committed && (engaged || Plan == Order::Reinforce || Plan == Order::Finish) &&
+            (!Room.Tanks || !Room.Healers || Room.Players < 3))
+        {
+            Assembled = 0;
+            RegroupUntil = now + RegroupDelay;
+        }
+
+        if (now < RegroupUntil)
+        {
+            Plan = Order::Regroup;
+            return;
+        }
+
+        Plan = Order::Gather;
+        if (general->IsInEvadeMode())
+            return;
 
         // A lone pull must not commit the team. Let reinforcements join a coordinated attack.
         if (engaged && committed && Room.Players >= 3)
@@ -2188,7 +2216,7 @@ struct ValleyGroup final : DataMap::Base
 
     static bool Ready(BattlegroundAV* valley, TeamId team, Creature* general)
     {
-        return !general->IsInEvadeMode() && AtGeneral(valley, team, general).Plan != Order::Gather;
+        return !general->IsInEvadeMode() && AtGeneral(valley, team, general).Committed();
     }
 };
 
@@ -2545,7 +2573,7 @@ int32 ValleyGeneralAction::GuardNode(BattlegroundAV const* valley, Player* membe
 bool ValleyGeneralAction::MayPull(Player* player)
 {
     auto const* group = player->GetMap()->CustomData.Get<ValleyGroup>(ValleyGroup::Key(player->GetTeamId()));
-    return group && group->Plan != ValleyGroup::Order::Gather && group->CanOpen(player);
+    return group && group->Committed() && group->CanOpen(player);
 }
 
 bool ValleyGeneralAction::IsMainTank(Player* player)
@@ -2637,10 +2665,41 @@ bool ValleyGeneralAction::Execute(Event /*event*/)
                         MovementPriority::MOVEMENT_COMBAT);
     }
 
-    if ((_lastFocus && now - _lastFocus < 3 * IN_MILLISECONDS) || botAI->IsHeal(bot))
+    if (_lastFocus && now - _lastFocus < 3 * IN_MILLISECONDS)
         return false;
 
     auto const& group = ValleyGroup::AtGeneral(valley, team, general);
+    if (botAI->IsHeal(bot))
+    {
+        if (distance > ValleyGroup::ApproachRadius || group.Plan == ValleyGroup::Order::Regroup ||
+            group.MainTank.IsEmpty() || bot->IsImmobilizedState() || general->GetVictim() == bot ||
+            (bot->GetVictim() && bot->GetVictim()->IsPlayer()) || group.OnMineDuty(valley, bot))
+            return false;
+
+        Player* tank = ObjectAccessor::GetPlayer(bot->GetMap(), group.MainTank);
+        if (!tank || !tank->IsAlive() || !tank->IsInWorld() || tank->IsBeingTeleported() || tank->GetTeamId() != team ||
+            tank->GetExactDist(home) > ValleyGroup::RoomRadius ||
+            (distance <= ValleyGroup::RoomRadius && bot->GetDistance(tank) <= 22.0f && bot->IsWithinLOSInMap(tank)))
+            return false;
+
+        // Let an available heal take priority over a change of position.
+        Unit* patient = AI_VALUE(Unit*, "party member to heal");
+        if (patient && patient->IsAlive() && patient->IsInWorld() && patient->GetMap() == bot->GetMap() &&
+            bot->IsFriendlyTo(patient) && patient->GetHealthPct() < sPlayerbotAIConfig.MediumHealth &&
+            bot->IsWithinDistInMap(patient, sPlayerbotAIConfig.HealDistance) && bot->IsWithinLOSInMap(patient))
+            return false;
+
+        Position const& goal = !general->IsInCombat() && distance > ValleyGroup::RoomRadius
+                                   ? (team == TEAM_HORDE ? AV_BOSS_WAIT_H : AV_BOSS_WAIT_A)
+                                   : tank->GetPosition();
+        if (!MoveNear(bot->GetMapId(), goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ(),
+                      general->IsInCombat() ? 8.0f : 3.0f, MovementPriority::MOVEMENT_COMBAT))
+            return false;
+
+        _lastFocus = now;
+        return true;
+    }
+
     if (auto const* post = group.GuardPost(valley, bot))
     {
         if (bot->IsImmobilizedState() || general->GetVictim() == bot ||
@@ -2875,7 +2934,9 @@ bool BGTactics::Execute(Event /*event*/)
         auto* valley = bg->ToBattlegroundAV();
         Creature* general = bg->GetBGCreature(team == TEAM_HORDE ? AV_CPLACE_A_BOSS : AV_CPLACE_H_BOSS);
         if (valley && general && general->IsAlive())
-            if (auto const* post = ValleyGroup::AtGeneral(valley, team, general).GuardPost(valley, bot))
+        {
+            auto const& group = ValleyGroup::AtGeneral(valley, team, general);
+            if (auto const* post = group.GuardPost(valley, bot))
             {
                 if (!post->NeedsReturn(bot, 10.0f))
                 {
@@ -2890,6 +2951,25 @@ bool BGTactics::Execute(Event /*event*/)
                 return MoveNear(bot->GetMapId(), station.GetPositionX(), station.GetPositionY(), station.GetPositionZ(),
                                 1.5f);
             }
+
+            if (group.Plan == ValleyGroup::Order::Regroup &&
+                bot->GetExactDist(general->GetHomePosition()) <= ValleyGroup::ApproachRadius &&
+                !group.OnMineDuty(valley, bot))
+            {
+                Position const& rally = team == TEAM_HORDE ? AV_BOSS_WAIT_H : AV_BOSS_WAIT_A;
+                if (bot->GetExactDist(rally) <= 6.0f)
+                {
+                    if (bot->isMoving() &&
+                        bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
+                        bot->StopMoving();
+
+                    return false;
+                }
+
+                return MoveNear(bot->GetMapId(), rally.GetPositionX(), rally.GetPositionY(), rally.GetPositionZ(),
+                                3.0f);
+            }
+        }
     }
 
     if (bgType == BATTLEGROUND_AB && bg->GetStatus() == STATUS_IN_PROGRESS && getName() == "move to objective" &&
