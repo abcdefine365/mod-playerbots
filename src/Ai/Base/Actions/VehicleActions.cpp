@@ -1497,21 +1497,44 @@ Creature* FindDeckCannon(MotionTransport* ship, Player* player, uint32 entry)
     return best;
 }
 
-void CrossDeck(Player* player, WorldObject* destination)
+void CrossDeck(Player* player, Creature* cannon)
 {
-    if (!player->IsStopped() || player->HasUnitState(UNIT_STATE_NOT_MOVE) ||
+    MotionTransport* ship = FriendlyGunship(player);
+    if (!ship || cannon->GetTransport() != ship || player->GetVehicle() ||
+        player->m_movementInfo.transport.guid != ship->GetGUID() ||
+        !player->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT) || player->HasUnitState(UNIT_STATE_NOT_MOVE) ||
+        player->IsNonMeleeSpellCast(false) ||
         player->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE)
         return;
 
-    // MovePoint converts the world destination to a local spline on the same transport.
-    Position goal = destination->GetPosition();
-    if (destination->IsCreature())
+    // A point generator can reissue an old world position after a speed change. Stay in the deck frame.
+    Position goal = cannon->m_movementInfo.transport.pos;
+    float const radius = std::hypot(goal.GetPositionX(), goal.GetPositionY());
+    if (radius > 2.0f)
     {
-        float const angle = destination->GetAngle(player->GetTransport());
-        goal.m_positionX += 2.0f * std::cos(angle);
-        goal.m_positionY += 2.0f * std::sin(angle);
+        goal.m_positionX -= 2.0f * goal.GetPositionX() / radius;
+        goal.m_positionY -= 2.0f * goal.GetPositionY() / radius;
     }
-    player->GetMotionMaster()->MovePoint(0, goal, FORCED_MOVEMENT_NONE, 0.0f, false);
+
+    if (!player->movespline->Finalized() && player->movespline->onTransport)
+    {
+        auto const end = player->movespline->FinalDestination();
+        if (goal.GetExactDist(end.x, end.y, end.z) < 1.0f)
+            return;
+    }
+
+    player->GetMotionMaster()->Clear();
+    player->StopMoving();
+    Movement::MoveSplineInit walk(player);
+    walk.DisableTransportPathTransformations();
+    walk.MoveTo(goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ());
+    walk.SetWalk(false);
+    int32 const duration = walk.Launch();
+    auto const end = player->movespline->FinalDestination();
+    LOG_DEBUG("playerbots",
+              "Isle {}: {} deck cannon {} goal {:.1f} {:.1f} {:.1f} spline {:.1f} {:.1f} {:.1f} duration {}",
+              player->GetInstanceId(), player->GetName(), cannon->GetEntry(), goal.GetPositionX(), goal.GetPositionY(),
+              goal.GetPositionZ(), end.x, end.y, end.z, duration);
 }
 
 constexpr uint32 ParachuteTrigger = 66656;
@@ -2190,6 +2213,13 @@ bool IsleGunshipAction::Execute(Event /*event*/)
     flight.LostDeckAt = 0;
     if (flight.Phase == FlightPhase::Board)
     {
+        // Discard the approach to the ground portal before a speed change can resume it.
+        if (!bot->GetVehicle() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
+        {
+            bot->GetMotionMaster()->Clear();
+            bot->StopMoving();
+        }
+
         bool const jumper = &flight == &plan.Drop();
         flight.Phase = jumper ? FlightPhase::Jump : FlightPhase::Deck;
         flight.Deadline = now + (jumper ? 120 : 16) * IN_MILLISECONDS;
