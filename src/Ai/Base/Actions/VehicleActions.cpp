@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "BattleGroundTactics.h"
 #include "BattlegroundIC.h"
 #include "Creature.h"
 #include "DataMap.h"
@@ -82,7 +83,8 @@ constexpr uint32 RetryBomb = 10 * IN_MILLISECONDS;
 constexpr float BombClearance = 15.0f;
 constexpr uint32 EscortCount = 3;
 constexpr float GateDefenceRange = 70.0f;
-constexpr float EscortRange = 85.0f;
+constexpr float EscortRange = 200.0f;
+constexpr float EscortSupportRange = 85.0f;
 constexpr float EscortLeash = 25.0f;
 constexpr float InterceptRange = 35.0f;
 
@@ -1005,10 +1007,14 @@ private:
             ObjectGuid player;
             ObjectGuid vehicle;
             bool threatened;
+            bool nearby;
         };
         std::vector<Candidate> candidates;
         for (Player* foot : infantry)
         {
+            if (IsleKeepAssaultAction::IsHomeGuard(foot) || foot->GetGUID() == _defense.Gunner ||
+                foot->GetGUID() == _flight.Gunner || foot->GetGUID() == _drop.Gunner)
+                continue;
             if (_supplies.contains(foot->GetGUID()) || foot->GetTransport() || PlayerHasFlag::IsCapturingFlag(foot))
                 continue;
 
@@ -1016,7 +1022,9 @@ private:
             for (Unit* base : convoy)
             {
                 float const range = foot->GetExactDist(base);
-                if (range > EscortRange)
+                if (range > EscortRange ||
+                    (range > EscortSupportRange && (foot->GetVictim() || foot->IsNonMeleeSpellCast(false) ||
+                                                    std::abs(foot->GetPositionZ() - base->GetPositionZ()) > 35.0f)))
                     continue;
 
                 // Idle escorts can follow. An occupied fighter must be able to counterattack now.
@@ -1026,32 +1034,37 @@ private:
 
                 bool const glaive =
                     base->GetEntry() == NPC_GLAIVE_THROWER_A || base->GetEntry() == NPC_GLAIVE_THROWER_H;
-                bool const continuing =
-                    last != previous.end() && last->second == base->GetGUID() && range <= EscortLeash;
+                bool const continuing = last != previous.end() && last->second == base->GetGUID();
                 float const cost =
-                    range - (glaive ? 15.0f : 0.0f) - (threat ? 35.0f : 0.0f) - (continuing ? 12.0f : 0.0f);
-                candidates.push_back({cost, foot->GetGUID(), base->GetGUID(), threat});
+                    range - (glaive ? 15.0f : 0.0f) - (threat ? 45.0f : 0.0f) - (continuing ? 25.0f : 0.0f);
+                candidates.push_back({cost, foot->GetGUID(), base->GetGUID(), !base->getAttackers().empty(),
+                                      range <= EscortSupportRange});
             }
         }
 
         std::ranges::sort(candidates, {}, &Candidate::cost);
-        // Cover separate fights before filling the remaining slots with nearby followers.
+        // Give each occupied engine a chance to leave with a guard. Keep extra support local.
+        size_t const limit = std::clamp<size_t>(convoy.size(), EscortCount, 5);
         std::vector<ObjectGuid> covered;
-        for (Candidate const& candidate : candidates)
+        for (bool urgent : {true, false})
         {
-            if (!candidate.threatened || std::ranges::find(covered, candidate.vehicle) != covered.end() ||
-                !_escorts.emplace(candidate.player, candidate.vehicle).second)
-                continue;
+            for (Candidate const& candidate : candidates)
+            {
+                if (candidate.threatened != urgent || std::ranges::find(covered, candidate.vehicle) != covered.end() ||
+                    !_escorts.emplace(candidate.player, candidate.vehicle).second)
+                    continue;
 
-            covered.push_back(candidate.vehicle);
-            if (_escorts.size() == EscortCount)
-                return;
+                covered.push_back(candidate.vehicle);
+                if (_escorts.size() == limit)
+                    return;
+            }
         }
 
         for (Candidate const& candidate : candidates)
         {
-            _escorts.emplace(candidate.player, candidate.vehicle);
-            if (_escorts.size() == EscortCount)
+            if (candidate.nearby)
+                _escorts.emplace(candidate.player, candidate.vehicle);
+            if (_escorts.size() == limit)
                 break;
         }
     }
@@ -2484,14 +2497,18 @@ bool IsleEscortAction::Execute(Event /*event*/)
     if (bot->IsInCombat() || botAI->GetState() == BOT_STATE_COMBAT)
         return false;
 
-    if (bot->IsWithinDistInMap(vehicle, 9.0f))
+    if (bot->GetExactDist(vehicle) <= 8.0f)
+    {
+        if (bot->isMoving() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
+            bot->StopMoving();
         return true;
+    }
 
     if (!bot->IsMounted() && !bot->GetVictim() && bot->GetExactDist(vehicle) > 35.0f &&
         botAI->DoSpecificAction("check mount state", Event(), true))
         return true;
 
-    return MoveNear(vehicle, 5.0f, MovementPriority::MOVEMENT_COMBAT) || bot->isMoving();
+    return MoveNear(vehicle, 3.0f, MovementPriority::MOVEMENT_COMBAT) || bot->isMoving();
 }
 
 bool IsleInterceptAction::isUseful()
