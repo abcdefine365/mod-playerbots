@@ -271,6 +271,7 @@ public:
 class ValleyGeneralAction : public AttackAction
 {
 public:
+    static bool IsMarshal(Unit const* unit);
     static int32 GuardNode(BattlegroundAV const* valley, Player* member);
     ValleyGeneralAction(PlayerbotAI* botAI) : AttackAction(botAI, "valley general") {}
     bool isUseful() override;

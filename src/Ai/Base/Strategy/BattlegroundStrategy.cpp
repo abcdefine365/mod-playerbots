@@ -17,6 +17,40 @@
 
 namespace
 {
+class AlteracFocusMultiplier : public Multiplier
+{
+public:
+    explicit AlteracFocusMultiplier(PlayerbotAI* botAI) : Multiplier(botAI, "alterac focus") {}
+
+    float GetValue(Action* action) override
+    {
+        Unit* victim = bot->GetVictim();
+        if (!victim || !victim->IsCreature() || !victim->IsAlive())
+            return 1.0f;
+
+        uint32 const boss = bot->GetTeamId() == TEAM_HORDE ? AV_NPC_A_BOSS : AV_NPC_H_BOSS;
+        if (victim->GetEntry() != BG_AV_CreatureInfo[boss] || !dynamic_cast<AttackAction*>(action) ||
+            dynamic_cast<ValleyGeneralAction*>(action) || dynamic_cast<MeleeAction*>(action))
+            return 1.0f;
+
+        Battleground* bg = bot->GetBattleground();
+        Creature* general = victim->ToCreature();
+        if (!bg || bg->GetStatus() != STATUS_IN_PROGRESS || !bg->ToBattlegroundAV() || !general ||
+            !general->IsInCombat() || general->IsInEvadeMode() || botAI->HasGameClientMaster() || botAI->IsHeal(bot) ||
+            botAI->IsTank(bot))
+            return 1.0f;
+
+        // Only block an assist that would split damage in the general's room.
+        Position const& home = general->GetHomePosition();
+        if (bot->GetExactDist(home) > 40.0f || general->GetExactDist(home) > 40.0f ||
+            !ValleyGeneralAction::IsMarshal(action->GetTarget()) || !bot->IsValidAttackTarget(general) ||
+            !bot->IsWithinLOSInMap(general))
+            return 1.0f;
+
+        return 0.0f;
+    }
+};
+
 class WarsongTacticsMultiplier : public Multiplier
 {
 public:
@@ -96,6 +130,11 @@ void WarsongStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
                                                            NextAction("bg wsg approach", ACTION_EMERGENCY + 0.3f),
                                                            NextAction("bg wsg corridor", ACTION_EMERGENCY + 0.2f),
                                                            NextAction("bg wsg direct", ACTION_EMERGENCY + 0.1f)}));
+}
+
+void AlteracStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)
+{
+    multipliers.push_back(new AlteracFocusMultiplier(botAI));
 }
 
 void AlteracStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)

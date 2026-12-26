@@ -2412,6 +2412,19 @@ std::optional<KeepOrder> GetKeepOrder(BattlegroundIC* island, Player* player)
 }
 }  // namespace
 
+bool ValleyGeneralAction::IsMarshal(Unit const* unit)
+{
+    if (!unit || !unit->IsCreature())
+        return false;
+
+    // A destroyed tower removes its marshal. A lookup by battleground slot would report a missing creature.
+    for (uint32 id = AV_NPC_A_MARSHAL_SOUTH; id <= AV_NPC_H_MARSHAL_WTOWER; ++id)
+        if (unit->GetEntry() == BG_AV_CreatureInfo[id])
+            return true;
+
+    return false;
+}
+
 int32 ValleyGeneralAction::GuardNode(BattlegroundAV const* valley, Player* member)
 {
     // A sample must never refresh assignments or create a team cache.
@@ -2490,16 +2503,29 @@ bool ValleyGeneralAction::Execute(Event /*event*/)
         !ValleyGroup::Ready(valley, team, general))
         return false;
 
+    Unit* victim = bot->GetVictim();
+    bool const onMarshal = IsMarshal(victim);
+    if (onMarshal && botAI->IsTank(bot) && general->GetVictim() && general->GetVictim() != bot)
+    {
+        // Keep the second tank on a marshal that attacks the tank or a healer.
+        Unit* threatened = victim->GetVictim();
+        if (threatened == bot || (threatened && threatened->IsPlayer() && bot->IsFriendlyTo(threatened) &&
+                                  PlayerbotAI::IsHeal(threatened->ToPlayer())))
+            return false;
+    }
+
     // Help the pull reach the room instead of splitting on marshals at the entrance.
     if (bot->GetDistance(general) > 28.0f || bot->GetExactDist(home) > 40.0f || !bot->IsWithinLOSInMap(general))
     {
         if (bot->IsImmobilizedState() || std::abs(bot->GetPositionZ() - home.GetPositionZ()) > 10.0f ||
             (bot->isMoving() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE) ||
-            (bot->GetVictim() && bot->GetVictim()->IsPlayer()) || bot->GetExactDist(home) < 5.0f ||
+            (victim && victim->IsPlayer()) || distance < 5.0f ||
             (!general->IsInCombat() && !botAI->IsTank(bot) && ValleyGroup::AtGeneral(valley, team, general).Tank))
             return false;
 
-        return MoveNear(bot->GetMapId(), home.GetPositionX(), home.GetPositionY(), home.GetPositionZ(), 4.0f);
+        MovementPriority const priority =
+            onMarshal && general->IsInCombat() ? MovementPriority::MOVEMENT_COMBAT : MovementPriority::MOVEMENT_NORMAL;
+        return MoveNear(bot->GetMapId(), home.GetPositionX(), home.GetPositionY(), home.GetPositionZ(), 4.0f, priority);
     }
 
     // Both generals reset beyond 50 yards. Let a nearby tank start the pull inside the room.
