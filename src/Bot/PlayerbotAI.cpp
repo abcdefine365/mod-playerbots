@@ -5,6 +5,15 @@
  */
 
 #include "PlayerbotAI.h"
+
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+#include <map>
+#include <mutex>
+#include <sstream>
+#include <string>
+
 #include "AiFactory.h"
 #include "BattlegroundIC.h"
 #include "BudgetValues.h"
@@ -60,13 +69,6 @@
 #include "Vehicle.h"
 #include "VehicleActions.h"
 #include "WsgRouteState.h"
-#include <algorithm>
-#include <cfloat>
-#include <cmath>
-#include <map>
-#include <mutex>
-#include <sstream>
-#include <string>
 
 namespace
 {

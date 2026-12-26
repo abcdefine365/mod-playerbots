@@ -2065,23 +2065,23 @@ std::optional<Position> EyeResponse(BattlegroundEY* eye, Player* bot)
             }
         }
 
-        plan->Assign(eye, team, requests,
-                     [&](Player* member)
-                     {
-                         if (!member->CanCaptureTowerPoint() || member->GetGUID() == picker ||
-                             member->GetGUID() == plan->Escort)
-                             return false;
+        plan->Assign(
+            eye, team, requests,
+            [&](Player* member)
+            {
+                if (!member->CanCaptureTowerPoint() || member->GetGUID() == picker || member->GetGUID() == plan->Escort)
+                    return false;
 
-                         for (uint32 point = 0; point < EY_POINTS_MAX; ++point)
-                         {
-                             auto const& tower = eye->GetCapturePointInfo(point);
-                             if (tower.IsUnderControl(team) &&
-                                 member->GetExactDist(EY_NodePositions.at(point)) < float(BG_EY_POINT_RADIUS) &&
-                                 tower._playersCount[team] <= tower._playersCount[enemy] + 1)
-                                 return false;
-                         }
-                         return true;
-                     });
+                for (uint32 point = 0; point < EY_POINTS_MAX; ++point)
+                {
+                    auto const& tower = eye->GetCapturePointInfo(point);
+                    if (tower.IsUnderControl(team) &&
+                        member->GetExactDist(EY_NodePositions.at(point)) < float(BG_EY_POINT_RADIUS) &&
+                        tower._playersCount[team] <= tower._playersCount[enemy] + 1)
+                        return false;
+                }
+                return true;
+            });
 
         ObjectGuid const previous = plan->Runner;
         plan->Runner.Clear();
