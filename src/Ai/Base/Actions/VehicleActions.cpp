@@ -607,8 +607,32 @@ struct CounterFire
 
 Unit* ConvoyThreat(Player* guard, Unit* vehicle)
 {
-    if (!guard->IsWithinDistInMap(vehicle, EscortLeash))
+    if (!guard->IsWithinDistInMap(vehicle, EscortLeash) || vehicle->getAttackers().empty())
         return nullptr;
+
+    // A summon can keep attacking beside its owner. Prefer a visible player actually hitting
+    // this vehicle when the guard can respond in place. Never chase that player off the route.
+    if (vehicle->getAttackers().size() > 1)
+    {
+        Unit* player = nullptr;
+        for (Unit* attacker : vehicle->getAttackers())
+        {
+            if (!attacker || !attacker->IsPlayer() || !attacker->IsAlive() ||
+                !vehicle->IsWithinDistInMap(attacker, 40.0f) ||
+                (!guard->IsWithinMeleeRange(attacker) &&
+                 (guard->GetExactDist(attacker) > 30.0f || !PlayerbotAI::IsRanged(guard, true))) ||
+                !guard->IsValidAttackTarget(attacker) || !guard->CanSeeOrDetect(attacker) ||
+                !guard->IsWithinLOSInMap(attacker))
+                continue;
+
+            if (guard->GetVictim() == attacker)
+                return attacker;
+            if (!player || guard->GetExactDist(attacker) < guard->GetExactDist(player))
+                player = attacker;
+        }
+        if (player)
+            return player;
+    }
 
     Unit* threat = IsleSiege::EscortThreat(guard, vehicle);
     if (!threat || vehicle->IsWithinDistInMap(threat, EscortLeash))
