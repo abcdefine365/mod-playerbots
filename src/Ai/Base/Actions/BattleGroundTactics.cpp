@@ -1787,6 +1787,7 @@ struct PointResponse final : DataMap::Base
         Position Center;
         uint32 Need;
         bool Urgent;
+        float SecondsLeft = 0.0f;
     };
 
     void Assign(Battleground* bg, TeamId team, std::vector<Request> const& requests, auto const& available)
@@ -1818,7 +1819,18 @@ struct PointResponse final : DataMap::Base
                     continue;
 
                 float const continuity = last != previous.end() && last->second == request.Point ? 45.0f : 0.0f;
-                candidates.emplace_back(distance - continuity + (request.Urgent ? 0.0f : 400.0f), i, member->GetGUID());
+                float cost = distance - continuity;
+                if (request.SecondsLeft > 0.0f)
+                {
+                    if (distance < BG_EY_POINT_RADIUS)
+                        continue;
+                    float const speed = std::max(1.0f, member->GetSpeed(MOVE_RUN));
+                    float const travel = (distance - BG_EY_POINT_RADIUS) / speed;
+                    cost = travel * 7.0f - continuity;
+                    if (travel > request.SecondsLeft)
+                        cost += 80.0f;
+                }
+                candidates.emplace_back(cost + (request.Urgent ? 0.0f : 400.0f), i, member->GetGUID());
             }
         }
 
@@ -1897,106 +1909,57 @@ std::optional<Position> BasinResponse(BattlegroundAB* basin, Player* bot)
     return BasinBanner(it->second);
 }
 
-// Reinforce one nearby threatened point per team. Keep local defenders and the flag carrier on their tasks.
-struct BannerRelief final : DataMap::Base
+std::optional<Position> EyeResponse(BattlegroundEY* eye, Player* bot)
 {
-    uint32 Next = 0;
-    uint32 Point = 0;
-    bool Backfill = false;
-    std::array<ObjectGuid, 2> Squad{};
+    if (!eye || eye->GetBgMap() != bot->GetMap() || !bot->IsAlive() || bot->GetGUID() == eye->GetFlagPickerGUID())
+        return std::nullopt;
 
-    static std::optional<Position> Goal(Battleground* bg, Player* bot, uint32 count, auto const& center,
-                                        auto const& threatened, auto const& holding,
-                                        ObjectGuid carrier = ObjectGuid::Empty)
+    TeamId const team = bot->GetTeamId();
+    TeamId const enemy = eye->GetOtherTeamId(team);
+    auto* plan = bot->GetMap()->CustomData.GetDefault<PointResponse>(team == TEAM_ALLIANCE ? "playerbots.eye.alliance"
+                                                                                           : "playerbots.eye.horde");
+    if (eye->GetStartTime() >= plan->Next)
     {
-        TeamId const team = bot->GetTeamId();
-        if (bg->GetBgMap() != bot->GetMap() || bot->GetGUID() == carrier)
-            return std::nullopt;
-
-        auto* plan = bot->GetMap()->CustomData.GetDefault<BannerRelief>(
-            team == TEAM_ALLIANCE ? "playerbots.relief.alliance" : "playerbots.relief.horde");
-        if (bg->GetStartTime() >= plan->Next)
+        std::vector<PointResponse::Request> requests;
+        for (uint32 point = 0; point < EY_POINTS_MAX; ++point)
         {
-            plan->Next = bg->GetStartTime() + 2 * IN_MILLISECONDS;
-            std::vector<uint32> targets;
-            for (uint32 i = 0; i < count; ++i)
-                if (threatened(i))
-                    targets.push_back(i);
-
-            // A lone guard can die or leave without changing the banner. Replace that guard between attacks.
-            plan->Backfill = targets.empty();
-            if (plan->Backfill)
+            auto const& tower = eye->GetCapturePointInfo(point);
+            if (!tower.IsUnderControl(team))
+                continue;
+            // Count eligible players from the capture bar. Stealth and invisibility do not move it.
+            int32 const deficit = tower._playersCount[enemy] - tower._playersCount[team];
+            if (deficit > 0 || (!tower._playersCount[team] && !tower._playersCount[enemy]))
             {
-                for (uint32 i = 0; i < count; ++i)
-                    if (holding(i))
-                        targets.push_back(i);
-
-                for (auto const& ref : bg->GetBgMap()->GetPlayers())
-                {
-                    if (targets.empty())
-                        break;
-
-                    Player* member = ref.GetSource();
-                    if (member && member->IsInWorld() && member->IsAlive() && !member->IsBeingTeleported() &&
-                        member->GetTeamId() == team && member->GetGUID() != carrier)
-                        std::erase_if(targets, [&](uint32 i) { return member->GetExactDist(center(i)) < 35.0f; });
-                }
+                float const margin = team == TEAM_ALLIANCE ? tower._barStatus - BG_EY_PROGRESS_BAR_NEUTRAL_HIGH
+                                                           : BG_EY_PROGRESS_BAR_NEUTRAL_LOW - tower._barStatus;
+                float const seconds =
+                    2.0f * (1.0f + margin / std::clamp<int32>(deficit, 1, BG_EY_POINT_MAX_CAPTURERS_COUNT));
+                requests.push_back(
+                    {point, EY_NodePositions.at(point), uint32(std::clamp(deficit + 1, 1, 4)), deficit > 0, seconds});
             }
-
-            std::array<ObjectGuid, 2> selected{};
-            if (!targets.empty())
-            {
-                std::vector<std::tuple<float, uint32, ObjectGuid>> available;
-                for (auto const& ref : bg->GetBgMap()->GetPlayers())
-                {
-                    Player* member = ref.GetSource();
-                    if (!member || !member->IsInWorld() || !member->IsAlive() || member->IsBeingTeleported() ||
-                        member->GetTeamId() != team || member->GetGUID() == carrier || member->IsInCombat() ||
-                        member->IsNonMeleeSpellCast(false))
-                        continue;
-
-                    PlayerbotAI* ai = GET_PLAYERBOT_AI(member);
-                    if (!ai || ai->HasGameClientMaster())
-                        continue;
-
-                    bool guarding = false;
-                    for (uint32 i = 0; i < count; ++i)
-                        if (holding(i) && member->GetExactDist(center(i)) < 50.0f)
-                            guarding = true;
-
-                    if (guarding)
-                        continue;
-
-                    for (uint32 i : targets)
-                    {
-                        float const range = member->GetExactDist(center(i));
-                        if (range > 310.0f)
-                            continue;
-
-                        bool const returning = plan->Point == i && std::find(plan->Squad.begin(), plan->Squad.end(),
-                                                                             member->GetGUID()) != plan->Squad.end();
-                        available.emplace_back(range - (returning ? 45.0f : 0.0f), i, member->GetGUID());
-                    }
-                }
-                std::sort(available.begin(), available.end());
-                if (!available.empty())
-                {
-                    plan->Point = std::get<1>(available.front());
-                    size_t n = 0;
-                    for (auto const& [cost, point, guid] : available)
-                        if (point == plan->Point && n < (plan->Backfill ? 1u : selected.size()))
-                            selected[n++] = guid;
-                }
-            }
-            plan->Squad = selected;
         }
-        if (std::find(plan->Squad.begin(), plan->Squad.end(), bot->GetGUID()) == plan->Squad.end() ||
-            !(plan->Backfill ? holding(plan->Point) : threatened(plan->Point)))
-            return std::nullopt;
+        plan->Assign(eye, team, requests,
+                     [&](Player* member)
+                     {
+                         if (!member->CanCaptureTowerPoint() || member->GetGUID() == eye->GetFlagPickerGUID())
+                             return false;
 
-        return center(plan->Point);
+                         for (uint32 point = 0; point < EY_POINTS_MAX; ++point)
+                         {
+                             auto const& tower = eye->GetCapturePointInfo(point);
+                             if (tower.IsUnderControl(team) &&
+                                 member->GetExactDist(EY_NodePositions.at(point)) < BG_EY_POINT_RADIUS &&
+                                 tower._playersCount[team] <= tower._playersCount[enemy] + 1)
+                                 return false;
+                         }
+                         return true;
+                     });
     }
-};
+    auto const it = plan->Orders.find(bot->GetGUID());
+    if (it == plan->Orders.end() || !eye->GetCapturePointInfo(it->second).IsUnderControl(team))
+        return std::nullopt;
+    return EY_NodePositions.at(it->second);
+}
 
 // Keep a guard on each assaulted tower until it burns or the defenders retake it.
 struct ValleyPost
@@ -3239,6 +3202,17 @@ bool BGTactics::Execute(Event /*event*/)
                 if (bot->GetExactDist(*post) <= 12.0f)
                     return false;
                 return MoveTo(bot->GetMapId(), post->GetPositionX(), post->GetPositionY(), post->GetPositionZ());
+            }
+            if (auto const support = EyeResponse(eye, bot); support && bot->GetExactDist(*support) > 12.0f)
+            {
+                PositionInfo& objective = context->GetValue<PositionMap&>("position")->Get()["bg objective"];
+                if (!objective.isSet() || objective.x != support->GetPositionX() ||
+                    objective.y != support->GetPositionY())
+                {
+                    objective.Set(support->GetPositionX(), support->GetPositionY(), support->GetPositionZ(),
+                                  bot->GetMapId());
+                    return moveToObjective(false) || selectObjectiveWp(*vPaths) || moveToObjective(true);
+                }
             }
         }
     }
@@ -4568,14 +4542,7 @@ bool BGTactics::selectObjective(bool reset)
                 return true;
             }
 
-            auto const threatened = [&](uint32 point)
-            {
-                auto const& info = eyeOfTheStormBG->GetCapturePointInfo(point);
-                return IsOwned(point) && info._playersCount[bg->GetOtherTeamId(team)] > info._playersCount[team];
-            };
-            auto const center = [](uint32 point) { return EY_NodePositions.at(point); };
-            if (auto goal = BannerRelief::Goal(bg, bot, EY_POINTS_MAX, center, threatened, IsOwned,
-                                              eyeOfTheStormBG->GetFlagPickerGUID()))
+            if (auto goal = EyeResponse(eyeOfTheStormBG, bot))
             {
                 posMap["bg objective"].Set(goal->GetPositionX(), goal->GetPositionY(), goal->GetPositionZ(), bot->GetMapId());
                 return true;
