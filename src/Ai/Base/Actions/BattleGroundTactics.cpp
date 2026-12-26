@@ -3986,6 +3986,8 @@ bool WsgEscortFollowAction::Execute(Event /*event*/)
     }
     _escortIndex = assignment.EscortIndex;
     _hasEscortIndex = assignment.Valid && assignment.Escort;
+    if (!assignment.Valid || !assignment.Escort || ShouldYieldWsgTactics(botAI))
+        return cleared;
     return protectFC() || cleared;
 }
 
