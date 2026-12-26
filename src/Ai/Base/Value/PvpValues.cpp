@@ -6,17 +6,20 @@
 
 #include "PvpValues.h"
 
+#include <algorithm>
+#include <tuple>
+
 #include "BattleGroundTactics.h"
 #include "BattlegroundEY.h"
 #include "BattlegroundMgr.h"
 #include "BattlegroundWS.h"
+#include "DataMap.h"
 #include "GameObject.h"
 #include "ObjectAccessor.h"
+#include "PathGenerator.h"
 #include "Playerbots.h"
 #include "PositionValue.h"
 #include "ServerFacade.h"
-#include <algorithm>
-#include <tuple>
 
 bool IsUnavailableCombatTarget(Player const* player, Unit const* target)
 {
@@ -127,6 +130,85 @@ bool IsWsgSupportTarget(PlayerbotAI* botAI, Unit const* target)
            bot->IsWithinLOSInMap(target);
 }
 
+namespace
+{
+// All bots on a team must agree on the lead guard and the relief runner.
+struct WarsongGuardPair final : DataMap::Base
+{
+    uint32 Next = 0;
+    ObjectGuid Carrier;
+    std::vector<ObjectGuid> Guards;
+
+    void Update(BattlegroundWS* bg, Player* carrier, ObjectGuid baseGuard, std::vector<ObjectGuid> const& roster)
+    {
+        if (!carrier)
+        {
+            Carrier.Clear();
+            Guards.clear();
+            return;
+        }
+
+        uint32 const now = bg->GetStartTime();
+        bool const same = Carrier == carrier->GetGUID();
+        if (same && now < Next &&
+            std::ranges::all_of(
+                Guards, [&](ObjectGuid guid) { return std::ranges::find(roster, guid) != roster.end(); }))
+            return;
+
+        Next = now + 2 * IN_MILLISECONDS;
+        Carrier = carrier->GetGUID();
+        std::vector<std::pair<float, ObjectGuid>> ranked;
+        for (ObjectGuid guid : roster)
+        {
+            if (guid == baseGuard)
+                continue;
+
+            Player* member = ObjectAccessor::GetPlayer(bg->GetBgMap(), guid);
+            PlayerbotAI* ai = member ? GET_PLAYERBOT_AI(member) : nullptr;
+            if (!member || !ai || ai->HasGameClientMaster() || member->IsBeingTeleported() ||
+                member->IsImmobilizedState())
+                continue;
+
+            float const distance = member->GetExactDist(carrier);
+            bool const onDuty = same && std::ranges::find(Guards, guid) != Guards.end();
+            float cost = distance + (member->IsInCombat() && distance > 30.0f ? 45.0f : 0.0f);
+            if (distance < 70.0f && !member->IsWithinLOSInMap(carrier))
+                cost += 35.0f;
+            if (PlayerbotAI::IsHeal(member))
+                cost -= 10.0f;
+            ranked.emplace_back(cost - (onDuty ? 22.0f : 0.0f), guid);
+        }
+        std::sort(ranked.begin(), ranked.end());
+
+        std::vector<ObjectGuid> chosen;
+        for (auto const& [cost, guid] : ranked)
+        {
+            Player* member = ObjectAccessor::GetPlayer(bg->GetBgMap(), guid);
+            if (!member)
+                continue;
+
+            // A nearby player may be on a different floor. Long trips use the existing battleground routes.
+            if (member->GetExactDist(carrier) < 80.0f && !member->IsWithinLOSInMap(carrier))
+            {
+                PathGenerator path(member);
+                if (!path.CalculatePath(carrier->GetPositionX(), carrier->GetPositionY(), carrier->GetPositionZ()) ||
+                    (path.GetPathType() & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE | PATHFIND_NOT_USING_PATH)))
+                    continue;
+            }
+            chosen.push_back(guid);
+            if (chosen.size() == 2)
+                break;
+        }
+
+        if (!same || Guards != chosen)
+            LOG_DEBUG("playerbots", "Warsong {}: team {} carrier {} guard {} relief {}", bg->GetInstanceID(),
+                      uint32(carrier->GetTeamId()), Carrier.GetCounter(), chosen.empty() ? 0 : chosen[0].GetCounter(),
+                      chosen.size() < 2 ? 0 : chosen[1].GetCounter());
+        Guards = std::move(chosen);
+    }
+};
+}  // namespace
+
 WsgTeamAssignment WsgTeamAssignmentValue::Calculate()
 {
     WsgTeamAssignment assignment;
@@ -147,7 +229,7 @@ WsgTeamAssignment WsgTeamAssignmentValue::Calculate()
         }
         return assignment;
     }
-    if (bg->GetStatus() != STATUS_IN_PROGRESS)
+    if (bg->GetStatus() != STATUS_IN_PROGRESS || bg->GetBgMap() != bot->GetMap())
         return assignment;
 
     BattlegroundWS* warsong = static_cast<BattlegroundWS*>(bg);
@@ -213,37 +295,17 @@ WsgTeamAssignment WsgTeamAssignmentValue::Calculate()
             defenders.push_back(guid);
     }
     ObjectGuid baseGuard = defenders.empty() ? ObjectGuid::Empty : defenders.front();
-    _escortGuids.clear();
-    if (friendlyCarrier)
-    {
-        // Prefer players who can reach the carrier now. Within a distance band keep a healer close.
-        std::vector<std::tuple<uint32, bool, ObjectGuid>> candidates;
-        for (ObjectGuid const& guid : bots)
-        {
-            if (guid == baseGuard)
-                continue;
-
-            Player* member = ObjectAccessor::GetPlayer(bot->GetMap(), guid);
-            if (!member || member->IsBeingTeleported())
-                continue;
-
-            float const distance = member->GetExactDist(friendlyCarrier);
-            if (distance > 45.0f && std::find(defenders.begin(), defenders.end(), guid) != defenders.end())
-                continue;
-
-            candidates.emplace_back(static_cast<uint32>(distance / 30.0f), !PlayerbotAI::IsHeal(member), guid);
-        }
-        std::sort(candidates.begin(), candidates.end());
-        for (size_t i = 0; i < std::min<size_t>(2, candidates.size()); ++i)
-            _escortGuids.push_back(std::get<2>(candidates[i]));
-    }
+    auto* pair = bot->GetMap()->CustomData.GetDefault<WarsongGuardPair>(
+        bot->GetTeamId() == TEAM_ALLIANCE ? "playerbots.wsg.alliance" : "playerbots.wsg.horde");
+    pair->Update(warsong, friendlyCarrier, baseGuard, bots);
+    auto const& escorts = pair->Guards;
     assignment.Role = static_cast<uint32>(std::find(allBots.begin(), allBots.end(), bot->GetGUID()) - allBots.begin());
     assignment.Defenders = static_cast<uint8>(defenderQuota);
-    assignment.Escorts = static_cast<uint8>(_escortGuids.size());
-    auto escort = std::find(_escortGuids.begin(), _escortGuids.end(), bot->GetGUID());
-    assignment.Escort = escort != _escortGuids.end();
+    assignment.Escorts = static_cast<uint8>(escorts.size());
+    auto escort = std::find(escorts.begin(), escorts.end(), bot->GetGUID());
+    assignment.Escort = escort != escorts.end();
     if (assignment.Escort)
-        assignment.EscortIndex = static_cast<uint8>(escort - _escortGuids.begin());
+        assignment.EscortIndex = static_cast<uint8>(escort - escorts.begin());
     assignment.BaseDefender = bot->GetGUID() == baseGuard;
     assignment.Defender = std::find(defenders.begin(), defenders.end(), bot->GetGUID()) != defenders.end();
     assignment.Attacker = std::find(attackers.begin(), attackers.end(), bot->GetGUID()) != attackers.end();
@@ -272,7 +334,7 @@ WsgTeamAssignment WsgTeamAssignmentValue::Calculate()
         constexpr float returnDistanceBand = 25.0f;
         for (ObjectGuid const& guid : bots)
         {
-            if (std::find(_escortGuids.begin(), _escortGuids.end(), guid) != _escortGuids.end())
+            if (std::find(escorts.begin(), escorts.end(), guid) != escorts.end())
                 continue;
             Player* player = ObjectAccessor::GetPlayer(bot->GetMap(), guid);
             if (!player)
@@ -289,7 +351,7 @@ WsgTeamAssignment WsgTeamAssignmentValue::Calculate()
         if (responders.empty())
             for (ObjectGuid const& guid : bots)
             {
-                if (std::find(_escortGuids.begin(), _escortGuids.end(), guid) != _escortGuids.end())
+                if (std::find(escorts.begin(), escorts.end(), guid) != escorts.end())
                     continue;
                 Player* player = ObjectAccessor::GetPlayer(bot->GetMap(), guid);
                 if (player)
