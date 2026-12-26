@@ -1249,7 +1249,7 @@ Unit* IsleSiege::EscortThreat(Player* guard, Unit* vehicle)
     Unit* nearest = nullptr;
     for (Unit* attacker : vehicle->getAttackers())
     {
-        if (!attacker || !attacker->IsAlive() || !vehicle->IsWithinDistInMap(attacker, EscortThreatRange) ||
+        if (!attacker || !attacker->IsAlive() || !vehicle->IsWithinDistInMap(attacker, 40.0f) ||
             !guard->IsWithinDistInMap(attacker, 45.0f) || !guard->IsValidAttackTarget(attacker) ||
             !guard->CanSeeOrDetect(attacker) || !guard->IsWithinLOSInMap(attacker))
             continue;
