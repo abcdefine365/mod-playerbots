@@ -7,6 +7,7 @@
 #include "PlayerbotAI.h"
 #include "AiFactory.h"
 #include "AreaDefines.h"
+#include "BattlegroundIC.h"
 #include "BudgetValues.h"
 #include "ChannelMgr.h"
 #include "CharacterPackets.h"
@@ -4423,7 +4424,22 @@ bool PlayerbotAI::CastVehicleSpell(uint32 spellId, Unit* target)
         targets.SetUnitTarget(spellTarget);
     }
 
-    spell->prepare(&targets);
+    SpellCastResult const result = spell->prepare(&targets);
+
+    // A successful launch can miss. Keep this trace separate from the building damage receipt.
+    if (bot->GetMapId() == MAP_ISLE_OF_CONQUEST && !target && siegePos.isSet() &&
+        bot->GetVehicleBase() == vehicleBase &&
+        (vehicleBase->GetEntry() == NPC_GLAIVE_THROWER_A || vehicleBase->GetEntry() == NPC_GLAIVE_THROWER_H))
+    {
+        constexpr uint32 BladeSalvo = 67195;
+        SpellInfo const* salvo = sSpellMgr->GetSpellInfo(BladeSalvo);
+        LOG_DEBUG("playerbots", "Isle {}: {} glaive launch {} vehicle {} result {} throw gcd {} salvo gcd {}",
+                  bot->GetInstanceId(), bot->GetName(), spellId, vehicleBase->GetGUID().GetCounter(), uint32(result),
+                  vehicleBase->GetSpellHistory()->HasGlobalCooldown(spellInfo),
+                  salvo && vehicleBase->GetSpellHistory()->HasGlobalCooldown(salvo));
+        if (result != SPELL_CAST_OK)
+            return false;
+    }
 
     if (seat->CanControl() && vehicleBase->isMoving() && spell->GetCastTime())
     {
