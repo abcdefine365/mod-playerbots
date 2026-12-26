@@ -3740,10 +3740,15 @@ bool WsgObjectiveRouteAction::Execute(Event /*event*/)
         Unit* carrier = AI_VALUE(Unit*, "team flag carrier");
         if (carrier != bot && IsValidWsgCarrier(bot, carrier, true))
         {
+            if (!bot->IsMounted() && !bot->IsInCombat() && !bot->GetVictim() && bot->IsOutdoors() &&
+                bot->GetExactDist(carrier) > 75.0f && botAI->DoSpecificAction("check mount state", Event(), true))
+                return true;
+
             Position const meeting = WarsongMeeting(bot, carrier);
             PositionInfo& objective = context->GetValue<PositionMap&>("position")->Get()["bg objective"];
-            if (!objective.isSet() || meeting.GetExactDist(objective.x, objective.y, objective.z) > 30.0f)
+            if (!objective.isSet() || meeting.GetExactDist(objective.x, objective.y, objective.z) > 18.0f)
             {
+                ClearWsgRoute();
                 objective.Set(meeting.GetPositionX(), meeting.GetPositionY(), meeting.GetPositionZ(), bot->GetMapId());
                 LOG_DEBUG("playerbots", "Warsong {}: {} meets carrier at {:.1f} {:.1f} from {:.1f} yards",
                           bot->GetInstanceId(), bot->GetName(), meeting.GetPositionX(), meeting.GetPositionY(),
@@ -6669,7 +6674,9 @@ bool BGTactics::protectFC()
             // repeated point stops; stable offsets avoid a randomized follow pile.
             constexpr float firstEscortAngle = 2.1f;
             constexpr float secondEscortAngle = 4.2f;
-            float angle = assignment.EscortIndex == 0 ? firstEscortAngle : secondEscortAngle;
+            float angle = assignment.EscortIndex == 0   ? firstEscortAngle
+                          : assignment.EscortIndex == 1 ? secondEscortAngle
+                                                        : 3.14f;
             bool moved = Follow(teamFC, escortSpacing, angle);
             if (moved && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
                 context->GetValue<ObjectGuid>("wsg follow carrier")->Set(teamFC->GetGUID());

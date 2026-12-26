@@ -58,7 +58,7 @@ bool CanRespondToWsgCarrier(PlayerbotAI* botAI, Unit* carrier)
 
 namespace
 {
-constexpr float WsgRegroupDistance = 25.0f;
+constexpr float WsgRegroupDistance = 18.0f;
 }
 
 bool IsWsgEscortTargetAllowed(PlayerbotAI* botAI, Unit const* target)
@@ -161,7 +161,8 @@ struct WarsongGuardPair final : DataMap::Base
         Carrier = carrier->GetGUID();
         HomeState = home;
         // Leave at least one survivor free to retrieve the home flag.
-        size_t const limit = home == BG_WS_FLAG_STATE_ON_PLAYER && roster.size() < 3 ? 1 : 2;
+        size_t limit = home == BG_WS_FLAG_STATE_ON_PLAYER && roster.size() < 3 ? 1 : 2;
+        bool hasCover = false;
         std::vector<std::pair<float, ObjectGuid>> ranked;
         for (ObjectGuid guid : roster)
         {
@@ -176,13 +177,25 @@ struct WarsongGuardPair final : DataMap::Base
 
             float const distance = member->GetExactDist(carrier);
             bool const onDuty = same && std::ranges::find(Guards, guid) != Guards.end();
-            float cost = distance + (member->IsInCombat() && distance > 30.0f ? 45.0f : 0.0f);
-            if (distance < 70.0f && !member->IsWithinLOSInMap(carrier))
+            bool const nearby = distance <= 25.0f && member->IsWithinLOSInMap(carrier);
+            hasCover |= nearby;
+            // Prefer actual contact. A runner ahead of the carrier can meet it sooner than one trailing it.
+            float const direction = carrier->GetTeamId() == TEAM_ALLIANCE ? 1.0f : -1.0f;
+            float const lead = direction * (member->GetPositionX() - carrier->GetPositionX());
+            float cost = distance + (member->IsInCombat() && !nearby ? 55.0f : 0.0f);
+            if (nearby)
+                cost -= 45.0f;
+            else if (distance < 70.0f && !member->IsWithinLOSInMap(carrier))
                 cost += 35.0f;
+            else if (lead > 25.0f && !member->IsInCombat())
+                cost -= std::min(35.0f, lead * 0.4f);
             if (PlayerbotAI::IsHeal(member))
                 cost -= 10.0f;
-            ranked.emplace_back(cost - (onDuty ? 22.0f : 0.0f), guid);
+            ranked.emplace_back(cost - (onDuty ? 18.0f : 0.0f), guid);
         }
+        // A temporary third responder returns to normal duties once a guard reaches the carrier.
+        if (!hasCover && roster.size() >= 6)
+            limit = 3;
         std::sort(ranked.begin(), ranked.end());
 
         std::vector<ObjectGuid> chosen;
