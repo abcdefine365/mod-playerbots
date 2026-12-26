@@ -1886,23 +1886,40 @@ std::optional<Position> BasinResponse(BattlegroundAB* basin, Player* bot)
     {
         std::array<uint32, BG_AB_DYNAMIC_NODES_COUNT> allies{};
         std::array<uint32, BG_AB_DYNAMIC_NODES_COUNT> enemies{};
+        std::array<uint32, BG_AB_DYNAMIC_NODES_COUNT> incoming{};
         for (auto const& ref : basin->GetBgMap()->GetPlayers())
         {
             Player* member = ref.GetSource();
             if (!member || !member->IsInWorld() || !member->IsAlive() || member->IsBeingTeleported())
                 continue;
+            bool const friendly = member->GetTeamId() == team;
+            if (!friendly && (member->HasStealthAura() || member->HasInvisibilityAura()))
+                continue;
             for (uint32 i = 0; i < allies.size(); ++i)
-                if (member->GetExactDist(BasinBanner(i)) < 35.0f)
-                    ++(member->GetTeamId() == team ? allies : enemies)[i];
+            {
+                Position const banner = BasinBanner(i);
+                float const distance = member->GetExactDist(banner);
+                if (distance < 35.0f)
+                    ++(friendly ? allies : enemies)[i];
+                else if (!friendly && distance < 85.0f && member->isMoving() &&
+                         member->HasInArc(float(M_PI) / 2.0f, &banner))
+                    ++incoming[i];
+            }
         }
 
         std::vector<PointResponse::Request> requests;
         for (uint32 i = 0; i < allies.size(); ++i)
         {
             bool const held = HoldingBasinBanner(basin, i, team);
-            bool const urgent = recapture(i) || (held && enemies[i] > allies[i]);
+            // A visible approach gives the relief group time to reach the banner before the assault.
+            uint32 const pressure = enemies[i] + incoming[i];
+            bool const urgent = recapture(i) || (held && pressure && pressure >= allies[i]);
             if (urgent || (held && !allies[i]))
-                requests.push_back({i, BasinBanner(i), urgent ? 2u : 1u, urgent});
+            {
+                int32 const deficit = int32(pressure) - int32(allies[i]);
+                uint32 const need = urgent ? uint32(std::clamp(deficit + 1, 2, 4)) : 1u;
+                requests.push_back({i, BasinBanner(i), need, urgent});
+            }
         }
 
         auto const* posts =
@@ -1924,8 +1941,8 @@ std::optional<Position> BasinResponse(BattlegroundAB* basin, Player* bot)
                 Player* guard = posts && posts->guards[i]
                                     ? ObjectAccessor::GetPlayer(basin->GetBgMap(), posts->guards[i])
                                     : nullptr;
-                return !enemies[i] && allies[i] > 1 && guard && guard->IsAlive() && guard->GetTeamId() == team &&
-                       guard->GetExactDist(BasinBanner(i)) < 25.0f;
+                return !enemies[i] && !incoming[i] && allies[i] > 1 && guard && guard->IsAlive() &&
+                       guard->GetTeamId() == team && guard->GetExactDist(BasinBanner(i)) < 25.0f;
             }
             return true;
         };
@@ -3313,6 +3330,9 @@ bool BGTactics::Execute(Event /*event*/)
 
         if (auto const support = BasinResponse(basin, bot); support && bot->GetExactDist(*support) > 12.0f)
         {
+            if (!bot->IsMounted() && bot->GetExactDist(*support) > 75.0f && bot->IsOutdoors() &&
+                botAI->DoSpecificAction("check mount state", Event(), true))
+                return true;
             PositionInfo& objective = context->GetValue<PositionMap&>("position")->Get()["bg objective"];
             if (!objective.isSet() || objective.x != support->GetPositionX() || objective.y != support->GetPositionY())
             {
@@ -6142,6 +6162,7 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
             eyCenterFlag = eyeBg->GetBGObject(BG_EY_OBJECT_FLAG_NETHERSTORM);
     }
 
+    bool defendingBasin = false;
     // Set up appropriate search ranges and object lists based on BG type
     switch (bgType)
     {
@@ -6160,7 +6181,11 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
                 GameObject* banner =
                     basin->GetBGObject(i * BG_AB_OBJECTS_PER_NODE + basin->GetCapturePointInfo(i)._state);
                 if (banner && banner->isSpawned() && banner->InSamePhase(bot))
+                {
                     closeObjects.push_back(banner->GetGUID());
+                    auto const& node = basin->GetCapturePointInfo(i);
+                    defendingBasin = node._captured && node._ownerTeamId == TEAM_NEUTRAL;
+                }
             }
             if (!closeObjects.empty())
                 closePlayers = *context->GetValue<GuidVector>("closest friendly players");
@@ -6276,7 +6301,12 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
             {
                 // If enemy is near the flag, engage them before attempting capture
                 float enemyDist = enemyPlayer->GetDistance(targetFlag);
-                if (enemyDist < flagRange * 2.0f)
+                // A free defender can reclaim the banner while a nearby ally occupies the attacker.
+                bool const covered = defendingBasin && !bot->IsInCombat() && !bot->GetVictim() &&
+                                     enemyPlayer->GetVictim() && enemyPlayer->GetVictim() != bot &&
+                                     bot->IsFriendlyTo(enemyPlayer->GetVictim()) &&
+                                     enemyPlayer->GetVictim()->IsWithinDistInMap(targetFlag, 15.0f);
+                if (!covered && enemyDist < flagRange * 2.0f)
                 {
                     // Set enemy as current target and let combat AI handle it
                     context->GetValue<Unit*>("current target")->Set(enemyPlayer);
