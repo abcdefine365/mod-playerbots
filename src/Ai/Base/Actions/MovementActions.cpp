@@ -27,6 +27,7 @@
 #include "EncounterHelpers.h"
 #include "Event.h"
 #include "FleeManager.h"
+#include "G3D/Vector3.h"
 #include "GameObject.h"
 #include "GameObjectModel.h"
 #include "LastMovementValue.h"
@@ -51,13 +52,13 @@
 #include "SharedDefines.h"
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
+#include "StrandAction.h"
 #include "Timer.h"
 #include "Transport.h"
 #include "TravelNode.h"
 #include "Unit.h"
 #include "Vehicle.h"
 #include "WaypointMovementGenerator.h"
-#include "G3D/Vector3.h"
 
 namespace
 {
@@ -3950,6 +3951,10 @@ bool MovementAction::DispatchMovement(TravelPath path, [[maybe_unused]] WorldPos
             lastMove.nextTeleport <= now &&
             !botAI->HasPlayerNearby(&tail))
         {
+            // A stale ground path must not teleport a Strand passenger off the assault boat during a side swap.
+            if (bot->GetMapId() == MAP_STRAND_OF_THE_ANCIENTS && StrandAction::KeepPassage(bot))
+                return false;
+
             float speed = std::max(bot->GetSpeed(MOVE_RUN), 0.1f);
             lastMove.nextTeleport = now + (time_t)(totalDist / speed);
 
