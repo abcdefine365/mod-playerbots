@@ -684,6 +684,9 @@ inline void BotLabQueue::OnBattlegroundEnd(Battleground* bg, TeamId /*winner*/)
     // This can run on a map worker. Keep only immutable result data, never a map or battleground pointer.
     std::ostringstream snapshot;
     snapshot << std::fixed << std::setprecision(1) << ",\"endEvent\":true";
+    // Delayed projectiles can still reach a gate after the result snapshot.
+    if (bg->ToBattlegroundIC())
+        LOG_DEBUG("playerbots", "BotLab Isle settlement instance {}", bg->GetInstanceID());
     BotLab::WriteBattleground(snapshot, bg);
     std::lock_guard lock(_resultLock);
     _results.try_emplace(bg->GetInstanceID(), snapshot.str());
