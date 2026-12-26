@@ -693,6 +693,8 @@ public:
         return it == _escorts.end() ? ObjectGuid::Empty : it->second;
     }
 
+    bool MeetsConvoy(ObjectGuid guid) const { return std::ranges::find(_advance, guid) != _advance.end(); }
+
     GameObject* Depot(BattlegroundIC* island, Player* member) const
     {
         auto const it = _rally.find(member->GetGUID());
@@ -781,6 +783,7 @@ private:
         auto const previousEscorts = std::move(_escorts);
         _escorts.clear();
         _rally.clear();
+        _advance.clear();
         _intercepts.clear();
         _supplies.clear();
         std::erase_if(_retry, [now](auto const& entry) { return entry.second <= now; });
@@ -914,7 +917,7 @@ private:
         std::erase_if(infantry,
                       [&gates](Player* foot) { return InEnemyCourtyard(foot, gates[0], gates[1], gates[2]); });
         AssignEscorts(infantry, convoy, previousEscorts);
-        StageConvoy(island, team, infantry);
+        StageConvoy(island, team, infantry, convoy);
         if (!attackers.empty() && !IsKeepOpen(island, team) &&
             !IsKeepOpen(island, team == TEAM_ALLIANCE ? TEAM_HORDE : TEAM_ALLIANCE))
             AssignInterceptors(infantry, attackers);
@@ -935,8 +938,8 @@ private:
         for (Player* foot : infantry)
         {
             ObjectGuid const guid = foot->GetGUID();
-            if (_escorts.contains(guid) || _rally.contains(guid) || _supplies.contains(guid) || foot->GetTransport() ||
-                PlayerHasFlag::IsCapturingFlag(foot))
+            if (_escorts.contains(guid) || _rally.contains(guid) || MeetsConvoy(guid) || _supplies.contains(guid) ||
+                foot->GetTransport() || PlayerHasFlag::IsCapturingFlag(foot))
                 continue;
 
             Unit* victim = foot->GetVictim();
@@ -1010,8 +1013,22 @@ private:
     }
 
     // Drivers depart as soon as vehicles spawn. Bring a small reserve while the banner is still contested.
-    void StageConvoy(BattlegroundIC* island, TeamId team, std::vector<Player*> const& infantry)
+    void StageConvoy(BattlegroundIC* island, TeamId team, std::vector<Player*> const& infantry,
+                     std::vector<Unit*> const& convoy)
     {
+        // Nearby drivers have their own guards. Meet the next wave near the firing position instead
+        // of sending infantry on the far side of the route back to a depot they cannot reach in time.
+        bool arriving =
+            std::ranges::any_of(convoy, [this](Unit* base) { return base->GetExactDist(Park()) > EscortSupportRange; });
+        auto available = [this](Player* foot)
+        {
+            ObjectGuid const guid = foot->GetGUID();
+            return !foot->IsInCombat() && !foot->GetVictim() && !foot->GetTransport() &&
+                   !foot->IsNonMeleeSpellCast(false) && !_escorts.contains(guid) && !_supplies.contains(guid) &&
+                   !_rally.contains(guid) && guid != _defense.Gunner && guid != _flight.Gunner &&
+                   guid != _drop.Gunner && !IsleKeepAssaultAction::IsHomeGuard(foot) &&
+                   !PlayerHasFlag::IsCapturingFlag(foot);
+        };
         for (auto node : {NODE_TYPE_WORKSHOP, NODE_TYPE_DOCKS})
         {
             ICNodePoint const& point = island->GetICNodePoint(node);
@@ -1035,17 +1052,16 @@ private:
             if (!banner)
                 continue;
 
+            arriving = true;
             std::vector<std::pair<float, ObjectGuid>> ready;
             for (Player* foot : infantry)
             {
                 ObjectGuid const guid = foot->GetGUID();
-                if (foot->IsInCombat() || foot->GetVictim() || foot->GetTransport() ||
-                    foot->IsNonMeleeSpellCast(false) || _escorts.contains(guid) || _supplies.contains(guid) ||
-                    _rally.contains(guid) || guid == _defense.Gunner || guid == _flight.Gunner ||
-                    guid == _drop.Gunner || IsleKeepAssaultAction::IsHomeGuard(foot) ||
-                    PlayerHasFlag::IsCapturingFlag(foot))
+                if (!available(foot))
                     continue;
                 float const distance = foot->GetExactDist(banner);
+                if (distance > 150.0f && foot->GetExactDist(Park()) < distance)
+                    continue;
                 // A mounted reserve can reach the depot while the capture timer runs.
                 if (distance < (point.needChange ? 500.0f : 100.0f))
                     ready.emplace_back(distance, guid);
@@ -1056,6 +1072,19 @@ private:
             for (size_t i = 0; i < limit; ++i)
                 _rally.emplace(ready[i].second, node);
         }
+        if (!arriving)
+            return;
+
+        std::vector<std::pair<float, ObjectGuid>> ahead;
+        for (Player* foot : infantry)
+        {
+            float const distance = foot->GetExactDist(Park());
+            if (distance < 400.0f && available(foot))
+                ahead.emplace_back(distance, foot->GetGUID());
+        }
+        std::sort(ahead.begin(), ahead.end());
+        for (size_t i = 0; i < std::min<size_t>(2, ahead.size()); ++i)
+            _advance.push_back(ahead[i].second);
     }
 
     void AssignEscorts(std::vector<Player*> const& infantry, std::vector<Unit*> const& convoy,
@@ -1141,6 +1170,7 @@ private:
     uint32 _next = 0;
     std::map<ObjectGuid, ObjectGuid> _escorts;
     std::map<ObjectGuid, uint8> _rally;
+    std::vector<ObjectGuid> _advance;
     std::array<uint32, MAX_NODE_TYPES> _departure{};
     std::map<ObjectGuid, ObjectGuid> _intercepts;
     std::map<ObjectGuid, ObjectGuid> _supplies;
@@ -2524,7 +2554,7 @@ bool IsleEscortAction::isUseful()
     if (!island || EnterVehicleAction::GetIsleAssignment(bot))
         return false;
     auto const& plan = IsleSiegePlan::Get(island, bot->GetBgTeamId());
-    return plan.Escort(bot->GetGUID()) || plan.Depot(island, bot);
+    return plan.Escort(bot->GetGUID()) || plan.Depot(island, bot) || plan.MeetsConvoy(bot->GetGUID());
 }
 
 bool IsleEscortAction::Execute(Event /*event*/)
@@ -2535,6 +2565,20 @@ bool IsleEscortAction::Execute(Event /*event*/)
         return false;
 
     auto const& plan = IsleSiegePlan::Get(island, bot->GetBgTeamId());
+    if (plan.MeetsConvoy(bot->GetGUID()) && plan.Target(island))
+    {
+        if (bot->IsInCombat() || bot->GetVictim() || botAI->GetState() == BOT_STATE_COMBAT)
+            return false;
+        Position const goal = plan.Park();
+        float const distance = bot->GetExactDist(goal);
+        if (distance < 10.0f)
+            return true;
+        if (!bot->IsMounted() && distance > 40.0f && botAI->DoSpecificAction("check mount state", Event(), true))
+            return true;
+        return MoveTo(bot->GetMapId(), goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ(), false, false,
+                      false, true, MovementPriority::MOVEMENT_COMBAT) ||
+               bot->isMoving();
+    }
     if (GameObject* banner = plan.Depot(island, bot))
     {
         if (bot->IsInCombat() || bot->GetVictim() || botAI->GetState() == BOT_STATE_COMBAT)
