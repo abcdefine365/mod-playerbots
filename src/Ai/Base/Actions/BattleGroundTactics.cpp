@@ -21,11 +21,13 @@
 #include "BattlegroundRV.h"
 #include "BattlegroundSA.h"
 #include "BattlegroundWS.h"
+#include "DataMap.h"
 #include "Event.h"
 #include "GameGraveyard.h"
 #include "GameObject.h"
 #include "IVMapMgr.h"
 #include "LastMovementValue.h"
+#include "ObjectMgr.h"
 #include "PathGenerator.h"
 #include "PerfMonitor.h"
 #include "Playerbots.h"
@@ -37,11 +39,14 @@
 #include "TargetedMovementGenerator.h"
 #include "Timer.h"
 #include "Vehicle.h"
+#include "VehicleActions.h"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <mutex>
 #include <optional>
 #include <span>
+#include <tuple>
 
 // common bg positions
 constexpr float BG_OBJECTIVE_REACHED_DISTANCE = 4.0f;  // The bot is at the point when it is nearer than this distance
@@ -74,9 +79,9 @@ Position const AB_GY_CAMPING_ALLIANCE = {1262.627f, 1256.341f, -27.289f, 0.64f};
 
 // the captains aren't the actual creatures but invisible trigger creatures - they still have correct death state and
 // location (unless they move)
-uint32 const AV_CREATURE_A_CAPTAIN = AV_CPLACE_TRIGGER16;
+uint32 const AV_CREATURE_A_CAPTAIN = AV_CPLACE_A_CAPTAIN;
 uint32 const AV_CREATURE_A_BOSS = AV_CPLACE_A_BOSS;
-uint32 const AV_CREATURE_H_CAPTAIN = AV_CPLACE_TRIGGER18;
+uint32 const AV_CREATURE_H_CAPTAIN = AV_CPLACE_H_CAPTAIN;
 uint32 const AV_CREATURE_H_BOSS = AV_CPLACE_H_BOSS;
 
 Position const AV_CAVE_SPAWN_ALLIANCE = {872.460f, -491.571f, 96.546f, 0.0f};
@@ -97,8 +102,6 @@ Position const AV_MINE_NORTH_2 = {966.362f, -446.570f, 56.641f, 0.0f};
 Position const AV_MINE_NORTH_3 = {952.081f, -335.073f, 63.579f, 0.0f};
 Position const EY_WAITING_POS_HORDE = {1809.102f, 1540.854f, 1267.142f, 0.0f};
 Position const EY_WAITING_POS_ALLIANCE = {2523.827f, 1596.915f, 1270.204f, 0.0f};
-Position const EY_FLAG_RETURN_POS_RETREAT_HORDE = {1885.529f, 1532.157f, 1200.635f, 0.0f};
-Position const EY_FLAG_RETURN_POS_RETREAT_ALLIANCE = {2452.253f, 1602.356f, 1203.617f, 0.0f};
 Position const EY_GY_CAMPING_HORDE = {1874.854f, 1530.405f, 1207.432f, 0.0f};
 Position const EY_GY_CAMPING_ALLIANCE = {2456.887f, 1599.025f, 1206.280f, 0.0f};
 
@@ -114,9 +117,6 @@ Position const IC_CANNON_POS_HORDE1 = {1140.938f, -838.685f, 88.124f, 2.30f};
 Position const IC_CANNON_POS_HORDE2 = {1139.695f, -686.574f, 88.173f, 3.95f};
 Position const IC_CANNON_POS_ALLIANCE1 = {424.860f, -855.795f, 87.96f, 0.44f};
 Position const IC_CANNON_POS_ALLIANCE2 = {425.525f, -779.538f, 87.717f, 5.88f};
-
-Position const IC_GATE_ATTACK_POS_HORDE = {478.3f, -830.2f, 40.0f, 0.0f};  // z from the map at runtime
-Position const IC_GATE_ATTACK_POS_ALLIANCE = {1091.273f, -763.619f, 42.352f, 0.0f};
 
 constexpr uint8 WSG_DEFENDER_ROLES_VS_DEFENSIVE = 2;
 constexpr float WSG_CLIFF_HEIGHT_TOLERANCE = 10.0f;
@@ -794,6 +794,8 @@ BattleBotPath vPath_AV_FrostwolfGrave_To_HordeMine = {
     {-954.477f, -321.258f, 63.429f, nullptr},  {-951.052f, -301.476f, 64.761f, nullptr},
     {-955.257f, -282.794f, 63.683f, nullptr},  {-960.355f, -261.040f, 64.498f, nullptr},
     {-967.410f, -230.933f, 67.408f, nullptr},  {-967.187f, -207.444f, 68.924f, nullptr},
+    // The entrance is still 165 yards from the foreman. Follow the lower tunnel until MoveNear can take over.
+    {-951.511f, -181.242f, 65.529f, nullptr},  {-919.089f, -148.021f, 62.032f, nullptr},
 };
 //* HORDE SIDE WAYPOINTS *//
 
@@ -978,6 +980,9 @@ BattleBotPath vPath_IC_Quarry_Crossroad_to_Hangar_Second_Crossroad = {{380.671f,
                                                                       {481.738f, -1052.67f, 60.190f, nullptr}};
 
 BattleBotPath vPath_IC_Hangar_Second_Crossroad_to_Hangar_Flag = {
+    // Both lower roads end at this bend. Without a shared waypoint the nearest leg
+    // from here points downhill, even for an objective at the top of the ramp.
+    vPath_IC_Hangar_First_Crossroad_to_Hangar_Second_Crossroad.back(),
     {508.945f, -1103.30f, 79.054f, nullptr}, {536.397f, -1145.79f, 95.478f, nullptr},
     {573.242f, -1138.19f, 109.26f, nullptr}, {609.051f, -1112.93f, 128.31f, nullptr},
     {645.569f, -1094.58f, 132.13f, nullptr}, {689.621f, -1068.33f, 132.87f, nullptr},
@@ -1656,6 +1661,880 @@ bool BGTactics::eyJumpDown()
 //
 // actual bg tactics below
 //
+namespace
+{
+// A flag can only be returned inside the actual scoring trigger of a controlled tower.
+// With no owned tower, help contest a nearby site instead of retreating to the spawn.
+struct EyeFlagGoal
+{
+    AreaTrigger const* trigger = nullptr;
+    bool controlled = false;
+};
+
+EyeFlagGoal ChooseEyeFlagGoal(BattlegroundEY* eye, Player* carrier)
+{
+    TeamId const team = carrier->GetTeamId();
+    EyeFlagGoal goal;
+    float best = FLT_MAX;
+    for (auto const& [point, object, trigger] : EY_AttackObjectives)
+    {
+        AreaTrigger const* area = sObjectMgr->GetAreaTrigger(trigger);
+        if (!area || area->map != carrier->GetMapId())
+            continue;
+
+        auto const& tower = eye->GetCapturePointInfo(point);
+        bool const controlled = tower.IsUnderControl(team);
+        if (goal.controlled && !controlled)
+            continue;
+
+        float distance = carrier->GetExactDist(area->x, area->y, area->z);
+        if (!controlled)
+        {
+            distance -= 25.0f * std::min<int32>(tower._playersCount[team], 3);
+            if (tower.IsUncontrolled())
+                distance -= 50.0f;
+        }
+        if (distance < best || (controlled && !goal.controlled))
+        {
+            goal = {area, controlled};
+            best = distance;
+        }
+    }
+    return goal;
+}
+
+// One local guard per friendly point. Reconsider the assignments once per map every two seconds.
+template <uint32 Count>
+struct BannerGuards final : DataMap::Base
+{
+    uint32 next = 0;
+    std::array<ObjectGuid, Count> guards{};
+
+    static std::optional<Position> Post(Battleground* bg, Player* bot, std::string const& key, float radius,
+                                        auto const& center, auto const& friendly, ObjectGuid carrier = ObjectGuid::Empty)
+    {
+        auto* plan = bot->GetMap()->CustomData.GetDefault<BannerGuards>(key);
+        if (bg->GetStartTime() >= plan->next)
+        {
+            plan->next = bg->GetStartTime() + 2 * IN_MILLISECONDS;
+            std::array<float, Count> distance;
+            distance.fill(radius);
+            std::array<ObjectGuid, Count> chosen{};
+            for (auto const& ref : bg->GetBgMap()->GetPlayers())
+            {
+                Player* member = ref.GetSource();
+                if (!member || !member->IsInWorld() || member->IsBeingTeleported() || !member->IsAlive() ||
+                    member->GetGUID() == carrier)
+                    continue;
+                PlayerbotAI* ai = GET_PLAYERBOT_AI(member);
+                if (!ai || ai->HasGameClientMaster())
+                    continue;
+                for (uint32 point = 0; point < Count; ++point)
+                {
+                    if (!friendly(point, member->GetTeamId()))
+                        continue;
+                    float const range = member->GetExactDist(center(point));
+                    if (range > radius)
+                        continue;
+                    float const cost = range - (plan->guards[point] == member->GetGUID() ? 20.0f : 0.0f);
+                    if (cost < distance[point])
+                    {
+                        chosen[point] = member->GetGUID();
+                        distance[point] = cost;
+                    }
+                }
+            }
+            plan->guards = chosen;
+        }
+        // A flag may have changed hands between refreshes.
+        for (uint32 point = 0; point < Count; ++point)
+            if (plan->guards[point] == bot->GetGUID() && friendly(point, bot->GetTeamId()))
+                return center(point);
+        return std::nullopt;
+    }
+};
+
+Position BasinBanner(uint32 point)
+{
+    auto const& pos = BG_AB_NodePositions[point];
+    return Position(pos[0], pos[1], pos[2]);
+}
+
+bool HoldingBasinBanner(BattlegroundAB const* basin, uint32 point, TeamId team)
+{
+    auto const& node = basin->GetCapturePointInfo(point);
+    // Both sides see a neutral owner during the one-minute countdown.
+    return node._ownerTeamId == team ||
+           node._state == (team == TEAM_ALLIANCE ? BG_AB_NODE_STATE_ALLY_CONTESTED : BG_AB_NODE_STATE_HORDE_CONTESTED);
+}
+
+// Reinforce one nearby threatened point per team. Keep local defenders and the flag carrier on their tasks.
+struct BannerRelief final : DataMap::Base
+{
+    uint32 Next = 0;
+    uint32 Point = 0;
+    bool Backfill = false;
+    std::array<ObjectGuid, 2> Squad{};
+
+    static std::optional<Position> Goal(Battleground* bg, Player* bot, uint32 count, auto const& center,
+                                        auto const& threatened, auto const& holding,
+                                        ObjectGuid carrier = ObjectGuid::Empty)
+    {
+        TeamId const team = bot->GetTeamId();
+        if (bg->GetBgMap() != bot->GetMap() || bot->GetGUID() == carrier)
+            return std::nullopt;
+
+        auto* plan = bot->GetMap()->CustomData.GetDefault<BannerRelief>(
+            team == TEAM_ALLIANCE ? "playerbots.relief.alliance" : "playerbots.relief.horde");
+        if (bg->GetStartTime() >= plan->Next)
+        {
+            plan->Next = bg->GetStartTime() + 2 * IN_MILLISECONDS;
+            std::vector<uint32> targets;
+            for (uint32 i = 0; i < count; ++i)
+                if (threatened(i))
+                    targets.push_back(i);
+
+            // A lone guard can die or leave without changing the banner. Replace that guard between attacks.
+            plan->Backfill = targets.empty();
+            if (plan->Backfill)
+            {
+                for (uint32 i = 0; i < count; ++i)
+                    if (holding(i))
+                        targets.push_back(i);
+
+                for (auto const& ref : bg->GetBgMap()->GetPlayers())
+                {
+                    if (targets.empty())
+                        break;
+
+                    Player* member = ref.GetSource();
+                    if (member && member->IsInWorld() && member->IsAlive() && !member->IsBeingTeleported() &&
+                        member->GetTeamId() == team && member->GetGUID() != carrier)
+                        std::erase_if(targets, [&](uint32 i) { return member->GetExactDist(center(i)) < 35.0f; });
+                }
+            }
+
+            std::array<ObjectGuid, 2> selected{};
+            if (!targets.empty())
+            {
+                std::vector<std::tuple<float, uint32, ObjectGuid>> available;
+                for (auto const& ref : bg->GetBgMap()->GetPlayers())
+                {
+                    Player* member = ref.GetSource();
+                    if (!member || !member->IsInWorld() || !member->IsAlive() || member->IsBeingTeleported() ||
+                        member->GetTeamId() != team || member->GetGUID() == carrier || member->IsInCombat() ||
+                        member->IsNonMeleeSpellCast(false))
+                        continue;
+
+                    PlayerbotAI* ai = GET_PLAYERBOT_AI(member);
+                    if (!ai || ai->HasGameClientMaster())
+                        continue;
+
+                    bool guarding = false;
+                    for (uint32 i = 0; i < count; ++i)
+                        if (holding(i) && member->GetExactDist(center(i)) < 50.0f)
+                            guarding = true;
+
+                    if (guarding)
+                        continue;
+
+                    for (uint32 i : targets)
+                    {
+                        float const range = member->GetExactDist(center(i));
+                        if (range > 310.0f)
+                            continue;
+
+                        bool const returning = plan->Point == i && std::find(plan->Squad.begin(), plan->Squad.end(),
+                                                                             member->GetGUID()) != plan->Squad.end();
+                        available.emplace_back(range - (returning ? 45.0f : 0.0f), i, member->GetGUID());
+                    }
+                }
+                std::sort(available.begin(), available.end());
+                if (!available.empty())
+                {
+                    plan->Point = std::get<1>(available.front());
+                    size_t n = 0;
+                    for (auto const& [cost, point, guid] : available)
+                        if (point == plan->Point && n < (plan->Backfill ? 1u : selected.size()))
+                            selected[n++] = guid;
+                }
+            }
+            plan->Squad = selected;
+        }
+        if (std::find(plan->Squad.begin(), plan->Squad.end(), bot->GetGUID()) == plan->Squad.end() ||
+            !(plan->Backfill ? holding(plan->Point) : threatened(plan->Point)))
+            return std::nullopt;
+
+        return center(plan->Point);
+    }
+};
+
+// Only the last graveyard and both inner towers need a guard while the main force goes to the general.
+struct ValleyPost
+{
+    uint32 Node = 0;
+    Position Banner;
+    std::array<ObjectGuid, 3> Guards{};
+
+    bool Contested(BattlegroundAV const* valley, TeamId team) const
+    {
+        auto const& node = valley->GetAVNodeInfo(Node);
+        return node.State == POINT_ASSAULTED && node.OwnerId == team;
+    }
+
+    bool Assigned(ObjectGuid guid) const { return std::find(Guards.begin(), Guards.end(), guid) != Guards.end(); }
+};
+
+struct ValleyGroup final : DataMap::Base
+{
+    uint32 Next = 0;
+    uint32 Assembled = 0;
+    uint32 Nearby = 0;
+    bool InBase = false;
+    bool Healer = false;
+    bool Tank = false;
+    std::array<ObjectGuid, 2> Miners{};
+    std::array<ValleyPost, 3> Posts{};
+
+    Position const* GuardPost(BattlegroundAV const* valley, Player* member) const
+    {
+        for (auto const& post : Posts)
+            if (post.Assigned(member->GetGUID()) && post.Contested(valley, member->GetTeamId()))
+                return &post.Banner;
+
+        return nullptr;
+    }
+
+    static uint32 Rank(uint32 instance, uint32 counter, uint32 salt)
+    {
+        uint32 h = (counter ^ (instance << 16)) * 2654435761u + salt * 40503u;
+        h ^= h >> 15;
+        h *= 2246822519u;
+        return h ^ (h >> 13);
+    }
+
+    static ValleyGroup const& AtGeneral(BattlegroundAV* valley, TeamId team, Creature* general)
+    {
+        auto* map = valley->GetBgMap();
+        auto* group = map->CustomData.GetDefault<ValleyGroup>(team == TEAM_ALLIANCE ? "playerbots.av.alliance"
+                                                                                    : "playerbots.av.horde");
+        if (valley->GetStartTime() < group->Next)
+            return *group;
+
+        group->Next = valley->GetStartTime() + 2 * IN_MILLISECONDS;
+        group->Nearby = 0;
+        group->InBase = group->Healer = group->Tank = false;
+        auto& posts = group->Posts;
+        posts[0].Node = team == TEAM_HORDE ? BG_AV_NODES_FIRSTAID_STATION : BG_AV_NODES_FROSTWOLF_HUT;
+        posts[1].Node = team == TEAM_HORDE ? BG_AV_NODES_DUNBALDAR_SOUTH : BG_AV_NODES_FROSTWOLF_ETOWER;
+        posts[2].Node = team == TEAM_HORDE ? BG_AV_NODES_DUNBALDAR_NORTH : BG_AV_NODES_FROSTWOLF_WTOWER;
+        // Sort local guards before relief, then prefer the nearest available bot with some stickiness.
+        std::array<std::vector<std::tuple<bool, float, ObjectGuid>>, 3> volunteers;
+        for (auto& post : posts)
+        {
+            auto const& pos = BG_AV_ObjectPos[post.Node];
+            post.Banner.Relocate(pos[0], pos[1], pos[2]);
+        }
+
+        std::vector<Player*> nearby;
+        std::vector<std::pair<uint32, ObjectGuid>> candidates;
+        for (auto const& ref : map->GetPlayers())
+        {
+            Player* member = ref.GetSource();
+            if (!member || !member->IsInWorld() || member->IsBeingTeleported() || member->GetTeamId() != team)
+                continue;
+
+            PlayerbotAI* ai = GET_PLAYERBOT_AI(member);
+            bool const autonomous = ai && !ai->HasGameClientMaster();
+            if (autonomous)
+                candidates.emplace_back(Rank(valley->GetInstanceID(), member->GetGUID().GetCounter(), 8),
+                                        member->GetGUID());
+
+            if (!member->IsAlive())
+                continue;
+
+            group->InBase |= member->GetExactDist2d(general) < 150.0f;
+            if (autonomous)
+                for (size_t i = 0; i < posts.size(); ++i)
+                {
+                    auto const& post = posts[i];
+                    if (!post.Contested(valley, team))
+                        continue;
+
+                    // The two Frostwolf towers are only 50 yards apart. Exclude players on the road below.
+                    float const range = member->GetExactDist(post.Banner);
+                    if (range > (i == 0 ? 75.0f : 22.0f) ||
+                        std::abs(member->GetPositionZ() - post.Banner.GetPositionZ()) > (i == 0 ? 12.0f : 7.0f) ||
+                        general->GetVictim() == member || PlayerbotAI::IsHeal(member) || PlayerbotAI::IsTank(member))
+                        continue;
+
+                    // A short chase up the slope can carry a guard beyond the recruitment radius.
+                    bool const returning = post.Assigned(member->GetGUID());
+                    bool const relief = i == 0 && range > (returning ? 60.0f : 40.0f);
+                    if (relief && (member->IsInCombat() || member->IsNonMeleeSpellCast(false) ||
+                                   (general->IsInCombat() && member->GetExactDist(general->GetHomePosition()) < 50.0f)))
+                        continue;
+
+                    volunteers[i].emplace_back(relief, range - (returning ? 15.0f : 0.0f), member->GetGUID());
+                    break;
+                }
+
+            if (member->GetExactDist(general->GetHomePosition()) <= 100.0f)
+                nearby.push_back(member);
+        }
+        std::sort(candidates.begin(), candidates.end());
+        group->Miners = {};
+        for (size_t i = 0; i < std::min(candidates.size(), group->Miners.size()); ++i)
+            group->Miners[i] = candidates[i].second;
+
+        bool const needMiners = valley->GetMineOwner(team == TEAM_HORDE ? AV_SOUTH_MINE : AV_NORTH_MINE) != team;
+        for (size_t i = 0; i < posts.size(); ++i)
+        {
+            auto& guards = posts[i].Guards;
+            guards = {};
+            std::sort(volunteers[i].begin(), volunteers[i].end());
+            size_t count = 0;
+            for (auto const& [relief, cost, guid] : volunteers[i])
+            {
+                if (relief && count)
+                    break;
+
+                if (needMiners && std::find(group->Miners.begin(), group->Miners.end(), guid) != group->Miners.end())
+                    continue;
+
+                guards[count++] = guid;
+                if (count == (i == 0 ? guards.size() : 2))
+                    break;
+            }
+        }
+
+        // The last graveyard is within the rally radius, but its guards won't be joining the pull.
+        for (Player* member : nearby)
+        {
+            if (group->GuardPost(valley, member))
+                continue;
+
+            ++group->Nearby;
+            group->Healer |= PlayerbotAI::IsHeal(member);
+            group->Tank |= member->GetDistance(general) <= 35.0f && PlayerbotAI::IsTank(member);
+        }
+
+        if (group->Nearby < 3)
+            group->Assembled = 0;
+        else if (!group->Assembled)
+            group->Assembled = valley->GetStartTime();
+
+        return *group;
+    }
+
+    static bool Ready(BattlegroundAV* valley, TeamId team, Creature* general)
+    {
+        if (general->IsInCombat() && general->GetVictim())
+            return true;
+
+        auto const& grave =
+            valley->GetAVNodeInfo(team == TEAM_HORDE ? BG_AV_NODES_FIRSTAID_STATION : BG_AV_NODES_FROSTWOLF_HUT);
+        bool const respawn = grave.State == POINT_CONTROLLED && grave.OwnerId == team;
+        auto const& group = AtGeneral(valley, team, general);
+        bool const waited = group.Assembled && valley->GetStartTime() - group.Assembled >= 45 * IN_MILLISECONDS;
+        if (waited && group.Healer && group.Nearby >= (respawn && group.Tank ? 4u : 6u))
+            return true;
+
+        uint32 const size = std::clamp<uint32>(valley->GetPlayersCountByTeam(team) / 3, 5, 13);
+        return group.Nearby >= (respawn ? std::max(5u, size * 2 / 3) : size) &&
+               (group.Healer || group.Nearby >= size + 3);
+    }
+};
+
+std::optional<ICNodePointType> GuardedIsleDepot(uint32 role)
+{
+    switch (role)
+    {
+        case 1:
+            return NODE_TYPE_DOCKS;
+        case 4:
+            return NODE_TYPE_HANGAR;
+        case 7:
+            return NODE_TYPE_WORKSHOP;
+        default:
+            return std::nullopt;
+    }
+}
+
+bool HoldingIsleDepot(BattlegroundIC* island, Player* bot, uint32 role)
+{
+    auto const depot = GuardedIsleDepot(role);
+    if (!island || !depot || !bot->IsAlive() || bot->GetVehicle())
+        return false;
+
+    ICNodePoint const& point = island->GetICNodePoint(*depot);
+    if (!point.needChange || point.faction != bot->GetBgTeamId())
+        return false;
+
+    GameObject* flag = island->GetBGObject(point.gameobject_type);
+    return flag && bot->IsWithinDistInMap(flag, 30.0f);
+}
+
+enum class KeepPhase
+{
+    Enter,
+    ReturnHome,
+    Capture,
+    Defend,
+    Commander
+};
+
+struct KeepOrder
+{
+    KeepPhase phase;
+    Position goal;
+};
+
+bool InsideIsleKeep(Player* player, bool hordeKeep)
+{
+    float const x = player->GetPositionX();
+    float const y = player->GetPositionY();
+    if (hordeKeep)
+        return x > 1156.0f && y > -849.0f && y < -679.0f;
+    return x < 408.0f && y > -900.0f && y < -765.0f;
+}
+
+Creature* EnemyCommander(BattlegroundIC* island, TeamId team)
+{
+    return island->GetBGCreature(team == TEAM_ALLIANCE ? BG_IC_NPC_OVERLORD_AGMAR
+                                                       : BG_IC_NPC_HIGH_COMMANDER_HALFORD_WYRMBANE);
+}
+
+// Only needed during the one-minute contest. Keep two defenders at the banner once a strike group is inside.
+class KeepAssaultGroup final : public DataMap::Base
+{
+public:
+    bool CanAdvance(BattlegroundIC* island, Player* bot, GameObject* flag)
+    {
+        uint32 const now = island->GetStartTime();
+        if (now >= _nextUpdate)
+        {
+            _nextUpdate = now + 2 * IN_MILLISECONDS;
+            std::vector<std::pair<float, ObjectGuid>> nearby;
+            for (auto const& ref : island->GetBgMap()->GetPlayers())
+            {
+                Player* member = ref.GetSource();
+                if (!member || !member->IsInWorld() || !member->IsAlive() || member->GetVehicle() ||
+                    member->GetBgTeamId() != bot->GetBgTeamId() ||
+                    !InsideIsleKeep(member, bot->GetBgTeamId() == TEAM_ALLIANCE) ||
+                    !member->IsWithinDistInMap(flag, 100.0f))
+                    continue;
+
+                PlayerbotAI* ai = GET_PLAYERBOT_AI(member);
+                if (!ai || ai->HasGameClientMaster())
+                    continue;
+
+                float const penalty = PlayerbotAI::IsHeal(member) || PlayerbotAI::IsTank(member) ? 100.0f : 0.0f;
+                nearby.emplace_back(member->GetExactDist(flag) + penalty, member->GetGUID());
+            }
+
+            _ready = nearby.size() >= 7;
+            if (_ready)
+            {
+                std::sort(nearby.begin(), nearby.end());
+                _guards = {nearby[0].second, nearby[1].second};
+            }
+        }
+
+        return _ready && bot->GetGUID() != _guards[0] && bot->GetGUID() != _guards[1];
+    }
+
+private:
+    uint32 _nextUpdate = 0;
+    bool _ready = false;
+    std::array<ObjectGuid, 2> _guards{};
+};
+
+// Use successive existing road junctions for reinforcements. Keep portals and cliff approaches use the BG paths.
+std::optional<Position> NextIsleJunction(Player* player, bool towardHorde)
+{
+    float const x = player->GetPositionX();
+    float const y = player->GetPositionY();
+    if (x < 420.0f || x > 1135.0f || y < -935.0f || y > -655.0f || player->GetPositionZ() > 70.0f)
+        return std::nullopt;
+
+    BattleBotWaypoint const* best = nullptr;
+    for (BattleBotPath const* path :
+         {&vPath_IC_Ally_Front_Crossroad_to_Workshop, &vPath_IC_Horde_Front_Crossroad_to_Workshop,
+          &vPath_IC_Ally_Keep_to_Ally_Front_Crossroad, &vPath_IC_Horde_Keep_to_Horde_Front_Crossroad})
+    {
+        for (auto const& wp : *path)
+        {
+            float const advance = towardHorde ? wp.x - x : x - wp.x;
+            if (advance < 15.0f || player->GetExactDist(wp.x, wp.y, wp.z) > 160.0f)
+                continue;
+            if (!best || (towardHorde ? wp.x > best->x : wp.x < best->x))
+                best = &wp;
+        }
+    }
+    if (!best)
+        return std::nullopt;
+    return Position(best->x, best->y, best->z);
+}
+
+// A recalled guard on a side road may still be moving uphill to the hangar. Pick a nearby road
+// point toward the open gate until the guard reaches the central road or the direct approach.
+std::optional<Position> NextIsleReturnWaypoint(Player* player, Position const& gate)
+{
+    float remaining = player->GetExactDist(gate) - 15.0f;
+    std::optional<Position> next;
+    for (BattleBotPath const* path : vPaths_IC)
+    {
+        for (auto const& wp : *path)
+        {
+            if (std::abs(wp.z - player->GetPositionZ()) > 36.0f ||
+                player->GetExactDistSq(wp.x, wp.y, wp.z) > 100.0f * 100.0f)
+                continue;
+
+            float const distance = gate.GetExactDist(wp.x, wp.y, wp.z);
+            if (distance < remaining)
+            {
+                remaining = distance;
+                next.emplace(wp.x, wp.y, wp.z);
+            }
+        }
+    }
+    return next;
+}
+
+// The home keep has no automatic infantry garrison. Recall a small group from its own half of the map
+// after a breach. Leave drivers, bombers, escorts and the force attacking the other keep in place.
+class IsleHomeGuard final : public DataMap::Base
+{
+public:
+    static std::string const& Key(TeamId team)
+    {
+        static std::string const keys[] = {"playerbots.isle.home.alliance", "playerbots.isle.home.horde"};
+        return keys[team == TEAM_HORDE ? 1 : 0];
+    }
+
+    bool Assigned(BattlegroundIC* island, Player* bot)
+    {
+        uint32 const now = island->GetStartTime();
+        if (now >= _nextUpdate)
+        {
+            _nextUpdate = now + 2 * IN_MILLISECONDS;
+            Refresh(island, bot->GetBgTeamId());
+        }
+        return Contains(bot->GetGUID());
+    }
+
+    bool Contains(ObjectGuid guid) const { return std::find(_guards.begin(), _guards.end(), guid) != _guards.end(); }
+
+private:
+    void Refresh(BattlegroundIC* island, TeamId team)
+    {
+        bool const horde = team == TEAM_HORDE;
+        GameObject* flag = island->GetBGObject(horde ? BG_IC_GO_HORDE_BANNER : BG_IC_GO_ALLIANCE_BANNER);
+        if (!flag)
+        {
+            _guards.clear();
+            return;
+        }
+
+        std::vector<std::pair<float, Player*>> candidates;
+        for (auto const& ref : island->GetBgMap()->GetPlayers())
+        {
+            Player* member = ref.GetSource();
+            if (!member || !member->IsInWorld() || !member->IsAlive() || member->GetBgTeamId() != team ||
+                member->GetVehicle() || member->GetTransport() || member->IsBeingTeleported() ||
+                (horde ? member->GetPositionX() < 780.0f : member->GetPositionX() > 780.0f))
+                continue;
+
+            bool const assigned = Contains(member->GetGUID());
+            // Allow time to turn around on the ramp without recruiting anyone on the upper deck.
+            if (member->GetPositionZ() > (assigned ? 110.0f : 80.0f))
+                continue;
+            float const distance = member->GetExactDist(flag);
+            if (distance > 520.0f || (!assigned && member->IsInCombat() && !InsideIsleKeep(member, horde)))
+                continue;
+
+            PlayerbotAI* ai = GET_PLAYERBOT_AI(member);
+            if (!ai || ai->HasGameClientMaster() || EnterVehicleAction::GetIsleAssignment(member))
+                continue;
+            auto const status = IsleSiege::GetGroundStatus(member);
+            if (status.bomb || status.retreat || status.escort)
+                continue;
+
+            // Avoid replacing a returning guard each time another player passes slightly closer.
+            candidates.emplace_back(distance - (assigned ? 100.0f : 0.0f), member);
+        }
+        std::sort(candidates.begin(), candidates.end(), [](auto const& a, auto const& b) { return a.first < b.first; });
+        size_t const limit = std::min<uint32>(3, island->GetPlayersCountByTeam(team) / 10);
+        std::vector<ObjectGuid> guards;
+        for (auto const& candidate : candidates)
+        {
+            if (guards.size() >= limit)
+                break;
+            Player* member = candidate.second;
+            if (!Contains(member->GetGUID()))
+                LOG_DEBUG("playerbots", "Isle {}: {} returns to home keep, team {}, flag distance {:.1f}",
+                          island->GetInstanceID(), member->GetName(), uint32(team), member->GetExactDist(flag));
+            guards.push_back(member->GetGUID());
+        }
+        _guards.swap(guards);
+    }
+
+    uint32 _nextUpdate = 0;
+    std::vector<ObjectGuid> _guards;
+};
+
+bool GuardOwnKeep(BattlegroundIC* island, Player* player)
+{
+    if (!player->IsAlive() || player->GetVehicle() || player->GetTransport() || player->GetMap() != island->GetBgMap())
+        return false;
+
+    bool const horde = player->GetBgTeamId() == TEAM_HORDE;
+    GameObject* port = island->GetBGObject(horde ? BG_IC_GO_HORDE_KEEP_PORTCULLIS : BG_IC_GO_DOODAD_PORTCULLISACTIVE02);
+    if (!port || !port->isSpawned() || port->getLootState() != GO_ACTIVATED)
+        return false;
+
+    auto* guards = player->GetMap()->CustomData.GetDefault<IsleHomeGuard>(IsleHomeGuard::Key(player->GetBgTeamId()));
+    return guards->Assigned(island, player);
+}
+
+// Both commanders become visible on the first breach. Check the actual gate of the destination keep.
+std::optional<KeepOrder> GetKeepOrder(BattlegroundIC* island, Player* player)
+{
+    bool const home = GuardOwnKeep(island, player);
+    bool const hordeKeep = home ? player->GetBgTeamId() == TEAM_HORDE : player->GetBgTeamId() == TEAM_ALLIANCE;
+    if (!home)
+    {
+        GameObject* port =
+            island->GetBGObject(hordeKeep ? BG_IC_GO_HORDE_KEEP_PORTCULLIS : BG_IC_GO_DOODAD_PORTCULLISACTIVE02);
+        if (!port || !port->isSpawned() || port->getLootState() != GO_ACTIVATED)
+            return std::nullopt;
+    }
+
+    if (!InsideIsleKeep(player, hordeKeep))
+    {
+        static constexpr std::array<uint32, 3> hordeGates = {BG_IC_GO_HORDE_GATE_1, BG_IC_GO_HORDE_GATE_2,
+                                                             BG_IC_GO_HORDE_GATE_3};
+        static constexpr std::array<uint32, 3> allianceGates = {BG_IC_GO_ALLIANCE_GATE_3, BG_IC_GO_ALLIANCE_GATE_1,
+                                                                BG_IC_GO_ALLIANCE_GATE_2};
+        GameObject* nearest = nullptr;
+        for (uint32 index : hordeKeep ? hordeGates : allianceGates)
+        {
+            GameObject* gate = island->GetBGObject(index);
+            if (gate && gate->GetDestructibleState() == GO_DESTRUCTIBLE_DESTROYED &&
+                (!nearest || player->GetExactDist2d(gate) < player->GetExactDist2d(nearest)))
+                nearest = gate;
+        }
+        if (!nearest)
+            return std::nullopt;
+
+        // Aim beyond the threshold, so the next movement starts on the courtyard side.
+        Position inside = nearest->GetPosition();
+        if (nearest->GetEntry() == GO_HORDE_GATE_1 || nearest->GetEntry() == GO_ALLIANCE_GATE_3)
+            inside.m_positionX += hordeKeep ? 14.0f : -14.0f;
+        else
+            inside.m_positionY += inside.GetPositionY() < (hordeKeep ? -763.0f : -834.0f) ? 14.0f : -14.0f;
+        return KeepOrder{home ? KeepPhase::ReturnHome : KeepPhase::Enter, inside};
+    }
+
+    ICNodePoint const& point = island->GetICNodePoint(hordeKeep ? NODE_TYPE_GRAVEYARD_H : NODE_TYPE_GRAVEYARD_A);
+    GameObject* flag = island->GetBGObject(hordeKeep ? BG_IC_GO_HORDE_BANNER : BG_IC_GO_ALLIANCE_BANNER);
+    if (!flag)
+        return std::nullopt;
+
+    Position goal = flag->GetPosition();
+    if (home)
+    {
+        Creature* boss =
+            island->GetBGCreature(hordeKeep ? BG_IC_NPC_OVERLORD_AGMAR : BG_IC_NPC_HIGH_COMMANDER_HALFORD_WYRMBANE);
+        if (boss && boss->IsAlive() && boss->IsInCombat())
+            return KeepOrder{KeepPhase::Defend, boss->GetHomePosition()};
+    }
+    if (point.faction != player->GetBgTeamId())
+        return KeepOrder{KeepPhase::Capture, goal};
+
+    static std::string const attackA = "playerbots.isle.attack.alliance";
+    static std::string const attackH = "playerbots.isle.attack.horde";
+    if (!home && (!point.needChange || player->GetMap()
+                                           ->CustomData.GetDefault<KeepAssaultGroup>(hordeKeep ? attackH : attackA)
+                                           ->CanAdvance(island, player, flag)))
+    {
+        Creature* boss = EnemyCommander(island, player->GetBgTeamId());
+        if (boss && boss->IsAlive() && boss->IsVisible())
+            return KeepOrder{KeepPhase::Commander, boss->GetHomePosition()};
+    }
+
+    // Cover the flag while the capture timer runs. A stable offset avoids crowding the channeler.
+    float const angle = float(player->GetGUID().GetCounter() % 12) * float(M_PI) / 6.0f;
+    goal.m_positionX += 9.0f * std::cos(angle);
+    goal.m_positionY += 9.0f * std::sin(angle);
+    return KeepOrder{KeepPhase::Defend, goal};
+}
+}  // namespace
+
+bool ValleyGeneralAction::isUseful()
+{
+    Battleground* bg = bot->GetBattleground();
+    return bg && bg->GetStatus() == STATUS_IN_PROGRESS && bg->ToBattlegroundAV() && bot->IsAlive() &&
+           bg->GetBgMap() == bot->GetMap() && !bot->IsBeingTeleported() && !botAI->HasGameClientMaster() &&
+           !bot->IsNonMeleeSpellCast(false);
+}
+
+bool ValleyGeneralAction::Execute(Event /*event*/)
+{
+    if (!isUseful())
+        return false;
+
+    BattlegroundAV* valley = bot->GetBattleground()->ToBattlegroundAV();
+    uint32 const now = getMSTime();
+    if (_lastFocus && now - _lastFocus < 3 * IN_MILLISECONDS)
+        return false;
+
+    TeamId const team = bot->GetTeamId();
+    Creature* general = valley->GetBGCreature(team == TEAM_HORDE ? AV_CPLACE_A_BOSS : AV_CPLACE_H_BOSS);
+    if (!general || !general->IsAlive())
+        return false;
+
+    Position const& home = general->GetHomePosition();
+    float const distance = bot->GetExactDist(home);
+    // Include the graveyard and its relief radius. Skip the team lookup for players still in midfield.
+    if (distance > 175.0f)
+        return false;
+
+    // The general can chase a healer all the way to the graveyard, outside the normal attack radius.
+    // Redirect only the current victim. Never interrupt a cast or order a healer to attack.
+    if (general->GetVictim() == bot && !general->IsInEvadeMode() && distance <= 105.0f &&
+        bot->GetExactDist2d(home) > 25.0f && !bot->IsImmobilizedState() &&
+        std::abs(bot->GetPositionZ() - home.GetPositionZ()) <= 15.0f)
+    {
+        if (MoveNear(bot->GetMapId(), home.GetPositionX(), home.GetPositionY(), home.GetPositionZ(), 5.0f,
+                     MovementPriority::MOVEMENT_COMBAT))
+        {
+            _lastFocus = now;
+            return true;
+        }
+    }
+
+    if (botAI->IsHeal(bot))
+        return false;
+
+    if (auto const* post = ValleyGroup::AtGeneral(valley, team, general).GuardPost(valley, bot))
+    {
+        // Let normal attacks run near the flag, but do not chase a retreating player into their spawn.
+        if (!bot->IsInCombat() || bot->IsImmobilizedState() || bot->GetExactDist(*post) <= 18.0f ||
+            general->GetVictim() == bot)
+            return false;
+
+        if (!MoveNear(bot->GetMapId(), post->GetPositionX(), post->GetPositionY(), post->GetPositionZ(), 3.0f,
+                      MovementPriority::MOVEMENT_COMBAT))
+            return false;
+
+        _lastFocus = now;
+        return true;
+    }
+
+    if (distance > 65.0f || general->IsInEvadeMode() || general->GetExactDist(home) > 40.0f ||
+        !bot->IsValidAttackTarget(general) ||
+        (bot->GetVictim() == general && AI_VALUE(Unit*, "current target") == general) ||
+        !ValleyGroup::Ready(valley, team, general))
+        return false;
+
+    // Help the pull reach the room instead of splitting on marshals at the entrance.
+    if (bot->GetDistance(general) > 28.0f || bot->GetExactDist(home) > 40.0f || !bot->IsWithinLOSInMap(general))
+    {
+        if (bot->IsImmobilizedState() || std::abs(bot->GetPositionZ() - home.GetPositionZ()) > 10.0f ||
+            (bot->isMoving() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE) ||
+            (bot->GetVictim() && bot->GetVictim()->IsPlayer()) || bot->GetExactDist(home) < 5.0f ||
+            (!general->IsInCombat() && !botAI->IsTank(bot) && ValleyGroup::AtGeneral(valley, team, general).Tank))
+            return false;
+
+        return MoveNear(bot->GetMapId(), home.GetPositionX(), home.GetPositionY(), home.GetPositionZ(), 4.0f);
+    }
+
+    // Both generals reset beyond 50 yards. Let a nearby tank start the pull inside the room.
+    if (!general->IsInCombat() && !botAI->IsTank(bot) && ValleyGroup::AtGeneral(valley, team, general).Tank)
+        return false;
+
+    uint32 const entry = general->GetEntry();
+    Unit* target = IsleSiege::PrepareGroundAttack(bot, general);
+    if (!target || !Attack(target))
+        return false;
+
+    // Allow class skills to execute between retargets even if the combat engine selected another enemy.
+    _lastFocus = now;
+    LOG_DEBUG("playerbots", "Valley {}: {} attacks general {}", bot->GetInstanceId(), bot->GetName(), entry);
+    return true;
+}
+
+bool IsleKeepAssaultAction::IsHomeGuard(Player* player)
+{
+    // The world-thread replay sampler must not refresh assignments or create a missing plan.
+    auto const* guards = player->GetMap()->CustomData.Get<IsleHomeGuard>(IsleHomeGuard::Key(player->GetBgTeamId()));
+    return guards && guards->Contains(player->GetGUID());
+}
+
+bool IsleKeepAssaultAction::isUseful()
+{
+    Battleground* bg = bot->GetBattleground();
+    return bg && bg->GetStatus() == STATUS_IN_PROGRESS && bg->ToBattlegroundIC() && bot->IsAlive() &&
+           !bot->GetVehicle() && !botAI->HasGameClientMaster() && !bot->IsBeingTeleported() &&
+           !bot->IsNonMeleeSpellCast(false);
+}
+
+bool IsleKeepAssaultAction::Execute(Event /*event*/)
+{
+    if (!isUseful())
+        return false;
+
+    BattlegroundIC* island = bot->GetBattleground()->ToBattlegroundIC();
+    auto order = GetKeepOrder(island, bot);
+    if (!order)
+        return false;
+
+    Position goal = order->goal;
+    if ((order->phase == KeepPhase::Enter || order->phase == KeepPhase::ReturnHome) && bot->GetExactDist(goal) > 180.0f)
+    {
+        auto junction = NextIsleJunction(bot, goal.GetPositionX() > bot->GetPositionX());
+        if (!junction && order->phase == KeepPhase::ReturnHome)
+            junction = NextIsleReturnWaypoint(bot, goal);
+        if (!junction)
+            return false;
+        goal = *junction;
+    }
+
+    float const distance = bot->GetExactDist(goal);
+    if (order->phase == KeepPhase::Commander && distance <= 22.0f &&
+        std::abs(bot->GetPositionZ() - goal.GetPositionZ()) < 6.0f)
+    {
+        Creature* boss = EnemyCommander(island, bot->GetBgTeamId());
+        if (boss && bot->IsValidAttackTarget(boss) && bot->IsWithinDistInMap(boss, 28.0f) &&
+            bot->IsWithinLOSInMap(boss))
+        {
+            if (botAI->IsHeal(bot) || bot->GetVictim() == boss || AI_VALUE(Unit*, "current target") == boss)
+                return false;
+
+            Unit* target = IsleSiege::PrepareGroundAttack(bot, boss);
+            return target && Attack(target);
+        }
+    }
+
+    if (bot->IsInCombat() || botAI->GetState() == BOT_STATE_COMBAT || PlayerHasFlag::IsCapturingFlag(bot))
+        return false;
+
+    if (order->phase == KeepPhase::Capture && distance <= INTERACTION_DISTANCE)
+        return false;  // The existing flag action handles interaction, interruption and friendly channelers.
+
+    if (order->phase == KeepPhase::Defend && distance < 3.0f)
+        return true;
+
+    if (distance < 2.0f)
+        return false;
+
+    return MoveTo(bot->GetMapId(), goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ(), false, false, false,
+                  true, MovementPriority::MOVEMENT_COMBAT) ||
+           bot->isMoving();
+}
+
 bool BGTactics::Execute(Event /*event*/)
 {
     Battleground* bg = bot->GetBattleground();
@@ -1727,6 +2606,9 @@ bool BGTactics::Execute(Event /*event*/)
 
     if (getName() == "reset objective force")
     {
+        if (bgType == BATTLEGROUND_AV && bot->IsNonMeleeSpellCast(false))
+            return false;
+
         bool isCarryingFlag =
             bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) ||
             bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG) ||
@@ -1742,6 +2624,156 @@ bool BGTactics::Execute(Event /*event*/)
 
     if (getName() == "select objective")
         return selectObjective();
+
+    if (bgType == BATTLEGROUND_AV && bg->GetStatus() == STATUS_IN_PROGRESS && getName() == "move to objective" &&
+        bot->IsAlive() && !bot->IsBeingTeleported() && !botAI->HasGameClientMaster() &&
+        bg->GetBgMap() == bot->GetMap() && !bot->IsInCombat() && !bot->GetVictim() &&
+        !bot->IsNonMeleeSpellCast(false) && !bot->IsImmobilizedState())
+    {
+        TeamId const team = bot->GetTeamId();
+        auto* valley = bg->ToBattlegroundAV();
+        Creature* general = bg->GetBGCreature(team == TEAM_HORDE ? AV_CPLACE_A_BOSS : AV_CPLACE_H_BOSS);
+        if (valley && general && general->IsAlive())
+            if (auto const* post = ValleyGroup::AtGeneral(valley, team, general).GuardPost(valley, bot))
+            {
+                if (bot->GetExactDist(*post) <= 10.0f)
+                {
+                    if (bot->isMoving() &&
+                        bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
+                        bot->StopMoving();
+
+                    return false;
+                }
+
+                return MoveNear(bot->GetMapId(), post->GetPositionX(), post->GetPositionY(), post->GetPositionZ(),
+                                3.0f);
+            }
+    }
+
+    if (bgType == BATTLEGROUND_AB && bg->GetStatus() == STATUS_IN_PROGRESS && getName() == "move to objective" &&
+        bot->IsAlive() && !bot->IsBeingTeleported() && !botAI->HasGameClientMaster() && bg->GetBgMap() == bot->GetMap() &&
+        !bot->IsInCombat() && !bot->GetVictim() && !bot->IsNonMeleeSpellCast(false))
+    {
+        BattlegroundAB* basin = bg->ToBattlegroundAB();
+        if (!basin)
+            return false;
+        auto const friendly = [basin](uint32 point, TeamId team) { return HoldingBasinBanner(basin, point, team); };
+        if (auto const post = BannerGuards<BG_AB_DYNAMIC_NODES_COUNT>::Post(bg, bot, "playerbots.basin.guards", 45.0f,
+                                                                           BasinBanner, friendly))
+        {
+            if (bot->GetExactDist(*post) <= 10.0f)
+                return false;
+            return MoveNear(bot->GetMapId(), post->GetPositionX(), post->GetPositionY(), post->GetPositionZ(), 4.0f);
+        }
+    }
+
+    if (bgType == BATTLEGROUND_EY && bg->GetStatus() == STATUS_IN_PROGRESS && bot->IsAlive() &&
+        !bot->IsBeingTeleported() && !botAI->HasGameClientMaster() && bg->GetBgMap() == bot->GetMap() &&
+        (getName() == "move to objective" || getName() == "check flag"))
+    {
+        BattlegroundEY* eye = bg->ToBattlegroundEY();
+        if (!eye)
+            return false;
+        if (eye->GetFlagPickerGUID() == bot->GetGUID())
+        {
+            EyeFlagGoal const goal = ChooseEyeFlagGoal(eye, bot);
+            AreaTrigger const* area = goal.trigger;
+            if (!area)
+                return false;
+
+            PositionInfo& objective = context->GetValue<PositionMap&>("position")->Get()["bg objective"];
+            if (goal.controlled && bot->IsInAreaTriggerRadius(area))
+            {
+                WorldPacket data(CMSG_AREATRIGGER);
+                data << area->entry;
+                bot->GetSession()->HandleAreaTriggerOpcode(data);
+                if (eye->GetFlagPickerGUID() != bot->GetGUID())
+                {
+                    objective.Reset();
+                    LOG_DEBUG("playerbots", "Eye {}: {} delivered flag at {}", bg->GetInstanceID(), bot->GetName(),
+                              area->entry);
+                    return true;
+                }
+                return false;
+            }
+
+            if (getName() == "check flag" || (!goal.controlled && bot->IsInCombat()))
+                return false;
+
+            bool const changed = !objective.isSet() || objective.x != area->x || objective.y != area->y;
+            objective.Set(area->x, area->y, area->z, bot->GetMapId());
+            float const distance = bot->GetExactDist(area->x, area->y, area->z);
+            if (!goal.controlled && distance < 15.0f)
+                return false;
+            if (!changed && bot->isMoving())
+                return false;
+            if (distance > 100.0f && selectObjectiveWp(*vPaths))
+                return true;
+            return MoveTo(bot->GetMapId(), area->x, area->y, area->z, false, false, false, true,
+                          MovementPriority::MOVEMENT_COMBAT);
+        }
+
+        if (getName() == "move to objective" && !bot->IsInCombat() && !bot->GetVictim() &&
+            !bot->IsNonMeleeSpellCast(false))
+        {
+            auto const center = [](uint32 point) { return EY_NodePositions.at(point); };
+            auto const friendly = [eye](uint32 point, TeamId team)
+            {
+                return eye->GetCapturePointInfo(point).IsUnderControl(team);
+            };
+            if (auto const post = BannerGuards<EY_POINTS_MAX>::Post(eye, bot, "playerbots.eye.guards",
+                                                                    float(BG_EY_POINT_RADIUS), center, friendly,
+                                                                    eye->GetFlagPickerGUID()))
+            {
+                if (bot->GetExactDist(*post) <= 12.0f)
+                    return false;
+                return MoveTo(bot->GetMapId(), post->GetPositionX(), post->GetPositionY(), post->GetPositionZ());
+            }
+        }
+    }
+
+    if (bgType == BATTLEGROUND_IC && bot->GetVehicle())
+    {
+        if (getName() == "check flag")
+            return false;
+
+        if (getName() == "move to objective")
+        {
+            if (bg->GetStatus() != STATUS_IN_PROGRESS || !botAI->IsInVehicle(true) || botAI->HasGameClientMaster())
+                return false;
+
+            Unit* vehicle = bot->GetVehicleBase();
+            switch (vehicle->GetEntry())
+            {
+                case NPC_CATAPULT:
+                case NPC_SIEGE_ENGINE_H:
+                case NPC_SIEGE_ENGINE_A:
+                case NPC_DEMOLISHER:
+                case NPC_GLAIVE_THROWER_H:
+                case NPC_GLAIVE_THROWER_A:
+                    break;
+                default:
+                    return false;
+            }
+
+            // A siege driver follows one movement order at a time, even while in combat.
+            PositionMap& positions = context->GetValue<PositionMap&>("position")->Get();
+            if (!IsleSiege::SetObjective(bg->ToBattlegroundIC(), botAI, true))
+                return false;
+            PositionInfo& goal = positions["bg objective"];
+            if ((!positions["bg siege"].isSet() && vehicle->GetEntry() != NPC_CATAPULT) || !goal.isSet())
+                return false;
+
+            float const distance = vehicle->GetExactDist2d(goal.x, goal.y);
+            if (vehicle->isMoving() || distance < 6.0f)
+                return true;
+
+            if (distance > 180.0f && selectObjectiveWp(*vPaths))
+                return true;
+
+            return MoveNear(bot->GetMapId(), goal.x, goal.y, goal.z, 1.5f);
+        }
+    }
 
     if (getName() == "move to objective")
     {
@@ -1801,8 +2833,8 @@ bool BGTactics::Execute(Event /*event*/)
         if (bgType == BATTLEGROUND_EY)
             return moveToObjective(true);
 
-        // The move above already heads for the objective; a random route here turns AV bots around at junctions
-        if (bgType == BATTLEGROUND_AV)
+        // A random route here would overwrite the approach to the selected banner.
+        if (bgType == BATTLEGROUND_AV || bgType == BATTLEGROUND_AB)
             return true;
 
         if (startNewPathBegin(*vPaths) || startNewPathFree(*vPaths))
@@ -1997,6 +3029,24 @@ bool WsgObjectiveRouteAction::Execute(Event /*event*/)
 {
     if (!_wsgInstanceId)
         RefreshWsgObjective();
+
+    if (!bot->IsInCombat() && !botAI->HasGameClientMaster() && !PlayerHasFlag::IsCapturingFlag(bot) &&
+        AI_VALUE(WsgTeamAssignment, "wsg team assignment").WaitForSupport)
+    {
+        uint32 const now = getMSTime();
+        if (!_lastRally || now - _lastRally >= 60 * IN_MILLISECONDS)
+            _lastRally = now;
+
+        if (now - _lastRally < 5 * IN_MILLISECONDS)
+        {
+            SuspendWsgRouteProgress();
+            if (bot->isMoving() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
+                bot->StopMoving();
+
+            return true;
+        }
+    }
+
     return ExecuteWsgRoute();
 }
 
@@ -2176,11 +3226,7 @@ bool BGTactics::selectObjective(bool reset)
             // Same value for this bot all game, so re-selecting keeps the objective until the battle state changes
             auto stableHash = [&](uint32 guidCounter, uint32 salt) -> uint32
             {
-                uint32 h = (guidCounter ^ (bg->GetInstanceID() << 16)) * 2654435761u + salt * 40503u;
-                h ^= h >> 15;
-                h *= 2246822519u;
-                h ^= h >> 13;
-                return h;
+                return ValleyGroup::Rank(bg->GetInstanceID(), guidCounter, salt);
             };
             auto stableRoll = [&](uint32 salt, uint32 range) -> uint32
             {
@@ -2268,49 +3314,44 @@ bool BGTactics::selectObjective(bool reset)
                     attackNodesLeft = true;
             }
 
-            bool pushPhase = towersDown >= 2 || !attackNodesLeft || strategy == AV_STRATEGY_OFFENSIVE;
+            uint8 const lastGY = team == TEAM_HORDE ? BG_AV_NODES_FIRSTAID_STATION : BG_AV_NODES_FROSTWOLF_HUT;
+            bool const foothold = av->GetAVNodeInfo(lastGY).OwnerId == team;
+            // Reinforce the forward graveyard while it changes hands, without counting it as a respawn yet.
+            bool const advance = !av->IsCaptainAlive(enemyTeam) && role >= 2 &&
+                                 (foothold || botAI->IsHeal(bot) || botAI->IsTank(bot) || stableRoll(11, 100) < 55);
+            bool const pushPhase = towersDown >= 2 || !attackNodesLeft || strategy == AV_STRATEGY_OFFENSIVE || advance;
 
             // Once the team pushes the enemy boss, only a home guard stays unless the base is under attack
             if (isDefender && pushPhase && role >= 2)
             {
                 bool underThreat = false;
-                for (auto const& [nodeId, _] : defendObjectives)
-                {
-                    BG_AV_NodeInfo const& node = av->GetAVNodeInfo(nodeId);
-                    if (node.State == POINT_ASSAULTED && node.OwnerId != team)
-                        underThreat = true;
-                }
+                if (!advance || role < 4)
+                    for (auto const& [nodeId, _] : defendObjectives)
+                    {
+                        BG_AV_NodeInfo const& node = av->GetAVNodeInfo(nodeId);
+                        if (node.State == POINT_ASSAULTED && node.OwnerId != team)
+                            underThreat = true;
+                    }
 
                 if (!underThreat)
                     if (Creature* ownBoss = bg->GetBGCreature(ownBossId))
-                        underThreat = getPlayersInArea(enemyTeam, ownBoss->GetPosition(), 150.0f) > 0;
+                        underThreat = ValleyGroup::AtGeneral(av, enemyTeam, ownBoss).InBase;
 
                 if (!underThreat)
                     isDefender = false;
             }
 
-            // Engage the enemy boss only once about half the team has gathered for it
-            uint32 bossGatherCount = std::clamp<uint32>(bg->GetPlayersCountByTeam(team) / 2, 5, 20);
-
             // --- Mine Capture ---
             // The two bots of the team with the lowest roll take our side's mine, and go back whenever it is lost
             BG_AV_OTHER_VALUES mineType = (team == TEAM_HORDE) ? AV_SOUTH_MINE : AV_NORTH_MINE;
-            if (!BgObjective && av->GetMineOwner(mineType) != team)
+            Creature* enemyBoss = bg->GetBGCreature(enemyBossId);
+            if (enemyBoss && !enemyBoss->IsAlive())
+                enemyBoss = nullptr;
+
+            if (!BgObjective && av->GetMineOwner(mineType) != team && enemyBoss)
             {
-                uint32 ownCounter = bot->GetGUID().GetCounter();
-                uint32 ownHash = stableHash(ownCounter, 8);
-                uint32 lowerBots = 0;
-                for (auto const& [guid, player] : bg->GetPlayers())
-                {
-                    if (!player || player == bot || player->GetTeamId() != team || !GET_PLAYERBOT_AI(player))
-                        continue;
-
-                    uint32 hash = stableHash(guid.GetCounter(), 8);
-                    if (hash < ownHash || (hash == ownHash && guid.GetCounter() < ownCounter))
-                        ++lowerBots;
-                }
-
-                if (lowerBots < 2)
+                auto const& miners = ValleyGroup::AtGeneral(av, team, enemyBoss).Miners;
+                if (std::find(miners.begin(), miners.end(), bot->GetGUID()) != miners.end())
                 {
                     uint32 bossEntry = (team == TEAM_HORDE) ? AV_CPLACE_MINE_S_3 : AV_CPLACE_MINE_N_3;
                     Creature* mineBoss = bg->GetBGCreature(bossEntry);
@@ -2418,7 +3459,7 @@ bool BGTactics::selectObjective(bool reset)
                     }
                 }
 
-                if (retakeTarget && (retakeDist < 250.0f || stableRoll(10, 100) < 25))
+                if (retakeTarget && !advance && (retakeDist < 250.0f || stableRoll(10, 100) < 25))
                     BgObjective = retakeTarget;
             }
 
@@ -2434,26 +3475,55 @@ bool BGTactics::selectObjective(bool reset)
             }
 
             // --- Enemy Boss ---
-            uint8 lastGY = (team == TEAM_HORDE) ? BG_AV_NODES_FIRSTAID_STATION : BG_AV_NODES_FROSTWOLF_HUT;
-            bool ownsFinalGY = av->GetAVNodeInfo(lastGY).OwnerId == team;
-            Creature* enemyBoss = bg->GetBGCreature(enemyBossId);
-            if (enemyBoss && !enemyBoss->IsAlive())
-                enemyBoss = nullptr;
-
             // Counts teammates already fighting there too, so late arrivals join a pull in progress.
             // Evaluated on first use only, since most picks settle on an objective before reaching it
             std::optional<bool> bossGroupReadyCache;
             auto bossGroupReady = [&]() -> bool
             {
                 if (!bossGroupReadyCache)
-                    bossGroupReadyCache = enemyBoss &&
-                        (ownsFinalGY || getPlayersInArea(team, enemyBoss->GetPosition(), 200.0f) >= bossGatherCount);
+                    bossGroupReadyCache = enemyBoss && ValleyGroup::Ready(av, team, enemyBoss);
 
                 return *bossGroupReadyCache;
             };
 
+            // Start the tower timers on the way in. Do not divert tanks, healers or a pull already in progress.
+            if (!BgObjective && advance && !isDefender && enemyBoss && !enemyBoss->IsInCombat() &&
+                !botAI->IsTank(bot) && !botAI->IsHeal(bot))
+            {
+                auto const& group = ValleyGroup::AtGeneral(av, team, enemyBoss);
+                bool const stalled = group.Assembled && av->GetStartTime() - group.Assembled >= 45 * IN_MILLISECONDS;
+                if (stableRoll(12, 100) < (stalled && !bossGroupReady() ? 50u : 25u))
+                    for (auto const& [nodeId, goId] : attackObjectives)
+                        if ((nodeId == group.Posts[1].Node || nodeId == group.Posts[2].Node) &&
+                            av->GetAVNodeInfo(nodeId).State == POINT_CONTROLLED)
+                        {
+                            BgObjective = bg->GetBGObject(goId);
+                            break;
+                        }
+            }
+
             if (!BgObjective && enemyBoss && pushPhase && bossGroupReady())
                 BgObjective = enemyBoss;
+
+            if (!BgObjective && advance && !isDefender && enemyBoss)
+            {
+                if (!foothold)
+                    BgObjective = bg->GetBGObject(team == TEAM_HORDE ? BG_AV_OBJECT_FLAG_A_FIRSTAID_STATION
+                                                                     : BG_AV_OBJECT_FLAG_H_FROSTWOLF_HUT);
+                else
+                {
+                    auto const& group = ValleyGroup::AtGeneral(av, team, enemyBoss);
+                    bool const stalled =
+                        group.Assembled && av->GetStartTime() - group.Assembled >= 45 * IN_MILLISECONDS;
+                    Position const& rally = team == TEAM_HORDE ? AV_BOSS_WAIT_H : AV_BOSS_WAIT_A;
+                    Position const& goal = stalled && av->GetAVNodeInfo(lastGY).State == POINT_ASSAULTED
+                                               ? AVNodeMovementTargets.at(lastGY).pos
+                                               : rally;
+                    pos.Set(goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ(), bot->GetMapId());
+                    posMap["bg objective"] = pos;
+                    return true;
+                }
+            }
 
             // --- Attacker Logic ---
             if (!BgObjective)
@@ -2525,7 +3595,12 @@ bool BGTactics::selectObjective(bool reset)
                 }
 
                 float rx, ry, rz;
-                if (linkedNodeId && AVNodeMovementTargets.count(*linkedNodeId))
+                if (linkedNodeId && *linkedNodeId == lastGY)
+                {
+                    // Finish the approach within click range, even if the group has not formed yet.
+                    objPos.GetPosition(rx, ry, rz);
+                }
+                else if (linkedNodeId && AVNodeMovementTargets.count(*linkedNodeId))
                 {
                     AVNodePositionData const& data = AVNodeMovementTargets[*linkedNodeId];
                     bot->GetRandomPoint(data.pos, frand(-data.maxRadius, data.maxRadius), rx, ry, rz);
@@ -2716,6 +3791,19 @@ bool BGTactics::selectObjective(bool reset)
             BattlegroundAB* ab = static_cast<BattlegroundAB*>(bg);
             TeamId team = bot->GetTeamId();
 
+            auto const recapture = [ab, team](uint32 point)
+            {
+                auto const& node = ab->GetCapturePointInfo(point);
+                return node._captured && node._state == (team == TEAM_ALLIANCE ? BG_AB_NODE_STATE_HORDE_CONTESTED
+                                                                               : BG_AB_NODE_STATE_ALLY_CONTESTED);
+            };
+            auto const holding = [ab, team](uint32 point) { return HoldingBasinBanner(ab, point, team); };
+            if (auto goal = BannerRelief::Goal(bg, bot, BG_AB_DYNAMIC_NODES_COUNT, BasinBanner, recapture, holding))
+            {
+                posMap["bg objective"].Set(goal->GetPositionX(), goal->GetPositionY(), goal->GetPositionZ(), bot->GetMapId());
+                return true;
+            }
+
             uint8 role = context->GetValue<uint32>("bg role")->Get();
             ABBotStrategy strategyHorde = static_cast<ABBotStrategy>(GetBotStrategyForTeam(bg, TEAM_HORDE));
             ABBotStrategy strategyAlliance = static_cast<ABBotStrategy>(GetBotStrategyForTeam(bg, TEAM_ALLIANCE));
@@ -2861,14 +3949,11 @@ bool BGTactics::selectObjective(bool reset)
                     BgObjective = objectivePool[urand(0, objectivePool.size() - 1)];
             }
 
-            // --- Final move ---
+            // MoveNear already offsets the approach. A second random offset often misses interaction range.
             if (BgObjective)
             {
-                float rx, ry, rz;
-                Position objPos = BgObjective->GetPosition();
-                bot->GetRandomPoint(objPos, frand(5.0f, 15.0f), rx, ry, rz);
-
-                pos.Set(rx, ry, rz, BgObjective->GetMapId());
+                pos.Set(BgObjective->GetPositionX(), BgObjective->GetPositionY(), BgObjective->GetPositionZ(),
+                        BgObjective->GetMapId());
                 posMap["bg objective"] = pos;
             }
 
@@ -2924,61 +4009,26 @@ bool BGTactics::selectObjective(bool reset)
 
             bool foundObjective = false;
 
-            // --- PRIORITY 1: FLAG CARRIER ---
-            if (bot->HasAura(BG_EY_NETHERSTORM_FLAG_SPELL))
+            if (eyeOfTheStormBG->GetFlagPickerGUID() == bot->GetGUID())
             {
-                uint32 bestNodeId = 0;
-                float bestDist = FLT_MAX;
-                uint32 bestTrigger = 0;
+                EyeFlagGoal const goal = ChooseEyeFlagGoal(eyeOfTheStormBG, bot);
+                if (!goal.trigger)
+                    return false;
+                posMap["bg objective"].Set(goal.trigger->x, goal.trigger->y, goal.trigger->z, bot->GetMapId());
+                return true;
+            }
 
-                for (auto const& [nodeId, _, areaTrigger] : EY_AttackObjectives)
-                {
-                    if (!IsOwned(nodeId))
-                        continue;
-
-                    auto it = EY_NodePositions.find(nodeId);
-                    if (it == EY_NodePositions.end())
-                        continue;
-
-                    float dist = bot->GetDistance(it->second);
-                    if (dist < bestDist)
-                    {
-                        bestDist = dist;
-                        bestNodeId = nodeId;
-                        bestTrigger = areaTrigger;
-                    }
-                }
-
-                if (bestTrigger != 0)  // Fel Reaver is point 0, so check the trigger
-                {
-                    Position const& targetPos = EY_NodePositions[bestNodeId];
-                    float rx, ry, rz;
-                    bot->GetRandomPoint(targetPos, 5.0f, rx, ry, rz);
-
-                    pos.Set(rx, ry, rz, bot->GetMapId());
-
-                    // Check AreaTrigger activation range
-                    if (bestTrigger && bot->IsWithinDist3d(pos.x, pos.y, pos.z, INTERACTION_DISTANCE))
-                    {
-                        WorldPacket data(CMSG_AREATRIGGER);
-                        data << uint32(bestTrigger);
-                        bot->GetSession()->HandleAreaTriggerOpcode(data);
-                        pos.Reset();
-                    }
-
-                    foundObjective = true;
-                }
-                else
-                {
-                    Position const& fallback = (team == TEAM_ALLIANCE) ? EY_FLAG_RETURN_POS_RETREAT_ALLIANCE
-                                                                       : EY_FLAG_RETURN_POS_RETREAT_HORDE;
-
-                    float rx, ry, rz;
-                    bot->GetRandomPoint(fallback, 5.0f, rx, ry, rz);
-
-                    pos.Set(rx, ry, rz, bot->GetMapId());
-                    foundObjective = true;
-                }
+            auto const threatened = [&](uint32 point)
+            {
+                auto const& info = eyeOfTheStormBG->GetCapturePointInfo(point);
+                return IsOwned(point) && info._playersCount[bg->GetOtherTeamId(team)] > info._playersCount[team];
+            };
+            auto const center = [](uint32 point) { return EY_NodePositions.at(point); };
+            if (auto goal = BannerRelief::Goal(bg, bot, EY_POINTS_MAX, center, threatened, IsOwned,
+                                              eyeOfTheStormBG->GetFlagPickerGUID()))
+            {
+                posMap["bg objective"].Set(goal->GetPositionX(), goal->GetPositionY(), goal->GetPositionZ(), bot->GetMapId());
+                return true;
             }
 
             // --- PRIORITY 2: Nearby unowned contested node ---
@@ -3080,7 +4130,8 @@ bool BGTactics::selectObjective(bool reset)
             }
 
             // --- PRIORITY 5: Flag Strategy ---
-            if (!foundObjective && strategy == EY_STRATEGY_FLAG_FOCUS)
+            // Keep a majority available for towers even when the team prioritises the flag.
+            if (!foundObjective && strategy == EY_STRATEGY_FLAG_FOCUS && role < 5)
             {
                 bool ownsAny = false;
                 for (auto const& [nodeId, _, __] : EY_AttackObjectives)
@@ -3212,96 +4263,43 @@ bool BGTactics::selectObjective(bool reset)
         case BATTLEGROUND_IC:
         {
             BattlegroundIC* isleOfConquestBG = (BattlegroundIC*)bg;
-            // the Horde siege spot's ground height, looked up once
-            static float const icParkZ = bg->GetBgMap()->GetHeight(IC_GATE_ATTACK_POS_HORDE.GetPositionX(),
-                                                                    IC_GATE_ATTACK_POS_HORDE.GetPositionY(), 60.0f);
-            Position icHordePark = IC_GATE_ATTACK_POS_HORDE;
-            if (icParkZ > INVALID_HEIGHT)
-                icHordePark.m_positionZ = icParkZ;
-
             uint32 role = context->GetValue<uint32>("bg role")->Get();
             bool inVehicle = botAI->IsInVehicle();
             bool controlsVehicle = botAI->IsInVehicle(true);
-            uint32 vehicleId = inVehicle ? bot->GetVehicleBase()->GetEntry() : 0;
 
             // skip if not the driver
             if (inVehicle && !controlsVehicle)
                 return false;
 
-            /* TACTICS */
-            if (bot->GetTeamId() == TEAM_HORDE)  // HORDE
+            // Hold one role at each depot, including the hangar, until its vehicles or portals spawn.
+            // A neutral flag can be turned during its first countdown. Use the team actually
+            // holding the timer in that case, even if the previous contested icon is still up.
+            auto shouldAttackDepot = [depot = GuardedIsleDepot(role), team = bot->GetBgTeamId()](ICNodePoint const& point)
             {
-                bool gateOpen = false;
-                if (GameObject* pGO = bg->GetBGObject(BG_IC_GO_DOODAD_PORTCULLISACTIVE02))
-                {
-                    if (pGO->isSpawned() && pGO->getLootState() == GO_ACTIVATED)
-                    {
-                        gateOpen = true;
-                        PositionInfo siegePos = context->GetValue<PositionMap&>("position")->Get()["bg siege"];
-                        siegePos.Reset();
-                        posMap["bg siege"] = siegePos;
-                    }
-                }
-                if (gateOpen && !controlsVehicle &&
-                    isleOfConquestBG->GetICNodePoint(NODE_TYPE_GRAVEYARD_A).nodeState ==
-                        NODE_STATE_CONTROLLED_H)  // target enemy boss
-                {
-                    if (Creature* enemyBoss = bg->GetBGCreature(BG_IC_NPC_HIGH_COMMANDER_HALFORD_WYRMBANE))
-                    {
-                        if (enemyBoss->IsVisible())
-                        {
-                            BgObjective = enemyBoss;
-                            // LOG_INFO("playerbots", "bot={} attack boss", bot->GetName());
-                        }
-                    }
-                }
+                if (point.needChange)
+                    return point.faction != team || depot == point.nodeType;
 
-                if (!BgObjective && gateOpen && !controlsVehicle)
-                {
-                    if (GameObject* pGO = bg->GetBGObject(BG_IC_GO_ALLIANCE_BANNER))  // capture flag within keep
-                    {
-                        BgObjective = pGO;
-                        // LOG_INFO("playerbots", "bot={} attack keep", bot->GetName());
-                    }
-                }
+                return point.nodeState != (team == TEAM_ALLIANCE ? NODE_STATE_CONTROLLED_A : NODE_STATE_CONTROLLED_H);
+            };
 
-                if (!BgObjective && !gateOpen && controlsVehicle)  // attack gates
-                {
-                    // TODO: check for free vehicles
-                    if (GameObject* gate = bg->GetBGObject(BG_IC_GO_ALLIANCE_GATE_3))
-                    {
-                        if (vehicleId == NPC_SIEGE_ENGINE_H)  // target gate directly if siege engine
-                        {
-                            BgObjective = gate;
-                            PositionInfo siegePos = context->GetValue<PositionMap&>("position")->Get()["bg siege"];
-                            siegePos.Set(gate->GetPositionX(), gate->GetPositionY(), gate->GetPositionZ(), bot->GetMapId());
-                            posMap["bg siege"] = siegePos;
-                            // LOG_INFO("playerbots", "bot={} (in siege-engine) attack gate", bot->GetName());
-                        }
-                        else  // target gate directly at range if other vehicle
-                        {
-                            // just make bot stay where it is if already close
-                            // (stops them shifting around between the random spots)
-                            if (bot->GetDistance(icHordePark) < 8.0f)
-                                pos.Set(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId());
-                            else
-                                pos.Set(icHordePark.GetPositionX() + frand(-5.0f, +5.0f),
-                                        icHordePark.GetPositionY() + frand(-5.0f, +5.0f),
-                                        icHordePark.GetPositionZ(), bot->GetMapId());
-                            posMap["bg objective"] = pos;
-                            // set siege position
-                            PositionInfo siegePos = context->GetValue<PositionMap&>("position")->Get()["bg siege"];
-                            siegePos.Set(gate->GetPositionX(), gate->GetPositionY(), gate->GetPositionZ(),
-                                         bot->GetMapId());
-                            posMap["bg siege"] = siegePos;
-                            // LOG_INFO("playerbots", "bot={} (in vehicle={}) attack gate", bot->GetName(), vehicleId);
-                            return true;
-                        }
-                    }
-                }
+            if (auto order = GetKeepOrder(isleOfConquestBG, bot))
+            {
+                posMap["bg siege"].Reset();
+                if (controlsVehicle)
+                    return false;
 
-                // If gates arent down and not in vehicle, split tasks
-                if (!BgObjective && !controlsVehicle && role == 9)  // Capture Side base
+                Position const& goal = order->goal;
+                posMap["bg objective"].Set(goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ(),
+                                           bot->GetMapId());
+                return true;
+            }
+
+            if (controlsVehicle)
+                return IsleSiege::SetObjective(isleOfConquestBG, botAI, true);
+
+            if (bot->GetBgTeamId() == TEAM_HORDE)
+            {
+                if (!BgObjective && role == 9)  // Capture Side base
                 {
                     // Capture Refinery
                     ICNodePoint const& nodePoint = isleOfConquestBG->GetICNodePoint(NODE_TYPE_REFINERY);
@@ -3312,10 +4310,10 @@ bool BGTactics::selectObjective(bool reset)
                     }
                 }
 
-                if (!BgObjective && !controlsVehicle && role < 3)  // Capture Docks
+                if (!BgObjective && role < 3)  // Capture Docks
                 {
                     ICNodePoint const& nodePoint = isleOfConquestBG->GetICNodePoint(NODE_TYPE_DOCKS);
-                    if (nodePoint.nodeState != NODE_STATE_CONFLICT_H && nodePoint.nodeState != NODE_STATE_CONTROLLED_H)
+                    if (shouldAttackDepot(nodePoint))
                     {
                         if (GameObject* pGO = bg->GetBGObject(BG_IC_GO_DOCKS_BANNER))
                         {
@@ -3324,10 +4322,10 @@ bool BGTactics::selectObjective(bool reset)
                         }
                     }
                 }
-                if (!BgObjective && !controlsVehicle && role < 6)  // Capture Hangar
+                if (!BgObjective && role < 6)  // Capture Hangar
                 {
                     ICNodePoint const& nodePoint = isleOfConquestBG->GetICNodePoint(NODE_TYPE_HANGAR);
-                    if (nodePoint.nodeState != NODE_STATE_CONFLICT_H && nodePoint.nodeState != NODE_STATE_CONTROLLED_H)
+                    if (shouldAttackDepot(nodePoint))
                     {
                         if (GameObject* pGO = bg->GetBGObject(BG_IC_GO_HANGAR_BANNER))
                         {
@@ -3336,10 +4334,10 @@ bool BGTactics::selectObjective(bool reset)
                         }
                     }
                 }
-                if (!BgObjective && !controlsVehicle)  // Capture Workshop
+                if (!BgObjective)  // Capture Workshop
                 {
                     ICNodePoint const& nodePoint = isleOfConquestBG->GetICNodePoint(NODE_TYPE_WORKSHOP);
-                    if (nodePoint.nodeState != NODE_STATE_CONFLICT_H && nodePoint.nodeState != NODE_STATE_CONTROLLED_H)
+                    if (shouldAttackDepot(nodePoint))
                     {
                         if (GameObject* pGO = bg->GetBGObject(BG_IC_GO_WORKSHOP_BANNER))
                         {
@@ -3367,96 +4365,11 @@ bool BGTactics::selectObjective(bool reset)
                         }
                     }
                 }
-                if (!BgObjective)  // guard vehicles as they seige
-                {
-                    // just make bot stay where it is if already close
-                    // (stops them shifting around between the random spots)
-                    if (bot->GetDistance(icHordePark) < 8.0f)
-                        pos.Set(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId());
-                    else
-                        pos.Set(icHordePark.GetPositionX() + frand(-5.0f, +5.0f),
-                                icHordePark.GetPositionY() + frand(-5.0f, +5.0f),
-                                icHordePark.GetPositionZ(), bot->GetMapId());
-                    posMap["bg objective"] = pos;
-                    // LOG_INFO("playerbots", "bot={} guard vehicles as they attack gate", bot->GetName());
-                    return true;
-                }
             }
 
-            if (bot->GetTeamId() == TEAM_ALLIANCE)  // ALLIANCE
+            if (bot->GetBgTeamId() == TEAM_ALLIANCE)  // ALLIANCE
             {
-                bool gateOpen = false;
-                if (GameObject* pGO = bg->GetBGObject(BG_IC_GO_HORDE_KEEP_PORTCULLIS))
-                {
-                    if (pGO->isSpawned() && pGO->getLootState() == GO_ACTIVATED)
-                    {
-                        gateOpen = true;
-                        PositionInfo siegePos = context->GetValue<PositionMap&>("position")->Get()["bg siege"];
-                        siegePos.Reset();
-                        posMap["bg siege"] = siegePos;
-                    }
-                }
-
-                if (gateOpen && !controlsVehicle &&
-                    isleOfConquestBG->GetICNodePoint(NODE_TYPE_GRAVEYARD_H).nodeState ==
-                        NODE_STATE_CONTROLLED_A)  // target enemy boss
-                {
-                    if (Creature* enemyBoss = bg->GetBGCreature(BG_IC_NPC_OVERLORD_AGMAR))
-                    {
-                        if (enemyBoss->IsVisible())
-                        {
-                            BgObjective = enemyBoss;
-                            // LOG_INFO("playerbots", "bot={} attack boss", bot->GetName());
-                        }
-                    }
-                }
-
-                if (!BgObjective && gateOpen && !controlsVehicle)
-                {
-                    if (GameObject* pGO = bg->GetBGObject(BG_IC_GO_HORDE_BANNER))  // capture flag within keep
-                    {
-                        BgObjective = pGO;
-                        // LOG_INFO("playerbots", "bot={} attack keep", bot->GetName());
-                    }
-                }
-
-                if (!BgObjective && !gateOpen && controlsVehicle)  // attack gates
-                {
-                    // TODO: check for free vehicles
-                    if (GameObject* gate = bg->GetBGObject(BG_IC_GO_HORDE_GATE_1))
-                    {
-                        if (vehicleId == NPC_SIEGE_ENGINE_A)  // target gate directly if siege engine
-                        {
-                            BgObjective = gate;
-                            PositionInfo siegePos = context->GetValue<PositionMap&>("position")->Get()["bg siege"];
-                            siegePos.Set(gate->GetPositionX(), gate->GetPositionY(), gate->GetPositionZ(), bot->GetMapId());
-                            posMap["bg siege"] = siegePos;
-                            // LOG_INFO("playerbots", "bot={} (in siege-engine) attack gate", bot->GetName());
-                        }
-                        else  // target gate directly at range if other vehicle
-                        {
-                            // just make bot stay where it is if already close
-                            // (stops them shifting around between the random spots)
-                            if (bot->GetDistance(IC_GATE_ATTACK_POS_ALLIANCE) < 8.0f)
-                                pos.Set(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId());
-                            else
-                                pos.Set(IC_GATE_ATTACK_POS_ALLIANCE.GetPositionX() + frand(-5.0f, +5.0f),
-                                        IC_GATE_ATTACK_POS_ALLIANCE.GetPositionY() + frand(-5.0f, +5.0f),
-                                        IC_GATE_ATTACK_POS_ALLIANCE.GetPositionZ(), bot->GetMapId());
-                            posMap["bg objective"] = pos;
-                            // set siege position
-                            PositionInfo siegePos = context->GetValue<PositionMap&>("position")->Get()["bg siege"];
-                            siegePos.Set(gate->GetPositionX(), gate->GetPositionY(), gate->GetPositionZ(),
-                                         bot->GetMapId());
-                            posMap["bg siege"] = siegePos;
-                            // LOG_INFO("playerbots", "bot={} (in vehicle={}) attack gate", bot->GetName(), vehicleId);
-                            return true;
-                        }
-                    }
-                }
-
-                // If gates arent down and not in vehicle, split tasks
-                if (!BgObjective && !controlsVehicle && role == 9)  // Capture Side base
+                if (!BgObjective && role == 9)  // Capture Side base
                 {
                     // Capture Refinery
                     ICNodePoint const& nodePoint = isleOfConquestBG->GetICNodePoint(NODE_TYPE_QUARRY);
@@ -3467,10 +4380,10 @@ bool BGTactics::selectObjective(bool reset)
                     }
                 }
 
-                if (!BgObjective && !controlsVehicle && role < 3)  // Capture Docks
+                if (!BgObjective && role < 3)  // Capture Docks
                 {
                     ICNodePoint const& nodePoint = isleOfConquestBG->GetICNodePoint(NODE_TYPE_DOCKS);
-                    if (nodePoint.nodeState != NODE_STATE_CONFLICT_A && nodePoint.nodeState != NODE_STATE_CONTROLLED_A)
+                    if (shouldAttackDepot(nodePoint))
                     {
                         if (GameObject* pGO = bg->GetBGObject(BG_IC_GO_DOCKS_BANNER))
                         {
@@ -3479,10 +4392,10 @@ bool BGTactics::selectObjective(bool reset)
                         }
                     }
                 }
-                if (!BgObjective && !controlsVehicle && role < 6)  // Capture Hangar
+                if (!BgObjective && role < 6)  // Capture Hangar
                 {
                     ICNodePoint const& nodePoint = isleOfConquestBG->GetICNodePoint(NODE_TYPE_HANGAR);
-                    if (nodePoint.nodeState != NODE_STATE_CONFLICT_A && nodePoint.nodeState != NODE_STATE_CONTROLLED_A)
+                    if (shouldAttackDepot(nodePoint))
                     {
                         if (GameObject* pGO = bg->GetBGObject(BG_IC_GO_HANGAR_BANNER))
                         {
@@ -3491,10 +4404,10 @@ bool BGTactics::selectObjective(bool reset)
                         }
                     }
                 }
-                if (!BgObjective && !controlsVehicle)  // Capture Workshop
+                if (!BgObjective)  // Capture Workshop
                 {
                     ICNodePoint const& nodePoint = isleOfConquestBG->GetICNodePoint(NODE_TYPE_WORKSHOP);
-                    if (nodePoint.nodeState != NODE_STATE_CONFLICT_A && nodePoint.nodeState != NODE_STATE_CONTROLLED_A)
+                    if (shouldAttackDepot(nodePoint))
                     {
                         if (GameObject* pGO = bg->GetBGObject(BG_IC_GO_WORKSHOP_BANNER))
                         {
@@ -3522,30 +4435,14 @@ bool BGTactics::selectObjective(bool reset)
                         }
                     }
                 }
-                if (!BgObjective)  // guard vehicles as they seige
-                {
-                    // just make bot stay where it is if already close
-                    // (stops them shifting around between the random spots)
-                    if (bot->GetDistance(IC_GATE_ATTACK_POS_ALLIANCE) < 8.0f)
-                        pos.Set(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId());
-                    else
-                        pos.Set(IC_GATE_ATTACK_POS_ALLIANCE.GetPositionX() + frand(-5.0f, +5.0f),
-                                IC_GATE_ATTACK_POS_ALLIANCE.GetPositionY() + frand(-5.0f, +5.0f),
-                                IC_GATE_ATTACK_POS_ALLIANCE.GetPositionZ(), bot->GetMapId());
-                    posMap["bg objective"] = pos;
-                    // LOG_INFO("playerbots", "bot={} guard vehicles as they attack gate", bot->GetName());
-                    return true;
-                }
             }
 
-            if (BgObjective)
-            {
-                pos.Set(BgObjective->GetPositionX(), BgObjective->GetPositionY(), BgObjective->GetPositionZ(),
-                        bot->GetMapId());
-                posMap["bg objective"] = pos;
-                return true;
-            }
-            break;
+            if (!BgObjective)
+                return IsleSiege::SetObjective(isleOfConquestBG, botAI, false);
+
+            posMap["bg objective"].Set(BgObjective->GetPositionX(), BgObjective->GetPositionY(),
+                                       BgObjective->GetPositionZ(), bot->GetMapId());
+            return true;
         }
         default:
             break;
@@ -3894,7 +4791,13 @@ bool BGTactics::resetObjective()
     // Change role if allowed by odds and not carrying flag
     bool isWarsong = bg->GetBgTypeID(true) == BATTLEGROUND_WS;
     if (!isWarsong && urand(0, 99) < oddsToChangeRole && !isCarryingFlag)
-        context->GetValue<uint32>("bg role")->Set(urand(0, 9));
+    {
+        // Reaching the flag resets the objective repeatedly during the one-minute countdown.
+        // Preserve the local guard's role while still reconsidering movement and keep orders.
+        auto* role = context->GetValue<uint32>("bg role");
+        if (bgType != BATTLEGROUND_IC || !HoldingIsleDepot(bg->ToBattlegroundIC(), bot, role->Get()))
+            role->Set(urand(0, 9));
+    }
 
     // Reset objective position
     PositionMap& posMap = context->GetValue<PositionMap&>("position")->Get();
@@ -3914,7 +4817,12 @@ bool BGTactics::moveToObjectiveWp(BattleBotPath* const& currentPath, uint32 curr
 
     // NOTE: can't use IsInCombat() when in vehicle as player is stuck in combat forever while in vehicle (ac bug?)
     bool inCombat = bot->GetVehicle() ? (bool)AI_VALUE(Unit*, "enemy player target") : bot->IsInCombat();
-    if (currentPoint == lastPointInPath || (inCombat && !PlayerHasFlag::IsCapturingFlag(bot)) || !bot->IsAlive())
+    Unit* base = bot->GetVehicleBase();
+    bool const siegeDrive =
+        base && botAI->IsInVehicle(true) && bot->GetBattleground() && bot->GetBattleground()->ToBattlegroundIC() &&
+        (base->GetEntry() == NPC_CATAPULT || context->GetValue<PositionMap&>("position")->Get()["bg siege"].isSet());
+    if (currentPoint == lastPointInPath || (inCombat && !siegeDrive && !PlayerHasFlag::IsCapturingFlag(bot)) ||
+        !bot->IsAlive())
     {
         // Path is over.
         // std::ostringstream out;
@@ -4136,10 +5044,18 @@ void BGTactics::UpdateWsgRouteLane()
     uint32 lowestDanger = UINT32_MAX;
     uint32 equalChoices = 0;
     constexpr float dangerRadius = 60.0f;
+    // Send the attack group across the same lane for this wave. Carriers still choose by observed danger.
+    uint32 const wave = bg->GetStartTime() / (90 * IN_MILLISECONDS);
+    uint32 const laneIndex = (bg->GetInstanceID() + wave + uint32(bot->GetTeamId())) % lanes.size();
     for (MidfieldLane const& lane : lanes)
     {
         if (avoidPreviousPath && lane.Path == _wsgAvoidPath)
             continue;
+
+        if (!_wsgCarrying && assignment.Valid && assignment.Attacker && !avoidPreviousPath &&
+            lane.Path != lanes[laneIndex].Path)
+            continue;
+
         BattleBotWaypoint const& point = lane.Path->at(lane.Point);
         uint32 danger = 0;
         for (ObjectGuid const& guid : observedEnemies)
@@ -4663,6 +5579,10 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
         // If friendlies are capturing, stay to defend but don't capture
         if (numCapturing > 0 && capturingPlayer && bot->GetGUID() != capturingPlayer->GetGUID())
         {
+            // Cover the cast until the banner changes or the caster is interrupted. Let combat actions run.
+            if (bgType == BATTLEGROUND_AB || bgType == BATTLEGROUND_AV)
+                return getName() == "move to objective" && targetFlag && !bot->IsInCombat();
+
             // Move away if too close to avoid crowding
             if (bot->GetDistance2d(capturingPlayer) < 3.0f)
             {
@@ -4766,6 +5686,9 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
 
                 if (bot->IsInDisallowedMountForm())
                     bot->RemoveAurasByType(SPELL_AURA_MOD_SHAPESHIFT);
+
+                if (bgType == BATTLEGROUND_AB && bot->isMoving())
+                    bot->StopMoving();
 
                 // Cast the capture spell
                 SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(SPELL_CAPTURE_BANNER);
@@ -5060,36 +5983,6 @@ bool BGTactics::useBuff()
     }
 
     return false;
-}
-
-uint32 BGTactics::getPlayersInArea(TeamId teamId, Position point, float range, bool combat)
-{
-    uint32 defCount = 0;
-
-    if (!bot->InBattleground())
-        return false;
-
-    Battleground* bg = bot->GetBattleground();
-    if (!bg)
-        return 0;
-
-    for (auto& guid : bg->GetBgMap()->GetPlayers())
-    {
-        Player* player = guid.GetSource();
-        if (!player)
-            continue;
-
-        if (player->IsAlive() && (teamId == TEAM_NEUTRAL || teamId == player->GetTeamId()))
-        {
-            if (!combat && player->IsInCombat())
-                continue;
-
-            if (ServerFacade::instance().GetDistance2d(player, point.GetPositionX(), point.GetPositionY()) < range)
-                ++defCount;
-        }
-    }
-
-    return defCount;
 }
 
 // check Isle of Conquest Keep position

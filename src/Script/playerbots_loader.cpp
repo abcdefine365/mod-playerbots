@@ -4,8 +4,41 @@
  * or (at your option) any later version.
  */
 
-// From SC
+#include <charconv>
+#include <cstdlib>
+#include <cstring>
+
+#include "BotLab.h"
+
 void AddPlayerbotsScripts();
 
-// Add all
-void Addmod_playerbotsScripts() { AddPlayerbotsScripts(); }
+namespace
+{
+uint32 ReadLabNumber(char const* name)
+{
+    if (char const* value = std::getenv(name))
+    {
+        uint32 number = 0;
+        auto const end = value + std::strlen(value);
+        auto const parsed = std::from_chars(value, end, number);
+        if (parsed.ec == std::errc{} && parsed.ptr == end)
+            return number;
+    }
+    return 0;
+}
+}  // namespace
+
+void Addmod_playerbotsScripts()
+{
+    AddPlayerbotsScripts();
+    if (uint32 mapId = ReadLabNumber("PLAYERBOTS_LAB_MAP"))
+    {
+        uint32 const partySize = ReadLabNumber("PLAYERBOTS_LAB_PARTY");
+        if (!partySize)
+        {
+            new BotLabQueue(mapId);
+            new BotLabBuildings(mapId);
+        }
+        new BotLab(mapId, partySize, ReadLabNumber("PLAYERBOTS_LAB_LEVEL"));
+    }
+}

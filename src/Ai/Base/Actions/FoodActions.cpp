@@ -7,6 +7,7 @@
 #include "FoodActions.h"
 #include "Event.h"
 #include "Playerbots.h"
+#include "VehicleActions.h"
 #include <algorithm>
 
 namespace
@@ -68,6 +69,10 @@ uint32 StartFoodCheatRecovery(Player* bot)
 bool IsDisallowedFoodState(Player* bot)
 {
     if (bot->HasUnitState(UNIT_STATE_LOST_CONTROL))
+        return true;
+
+    // Sitting to recover can suspend the AI longer than a newly planted seaforium charge takes to explode.
+    if (bot->InBattleground() && IsleSiege::NeedsBombClearance(bot))
         return true;
 
     if (bot->getClass() == CLASS_DRUID)

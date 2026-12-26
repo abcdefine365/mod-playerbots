@@ -414,12 +414,22 @@ bool PlayerbotAIConfig::Initialize()
     RandomBotAutoJoinAVBrackets = sConfigMgr->GetOption<std::string>("Playerbots.RandomBotAutoJoinAVBrackets", "3");
     RandomBotAutoJoinEYBrackets = sConfigMgr->GetOption<std::string>("Playerbots.RandomBotAutoJoinEYBrackets", "2");
     RandomBotAutoJoinICBrackets = sConfigMgr->GetOption<std::string>("Playerbots.RandomBotAutoJoinICBrackets", "1");
+    RandomBotAutoJoinSABrackets = sConfigMgr->GetOption<std::string>("Playerbots.RandomBotAutoJoinSABrackets", "1");
 
     RandomBotAutoJoinBGWSCount = sConfigMgr->GetOption<int32>("Playerbots.RandomBotAutoJoinBGWSCount", 1);
     RandomBotAutoJoinBGABCount = sConfigMgr->GetOption<int32>("Playerbots.RandomBotAutoJoinBGABCount", 1);
     RandomBotAutoJoinBGAVCount = sConfigMgr->GetOption<int32>("Playerbots.RandomBotAutoJoinBGAVCount", 0);
     RandomBotAutoJoinBGEYCount = sConfigMgr->GetOption<int32>("Playerbots.RandomBotAutoJoinBGEYCount", 1);
     RandomBotAutoJoinBGICCount = sConfigMgr->GetOption<int32>("Playerbots.RandomBotAutoJoinBGICCount", 0);
+    int32 const strandCount = sConfigMgr->GetOption<int32>("Playerbots.RandomBotAutoJoinBGSACount", 0);
+    RandomBotAutoJoinBGSACount = strandCount > 0 ? uint32(strandCount) : 0;
+    if (RandomBotAutoJoinSABrackets != "0" && RandomBotAutoJoinSABrackets != "1" &&
+        RandomBotAutoJoinSABrackets != "0,1" && RandomBotAutoJoinSABrackets != "1,0")
+    {
+        LOG_ERROR("playerbots", "Invalid RandomBotAutoJoinSABrackets, disabling automatic Strand queues");
+        RandomBotAutoJoinSABrackets = "1";
+        RandomBotAutoJoinBGSACount = 0;
+    }
 
     RandomBotAutoJoinBGRatedArena2v2Count =
         sConfigMgr->GetOption<int32>("Playerbots.RandomBotAutoJoinBGRatedArena2v2Count", 0);

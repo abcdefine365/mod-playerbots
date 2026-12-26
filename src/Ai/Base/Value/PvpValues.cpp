@@ -6,8 +6,6 @@
 
 #include "PvpValues.h"
 
-#include <algorithm>
-
 #include "BattleGroundTactics.h"
 #include "BattlegroundEY.h"
 #include "BattlegroundMgr.h"
@@ -17,6 +15,8 @@
 #include "Playerbots.h"
 #include "PositionValue.h"
 #include "ServerFacade.h"
+#include <algorithm>
+#include <tuple>
 
 bool IsUnavailableCombatTarget(Player const* player, Unit const* target)
 {
@@ -53,6 +53,11 @@ bool CanRespondToWsgCarrier(PlayerbotAI* botAI, Unit* carrier)
            static_cast<BattlegroundWS*>(bg)->GetFlagPickerGUID(bg->GetOtherTeamId(bot->GetTeamId())) != bot->GetGUID();
 }
 
+namespace
+{
+constexpr float WsgRegroupDistance = 25.0f;
+}
+
 bool IsWsgEscortTargetAllowed(PlayerbotAI* botAI, Unit const* target)
 {
     Player* bot = botAI->GetBot();
@@ -66,7 +71,13 @@ bool IsWsgEscortTargetAllowed(PlayerbotAI* botAI, Unit const* target)
         return true;
     if (IsUnavailableCombatTarget(bot, target))
         return false;
-    constexpr float carrierThreatRadius = 45.0f;
+    // When falling behind, break off midfield fights unless the carrier or the escort is in immediate danger.
+    if (!bot->IsWithinDistInMap(carrier, WsgRegroupDistance))
+        return target->GetVictim() == carrier || target->IsWithinDistInMap(carrier, 15.0f) ||
+               (bot->GetHealthPct() < sPlayerbotAIConfig.CriticalHealth && target->GetVictim() == bot &&
+                bot->IsWithinMeleeRange(target));
+
+    constexpr float carrierThreatRadius = 30.0f;
     constexpr float selfDefenseRadius = 15.0f;
     return target->IsWithinDistInMap(carrier, carrierThreatRadius) || target->GetVictim() == carrier ||
            bot->IsWithinMeleeRange(target) ||
@@ -84,9 +95,8 @@ bool ShouldRegroupWsgEscort(PlayerbotAI* botAI)
     WsgTeamAssignment assignment = context->GetValue<WsgTeamAssignment>("wsg team assignment")->Get();
     Unit* carrier = context->GetValue<Unit*>("team flag carrier")->Get();
     Unit* enemy = context->GetValue<Unit*>("current target")->Get();
-    constexpr float regroupDistance = 30.0f;
     return assignment.Valid && assignment.Escort && carrier != bot && IsValidWsgCarrier(bot, carrier, true) && enemy &&
-           !IsUnavailableCombatTarget(bot, enemy) && !bot->IsWithinDistInMap(carrier, regroupDistance) &&
+           !IsUnavailableCombatTarget(bot, enemy) && !bot->IsWithinDistInMap(carrier, WsgRegroupDistance) &&
            !IsWsgEscortTargetAllowed(botAI, enemy);
 }
 
@@ -205,22 +215,28 @@ WsgTeamAssignment WsgTeamAssignmentValue::Calculate()
     ObjectGuid baseGuard = defenders.empty() ? ObjectGuid::Empty : defenders.front();
     _escortGuids.clear();
     if (friendlyCarrier)
+    {
+        // Prefer players who can reach the carrier now. Within a distance band keep a healer close.
+        std::vector<std::tuple<uint32, bool, ObjectGuid>> candidates;
         for (ObjectGuid const& guid : bots)
         {
-            if (_escortGuids.size() >= 2)
-                break;
-            if (std::find(defenders.begin(), defenders.end(), guid) == defenders.end() &&
-                std::find(attackers.begin(), attackers.end(), guid) == attackers.end())
-                _escortGuids.push_back(guid);
+            if (guid == baseGuard)
+                continue;
+
+            Player* member = ObjectAccessor::GetPlayer(bot->GetMap(), guid);
+            if (!member || member->IsBeingTeleported())
+                continue;
+
+            float const distance = member->GetExactDist(friendlyCarrier);
+            if (distance > 45.0f && std::find(defenders.begin(), defenders.end(), guid) != defenders.end())
+                continue;
+
+            candidates.emplace_back(static_cast<uint32>(distance / 30.0f), !PlayerbotAI::IsHeal(member), guid);
         }
-    if (friendlyCarrier)
-        for (ObjectGuid const& guid : attackers)
-        {
-            constexpr uint32 maxEscorts = 2;
-            if (_escortGuids.size() >= maxEscorts)
-                break;
-            _escortGuids.push_back(guid);
-        }
+        std::sort(candidates.begin(), candidates.end());
+        for (size_t i = 0; i < std::min<size_t>(2, candidates.size()); ++i)
+            _escortGuids.push_back(std::get<2>(candidates[i]));
+    }
     assignment.Role = static_cast<uint32>(std::find(allBots.begin(), allBots.end(), bot->GetGUID()) - allBots.begin());
     assignment.Defenders = static_cast<uint8>(defenderQuota);
     assignment.Escorts = static_cast<uint8>(_escortGuids.size());
@@ -296,6 +312,31 @@ WsgTeamAssignment WsgTeamAssignmentValue::Calculate()
         assignment.CommittedAttack = false;
     if (assignment.CommittedAttack)
         assignment.Returner = false;
+
+    if (assignment.Attacker && assignment.CommittedAttack && bot->GetDistance(enemyBase) > 35.0f &&
+        warsong->GetFlagState(bot->GetTeamId()) == BG_WS_FLAG_STATE_ON_BASE)
+    {
+        for (ObjectGuid const& guid : bots)
+        {
+            if (guid == bot->GetGUID())
+                continue;
+
+            Player* member = ObjectAccessor::GetPlayer(bot->GetMap(), guid);
+            if (!member || member->IsBeingTeleported())
+                continue;
+
+            float const distance = member->GetExactDist(bot);
+            if (distance < 25.0f)
+            {
+                assignment.WaitForSupport = false;
+                break;
+            }
+            if (distance < 70.0f && !member->IsInCombat() && member->isMoving() &&
+                member->GetDistance(enemyBase) > bot->GetDistance(enemyBase) + 10.0f)
+                assignment.WaitForSupport = true;
+        }
+    }
+
     assignment.Valid = true;
     return assignment;
 }

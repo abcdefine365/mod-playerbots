@@ -1386,6 +1386,8 @@ void RandomPlayerbotMgr::CheckBgQueue()
 
         // Update battleground instance counts
         updateBGInstanceCount(BATTLEGROUND_QUEUE_IC, icBrackets, randomBotAutoJoinBGICCount);
+        updateBGInstanceCount(BATTLEGROUND_QUEUE_SA, parseBrackets(sPlayerbotAIConfig.RandomBotAutoJoinSABrackets),
+                              sPlayerbotAIConfig.RandomBotAutoJoinBGSACount);
         updateBGInstanceCount(BATTLEGROUND_QUEUE_EY, eyBrackets, randomBotAutoJoinBGEYCount);
         updateBGInstanceCount(BATTLEGROUND_QUEUE_AV, avBrackets, randomBotAutoJoinBGAVCount);
         updateBGInstanceCount(BATTLEGROUND_QUEUE_AB, abBrackets, randomBotAutoJoinBGABCount);

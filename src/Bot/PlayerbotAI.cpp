@@ -53,10 +53,12 @@
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "StrandAction.h"
 #include "Transport.h"
 #include "Unit.h"
 #include "UpdateTime.h"
 #include "Vehicle.h"
+#include "VehicleActions.h"
 #include "WsgRouteState.h"
 #include <algorithm>
 #include <cfloat>
@@ -257,6 +259,29 @@ PlayerbotAI::~PlayerbotAI()
         PlayerbotsMgr::instance().RemovePlayerBotData(bot->GetGUID(), true);
 }
 
+namespace
+{
+void CheckBotTransport(Player* player)
+{
+    if (player->GetMapId() == MAP_STRAND_OF_THE_ANCIENTS && StrandAction::KeepPassage(player))
+        return;
+
+    Transport* transport = player->GetMap()->GetTransportForPos(player->GetPhaseMask(), player->GetPositionX(),
+                                                                player->GetPositionY(), player->GetPositionZ(), player);
+    if (transport == player->GetTransport())
+        return;
+
+    LOG_DEBUG("playerbots", "Bot {} is on a transport", player->GetName());
+    if (player->GetTransport())
+        player->GetTransport()->RemovePassenger(player, true);
+
+    if (transport)
+        transport->AddPassenger(player, true);
+
+    player->StopMovingOnCurrentPos();
+}
+}  // namespace
+
 void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 {
     // Handle the AI check delay
@@ -269,6 +294,24 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     if (!bot || !bot->GetSession() || !bot->IsInWorld() || bot->IsBeingTeleported() ||
         bot->GetSession()->IsLoggingOut() || bot->IsDuringRemoveFromWorld())
         return;
+
+    // Keep an active jump independent of AI reaction delays and deck detection.
+    if (bot->HasUnitMovementFlag(MOVEMENTFLAG_FALLING) && bot->InBattleground() && IsleGunshipAction::UpdateDrop(bot))
+        return;
+
+    // At the round swap the Strand boats leave after five seconds. A pending combat action
+    // can outlast that window, so establish the passenger link before the reaction delay.
+    if (bot->GetMapId() == MAP_STRAND_OF_THE_ANCIENTS && bot->GetPositionX() > 2500.0f && !bot->GetTransport() &&
+        bot->GetBattleground() && bot->GetBattleground()->GetStatus() == STATUS_WAIT_JOIN)
+        StrandAction::KeepPassage(bot);
+
+    // The gunship can move beyond the portal destination before the next AI decision.
+    if (!nextTransportCheck && bot->InBattleground() && bot->GetBattleground() &&
+        bot->GetBattleground()->ToBattlegroundIC() && !bot->GetVehicle())
+    {
+        nextTransportCheck = IN_MILLISECONDS;
+        CheckBotTransport(bot);
+    }
 
     // Bots send no movement opcodes, so m_lastFallZ stays frozen and Player::IsFalling() (a Z test
     // against it) blocks LFG teleports. Unit::IsFalling() is the flag test, so real falls keep theirs.
@@ -446,7 +489,9 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         bool const intentionalRide =
             transport && lastMove.lastTransportEntry && transport->GetEntry() == lastMove.lastTransportEntry;
         bool const shipPassenger = transport && transport->IsMotionTransport() && transport->GetPassengers().count(bot);
-        if (!intentionalRide && !shipPassenger)
+        if (bot->GetMapId() == MAP_STRAND_OF_THE_ANCIENTS || bot->GetMapId() == MAP_ISLE_OF_CONQUEST)
+            CheckBotTransport(bot);
+        else if (!intentionalRide && !shipPassenger)
         {
             Transport* newTransport = bot->GetMap()->GetTransportForPos(bot->GetPhaseMask(), bot->GetPositionX(),
                                                                         bot->GetPositionY(), bot->GetPositionZ(), bot);
@@ -971,6 +1016,9 @@ void PlayerbotAI::HandleTeleportAck()
         p << uint32(0);  // time
 
         bot->GetSession()->HandleMoveTeleportAck(p);
+        if (!bot->IsBeingTeleported() && bot->InBattleground() && bot->GetBattleground() &&
+            bot->GetBattleground()->ToBattlegroundIC())
+            nextTransportCheck = 0;
 
         // clear movement after successful relocation
         if (bot->GetMotionMaster())
@@ -1553,6 +1601,9 @@ void PlayerbotAI::HandleBotOutgoingPacket(WorldPacket const& packet)
             CheckMountStateAction::CompleteDismount(bot);
             return;
         }
+        case SMSG_DESTRUCTIBLE_BUILDING_DAMAGE:
+            IsleSiege::HandleBuildingDamage(bot, packet);
+            [[fallthrough]];
         default:
             botOutgoingPacketHandlers.AddPacket(packet);
     }
@@ -4180,11 +4231,13 @@ bool PlayerbotAI::CanCastVehicleSpell(uint32 spellId, Unit* target)
 
     Spell* spell = new Spell(vehicleBase, spellInfo, TRIGGERED_NONE);
 
+    // Check the same destination CastVehicleSpell will use. A driver can still engage a player
+    // with an anti-personnel ability while the convoy has a gate objective.
     WorldLocation dest;
-    if (siegePos.isSet())
-        dest = WorldLocation(bot->GetMapId(), siegePos.x, siegePos.y, siegePos.z, 0);
-    else if (spellTarget != vehicleBase)
+    if (spellTarget != vehicleBase)
         dest = WorldLocation(spellTarget->GetMapId(), spellTarget->GetPosition());
+    else if (siegePos.isSet())
+        dest = WorldLocation(bot->GetMapId(), siegePos.x, siegePos.y, siegePos.z, 0);
 
     if (spellInfo->Targets & TARGET_FLAG_DEST_LOCATION)
         spell->m_targets.SetDst(dest);
@@ -4216,7 +4269,11 @@ bool PlayerbotAI::CastVehicleSpell(uint32 spellId, Unit* target)
         return false;
 
     if (IsSiegeShot(bot, aiObjectContext, spellId))
+    {
+        if (IsleSiege::TryCounterFire(this, spellId))
+            return true;
         target = nullptr;  // the gate at the siege position, not the current target
+    }
     else if (!IsValidUnit(target))
         return false;
 
@@ -4277,7 +4334,7 @@ bool PlayerbotAI::CastVehicleSpell(uint32 spellId, Unit* target)
         }
     }
 
-    if (siegePos.isSet() && (seat->CanControl() || (seat->m_flags & VEHICLE_SEAT_FLAG_ALLOW_TURNING)))
+    if (!target && siegePos.isSet() && (seat->CanControl() || (seat->m_flags & VEHICLE_SEAT_FLAG_ALLOW_TURNING)))
     {
         vehicleBase->SetFacingTo(vehicleBase->GetAngle(siegePos.x, siegePos.y));
     }
