@@ -181,9 +181,9 @@ struct StrandPlan final : DataMap::Base
         {
             uint32 post = i % 2 ? east : west;
             size_t const reserve = defenders.size() / 3;
-            // Keep the last pair at yellow. Front-line fighters often cannot disengage before the first shot.
+            // Release one yellow reserve at the first breach. The inner guards can still be in combat.
             if (defenders.size() >= 12 && i >= defenders.size() - 2 && !breached[BG_SA_YELLOW_GATE])
-                post = BG_SA_YELLOW_GATE;
+                post = (green || blue) && i + 1 == defenders.size() ? BG_SA_ANCIENT_GATE : BG_SA_YELLOW_GATE;
             else if (i < reserve && !green && !blue)
                 post = i % 2 ? BG_SA_RED_GATE : BG_SA_PURPLE_GATE;
             else if (i >= reserve && i < reserve * 2 && (green || blue) && !purple && !red)
