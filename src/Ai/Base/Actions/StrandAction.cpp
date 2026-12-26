@@ -34,10 +34,10 @@ namespace
 {
 constexpr float PierX = 2500.0f;
 constexpr float BeachX = 1650.0f;
-constexpr float EscortRange = 160.0f;
+constexpr float EscortRange = 140.0f;
 constexpr float EscortLeash = 25.0f;
 constexpr float EscortMountRange = 28.0f;
-constexpr float EscortPreference = 12.0f;
+constexpr float EscortPreference = 20.0f;
 constexpr float PickupRange = 40.0f;
 constexpr uint32 ChargeItem = 39213;
 constexpr uint32 ChargeAura = 52418;
@@ -84,8 +84,10 @@ Unit* InterceptTarget(Player* guard, Creature* engine)
     if (guard->GetExactDist(engine) > 45.0f)
         return nullptr;
     Unit* target = IsleSiege::EscortThreat(guard, engine);
-    if (target && engine->GetExactDist(target) > EscortLeash &&
-        (!PlayerbotAI::IsRanged(guard, true) || guard->GetExactDist(target) > 30.0f))
+    // The approach runs toward lower X coordinates. A defender ahead is already on the route.
+    // Keep the pursuit limit for enemies falling behind the vehicle.
+    if (target && target->GetPositionX() >= engine->GetPositionX() && engine->GetExactDist(target) > EscortLeash &&
+        guard->GetExactDist(target) > (PlayerbotAI::IsRanged(guard, true) ? 30.0f : 12.0f))
         return nullptr;
 
     return target;
@@ -340,6 +342,9 @@ struct StrandPlan final : DataMap::Base
                     cost -= 25.0f;
                 if (intercept)
                     cost -= 95.0f;
+                else if (seat && !engine->getAttackers().empty() && distance <= EscortLeash &&
+                         !PlayerbotAI::IsHeal(member))
+                    cost -= 25.0f;
                 else if (!engine->getAttackers().empty())
                     cost -= 10.0f;
 
