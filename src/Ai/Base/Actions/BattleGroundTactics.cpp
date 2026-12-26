@@ -1867,7 +1867,7 @@ struct BannerRelief final : DataMap::Base
     }
 };
 
-// Only the last graveyard and both inner towers need a guard while the main force goes to the general.
+// Keep a guard on each assaulted tower until it burns or the defenders retake it.
 struct ValleyPost
 {
     uint32 Node = 0;
@@ -1906,7 +1906,8 @@ struct ValleyGroup final : DataMap::Base
     bool Healer = false;
     bool Tank = false;
     std::array<ObjectGuid, 2> Miners{};
-    std::array<ValleyPost, 3> Posts{};
+    static constexpr size_t PostCount = 5;
+    std::array<ValleyPost, PostCount> Posts{};
 
     ValleyPost const* GuardPost(BattlegroundAV const* valley, Player* member) const
     {
@@ -1944,7 +1945,9 @@ struct ValleyGroup final : DataMap::Base
         posts[0].Node = team == TEAM_HORDE ? BG_AV_NODES_FIRSTAID_STATION : BG_AV_NODES_FROSTWOLF_HUT;
         posts[1].Node = team == TEAM_HORDE ? BG_AV_NODES_DUNBALDAR_SOUTH : BG_AV_NODES_FROSTWOLF_ETOWER;
         posts[2].Node = team == TEAM_HORDE ? BG_AV_NODES_DUNBALDAR_NORTH : BG_AV_NODES_FROSTWOLF_WTOWER;
-        std::array<std::vector<std::pair<float, ObjectGuid>>, 3> volunteers;
+        posts[3].Node = team == TEAM_HORDE ? BG_AV_NODES_ICEWING_BUNKER : BG_AV_NODES_TOWER_POINT;
+        posts[4].Node = team == TEAM_HORDE ? BG_AV_NODES_STONEHEART_BUNKER : BG_AV_NODES_ICEBLOOD_TOWER;
+        std::array<std::vector<std::pair<float, ObjectGuid>>, PostCount> volunteers;
         std::vector<std::tuple<float, size_t, ObjectGuid>> relief;
         for (auto& post : posts)
         {
@@ -2458,10 +2461,6 @@ bool ValleyGeneralAction::Execute(Event /*event*/)
 
     Position const& home = general->GetHomePosition();
     float const distance = bot->GetExactDist(home);
-    // The south bunker is about 182 yards from Vanndar. Include its relief radius.
-    if (distance > 250.0f)
-        return false;
-
     // A general can pick a new victim on the tower ramp between two focus checks.
     // Let the victim return immediately, even when the last attack was less than three seconds ago.
     if (general->GetVictim() == bot && !general->IsInEvadeMode() && distance <= 145.0f &&
@@ -2499,6 +2498,7 @@ bool ValleyGeneralAction::Execute(Event /*event*/)
         return true;
     }
 
+    // The outer posts are far outside the general's room. Apply the pull radius only after guard duty.
     if (distance > 65.0f || general->IsInEvadeMode() || general->GetExactDist(home) > 40.0f ||
         !bot->IsValidAttackTarget(general) ||
         (bot->GetVictim() == general && AI_VALUE(Unit*, "current target") == general) ||
