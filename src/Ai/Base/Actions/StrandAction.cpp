@@ -39,6 +39,7 @@ constexpr float EscortRange = 240.0f;
 constexpr float InfantryRange = 140.0f;
 constexpr float EscortLeash = 25.0f;
 constexpr float EscortMountRange = 32.0f;
+constexpr float ReinforcementGap = 65.0f;
 constexpr float EscortPreference = 20.0f;
 constexpr uint32 ChargeItem = 39213;
 constexpr uint32 ChargeAura = 52418;
@@ -82,6 +83,7 @@ struct StrandPlan final : DataMap::Base
     std::map<ObjectGuid, uint32> posts;
     std::array<ObjectGuid, 2> runners{};
     std::vector<ObjectGuid> engines;
+    std::array<float, BG_SA_TITAN_RELIC> leadX{};
 
     static StrandPlan& Get(BattlegroundSA& bg)
     {
@@ -125,6 +127,7 @@ struct StrandPlan final : DataMap::Base
         posts.clear();
         runners = {};
         engines.clear();
+        leadX.fill(0.0f);
         if (!state.active && (status != STATUS_WAIT_JOIN || state.attackers == TEAM_NEUTRAL || bg.GetStartMaxDist()))
             return;
 
@@ -275,6 +278,13 @@ struct StrandPlan final : DataMap::Base
                 continue;
 
             uint32 const lane = Front(driver);
+            if (lane >= leadX.size())
+                continue;
+
+            // X decreases on both routes. Track the first occupied engine on each open approach.
+            if (leadX[lane] == 0.0f || engine->GetPositionX() < leadX[lane])
+                leadX[lane] = engine->GetPositionX();
+
             for (Player* member : candidates)
             {
                 ObjectGuid const id = member->GetGUID();
@@ -736,6 +746,13 @@ bool StrandAction::Execute(Event /*event*/)
                     _nextCharge = bg.GetStartTime() + 3 * IN_MILLISECONDS;
                 return Interact(pile);
             }
+
+        // Reinforcements can start beyond the escort range after a resurrection.
+        if (front != BG_SA_GREEN_GATE && front != BG_SA_BLUE_GATE && front < plan.leadX.size() &&
+            plan.leadX[front] > 0.0f && bot->GetPositionX() - plan.leadX[front] > ReinforcementGap &&
+            !bot->IsMounted() && botAI->DoSpecificAction("check mount state", Event(), true))
+            return true;
+
         return Approach(GatePoint(front, 5.0f), 2.0f);
     }
 
