@@ -408,10 +408,10 @@ void StrandAction::UpdatePassage(PlayerbotAI* ai)
     if (!player->GetTransport() && player->GetPositionX() > PierX)
         KeepPassage(player);
 
-    // A ground order can resume on the deck. Stop it before the next transport check.
+    // Combat can persist from the last round. Stop a chase before it moves the passenger off the deck.
     Transport* ship = player->GetTransport();
-    if (ship && ship->GetPositionX() > BeachX && player->isMoving() && !player->IsInCombat() &&
-        !ai->HasGameClientMaster() && KeepPassage(player))
+    if (ship && ship->GetPositionX() > BeachX && player->isMoving() && !ai->HasGameClientMaster() &&
+        KeepPassage(player) && (!player->IsInCombat() || player->GetBattleground()->GetStatus() == STATUS_WAIT_JOIN))
     {
         player->GetMotionMaster()->Clear();
         player->StopMoving();
