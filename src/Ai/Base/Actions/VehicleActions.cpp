@@ -602,26 +602,6 @@ struct CounterFire
     }
 };
 
-// The vehicle's attacker list can retain enemies well behind a moving convoy. Use the same
-// checks when spending a combatant's escort slot and when acting on the order.
-Unit* EscortThreat(Player* guard, Unit* vehicle)
-{
-    Unit* nearest = nullptr;
-    for (Unit* attacker : vehicle->getAttackers())
-    {
-        if (!attacker || !attacker->IsAlive() || !vehicle->IsWithinDistInMap(attacker, 40.0f) ||
-            !guard->IsWithinDistInMap(attacker, 45.0f) || !guard->IsValidAttackTarget(attacker) ||
-            !guard->CanSeeOrDetect(attacker) || !guard->IsWithinLOSInMap(attacker))
-            continue;
-
-        if (guard->GetVictim() == attacker)
-            return attacker;
-        if (!nearest || guard->GetExactDist(attacker) < guard->GetExactDist(nearest))
-            nearest = attacker;
-    }
-    return nearest;
-}
-
 // Cache one survey per attacking team and instance. All retained references are GUIDs.
 class IsleSiegePlan final : public DataMap::Base
 {
@@ -1020,7 +1000,7 @@ private:
                     continue;
 
                 // Idle escorts can follow. An occupied fighter must be able to counterattack now.
-                bool const threat = EscortThreat(foot, base) != nullptr;
+                bool const threat = IsleSiege::EscortThreat(foot, base) != nullptr;
                 if (!threat && foot->IsInCombat())
                     continue;
 
@@ -1261,6 +1241,26 @@ private:
     std::map<ObjectGuid, uint32> _tripEnds;
 };
 }  // namespace
+
+// The vehicle's attacker list can retain enemies well behind a moving convoy. Use the same
+// checks when spending a combatant's escort slot and when acting on the order.
+Unit* IsleSiege::EscortThreat(Player* guard, Unit* vehicle)
+{
+    Unit* nearest = nullptr;
+    for (Unit* attacker : vehicle->getAttackers())
+    {
+        if (!attacker || !attacker->IsAlive() || !vehicle->IsWithinDistInMap(attacker, EscortThreatRange) ||
+            !guard->IsWithinDistInMap(attacker, 45.0f) || !guard->IsValidAttackTarget(attacker) ||
+            !guard->CanSeeOrDetect(attacker) || !guard->IsWithinLOSInMap(attacker))
+            continue;
+
+        if (guard->GetVictim() == attacker)
+            return attacker;
+        if (!nearest || guard->GetExactDist(attacker) < guard->GetExactDist(nearest))
+            nearest = attacker;
+    }
+    return nearest;
+}
 
 Unit* IsleSiege::PrepareGroundAttack(Player* player, Unit* target)
 {
@@ -2400,7 +2400,7 @@ bool IsleEscortAction::Execute(Event /*event*/)
         !vehicle->GetVehicleKit()->GetPassenger(0) || !bot->IsWithinDistInMap(vehicle, EscortRange))
         return false;
 
-    if (Unit* nearest = EscortThreat(bot, vehicle))
+    if (Unit* nearest = IsleSiege::EscortThreat(bot, vehicle))
     {
         if (bot->GetVictim() == nearest || AI_VALUE(Unit*, "current target") == nearest)
             return false;
