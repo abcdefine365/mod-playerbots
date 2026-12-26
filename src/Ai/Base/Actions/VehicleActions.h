@@ -20,6 +20,8 @@ class WorldPacket;
 
 namespace IsleSiege
 {
+constexpr float EscortThreatRange = 40.0f;
+
 struct GroundStatus
 {
     ObjectGuid escort;
@@ -31,6 +33,7 @@ struct GroundStatus
 
 GroundStatus GetGroundStatus(Player* player);
 bool NeedsBombClearance(Player* player);
+Unit* EscortThreat(Player* guard, Unit* vehicle);
 Unit* PrepareGroundAttack(Player* player, Unit* target);
 bool SetObjective(BattlegroundIC* island, PlayerbotAI* ai, bool driver);
 bool TryCounterFire(PlayerbotAI* ai, uint32 spellId);
