@@ -2451,9 +2451,6 @@ bool ValleyGeneralAction::Execute(Event /*event*/)
 
     BattlegroundAV* valley = bot->GetBattleground()->ToBattlegroundAV();
     uint32 const now = getMSTime();
-    if (_lastFocus && now - _lastFocus < 3 * IN_MILLISECONDS)
-        return false;
-
     TeamId const team = bot->GetTeamId();
     Creature* general = valley->GetBGCreature(team == TEAM_HORDE ? AV_CPLACE_A_BOSS : AV_CPLACE_H_BOSS);
     if (!general || !general->IsAlive())
@@ -2465,21 +2462,26 @@ bool ValleyGeneralAction::Execute(Event /*event*/)
     if (distance > 250.0f)
         return false;
 
-    // The general can chase a healer all the way to the graveyard, outside the normal attack radius.
-    // Redirect only the current victim. Never interrupt a cast or order a healer to attack.
-    if (general->GetVictim() == bot && !general->IsInEvadeMode() && distance <= 105.0f &&
-        bot->GetExactDist2d(home) > 25.0f && !bot->IsImmobilizedState() &&
-        std::abs(bot->GetPositionZ() - home.GetPositionZ()) <= 15.0f)
+    // A general can pick a new victim on the tower ramp between two focus checks.
+    // Let the victim return immediately, even when the last attack was less than three seconds ago.
+    if (general->GetVictim() == bot && !general->IsInEvadeMode() && distance <= 145.0f &&
+        bot->GetExactDist2d(home) > 20.0f && std::abs(bot->GetPositionZ() - home.GetPositionZ()) <= 24.0f)
     {
-        if (MoveNear(bot->GetMapId(), home.GetPositionX(), home.GetPositionY(), home.GetPositionZ(), 5.0f,
-                     MovementPriority::MOVEMENT_COMBAT))
-        {
-            _lastFocus = now;
-            return true;
-        }
+        if (bot->IsImmobilizedState())
+            return false;
+
+        // Leave an active return path in place so the bot can use other combat actions.
+        MotionMaster* motion = bot->GetMotionMaster();
+        float x, y, z;
+        if (bot->isMoving() && motion->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE &&
+            motion->GetDestination(x, y, z) && home.GetExactDist(x, y, z) <= 8.0f)
+            return false;
+
+        return MoveNear(bot->GetMapId(), home.GetPositionX(), home.GetPositionY(), home.GetPositionZ(), 4.0f,
+                        MovementPriority::MOVEMENT_COMBAT);
     }
 
-    if (botAI->IsHeal(bot))
+    if ((_lastFocus && now - _lastFocus < 3 * IN_MILLISECONDS) || botAI->IsHeal(bot))
         return false;
 
     if (auto const* post = ValleyGroup::AtGeneral(valley, team, general).GuardPost(valley, bot))
