@@ -1881,6 +1881,20 @@ struct ValleyPost
     }
 
     bool Assigned(ObjectGuid guid) const { return std::find(Guards.begin(), Guards.end(), guid) != Guards.end(); }
+
+    bool IsTower() const { return Node >= BG_AV_NODES_DUNBALDAR_SOUTH; }
+
+    Position const& Station() const
+    {
+        return IsTower() ? AVNodeMovementTargets.at(static_cast<uint8>(Node)).pos : Banner;
+    }
+
+    bool NeedsReturn(Player* member, float radius) const
+    {
+        // The ramp passes directly below the flag. Turn back before the guard leaves the flag floor.
+        return member->GetExactDist(Banner) > radius ||
+               (IsTower() && std::abs(member->GetPositionZ() - Banner.GetPositionZ()) > 4.0f);
+    }
 };
 
 struct ValleyGroup final : DataMap::Base
@@ -1894,11 +1908,11 @@ struct ValleyGroup final : DataMap::Base
     std::array<ObjectGuid, 2> Miners{};
     std::array<ValleyPost, 3> Posts{};
 
-    Position const* GuardPost(BattlegroundAV const* valley, Player* member) const
+    ValleyPost const* GuardPost(BattlegroundAV const* valley, Player* member) const
     {
         for (auto const& post : Posts)
             if (post.Assigned(member->GetGUID()) && post.Contested(valley, member->GetTeamId()))
-                return &post.Banner;
+                return &post;
 
         return nullptr;
     }
@@ -1930,8 +1944,8 @@ struct ValleyGroup final : DataMap::Base
         posts[0].Node = team == TEAM_HORDE ? BG_AV_NODES_FIRSTAID_STATION : BG_AV_NODES_FROSTWOLF_HUT;
         posts[1].Node = team == TEAM_HORDE ? BG_AV_NODES_DUNBALDAR_SOUTH : BG_AV_NODES_FROSTWOLF_ETOWER;
         posts[2].Node = team == TEAM_HORDE ? BG_AV_NODES_DUNBALDAR_NORTH : BG_AV_NODES_FROSTWOLF_WTOWER;
-        // Sort local guards before relief, then prefer the nearest available bot with some stickiness.
-        std::array<std::vector<std::tuple<bool, float, ObjectGuid>>, 3> volunteers;
+        std::array<std::vector<std::pair<float, ObjectGuid>>, 3> volunteers;
+        std::vector<std::tuple<float, size_t, ObjectGuid>> relief;
         for (auto& post : posts)
         {
             auto const& pos = BG_AV_ObjectPos[post.Node];
@@ -1956,30 +1970,41 @@ struct ValleyGroup final : DataMap::Base
                 continue;
 
             group->InBase |= member->GetExactDist2d(general) < 150.0f;
-            if (autonomous)
+            if (autonomous && general->GetVictim() != member)
+            {
                 for (size_t i = 0; i < posts.size(); ++i)
                 {
                     auto const& post = posts[i];
                     if (!post.Contested(valley, team))
                         continue;
 
-                    // The two Frostwolf towers are only 50 yards apart. Exclude players on the road below.
                     float const range = member->GetExactDist(post.Banner);
-                    if (range > (i == 0 ? 75.0f : 22.0f) ||
-                        std::abs(member->GetPositionZ() - post.Banner.GetPositionZ()) > (i == 0 ? 12.0f : 7.0f) ||
-                        general->GetVictim() == member || PlayerbotAI::IsHeal(member) || PlayerbotAI::IsTank(member))
+                    float const height = std::abs(member->GetPositionZ() - post.Banner.GetPositionZ());
+                    bool const tower = post.IsTower();
+                    if (range > (tower ? 60.0f : 75.0f) || height > (tower ? 24.0f : 12.0f))
                         continue;
 
-                    // A short chase up the slope can carry a guard beyond the recruitment radius.
-                    bool const returning = post.Assigned(member->GetGUID());
-                    bool const relief = i == 0 && range > (returning ? 60.0f : 40.0f);
-                    if (relief && (member->IsInCombat() || member->IsNonMeleeSpellCast(false) ||
-                                   (general->IsInCombat() && member->GetExactDist(general->GetHomePosition()) < 50.0f)))
+                    if (PlayerbotAI::IsHeal(member) || PlayerbotAI::IsTank(member))
+                        break;
+
+                    ObjectGuid const guid = member->GetGUID();
+                    bool const returning = post.Assigned(guid);
+                    float const cost = range - (returning ? 15.0f : 0.0f);
+                    bool const local = tower ? range < 22.0f && height <= 7.0f : range <= (returning ? 60.0f : 40.0f);
+                    if (local)
+                    {
+                        volunteers[i].emplace_back(cost, guid);
+                        break;
+                    }
+
+                    // A guard on the ramp can return. Never pull a new guard out of combat or a general fight.
+                    if (member->IsNonMeleeSpellCast(false) || (!returning && member->IsInCombat()) ||
+                        (general->IsInCombat() && member->GetExactDist(general->GetHomePosition()) < 50.0f))
                         continue;
 
-                    volunteers[i].emplace_back(relief, range - (returning ? 15.0f : 0.0f), member->GetGUID());
-                    break;
+                    relief.emplace_back(cost, i, guid);
                 }
+            }
 
             if (member->GetExactDist(general->GetHomePosition()) <= 100.0f)
                 nearby.push_back(member);
@@ -1990,24 +2015,37 @@ struct ValleyGroup final : DataMap::Base
             group->Miners[i] = candidates[i].second;
 
         bool const needMiners = valley->GetMineOwner(team == TEAM_HORDE ? AV_SOUTH_MINE : AV_NORTH_MINE) != team;
+        auto const isMiner = [&](ObjectGuid guid)
+        { return needMiners && std::find(group->Miners.begin(), group->Miners.end(), guid) != group->Miners.end(); };
+
+        // Reserve all occupied posts first. The two Frostwolf towers share the same pool of relief.
         for (size_t i = 0; i < posts.size(); ++i)
         {
             auto& guards = posts[i].Guards;
             guards = {};
             std::sort(volunteers[i].begin(), volunteers[i].end());
             size_t count = 0;
-            for (auto const& [relief, cost, guid] : volunteers[i])
+            for (auto const& [cost, guid] : volunteers[i])
             {
-                if (relief && count)
-                    break;
-
-                if (needMiners && std::find(group->Miners.begin(), group->Miners.end(), guid) != group->Miners.end())
+                if (isMiner(guid))
                     continue;
 
                 guards[count++] = guid;
                 if (count == (i == 0 ? guards.size() : 2))
                     break;
             }
+        }
+
+        std::sort(relief.begin(), relief.end());
+        for (auto const& [cost, index, guid] : relief)
+        {
+            auto& guard = posts[index].Guards.front();
+            if (!guard.IsEmpty() || isMiner(guid))
+                continue;
+
+            if (std::none_of(posts.begin(), posts.end(),
+                             [guid](ValleyPost const& post) { return post.Assigned(guid); }))
+                guard = guid;
         }
 
         // The last graveyard is within the rally radius, but its guards won't be joining the pull.
@@ -2377,12 +2415,10 @@ std::optional<KeepOrder> GetKeepOrder(BattlegroundIC* island, Player* player)
 int32 ValleyGeneralAction::GuardNode(BattlegroundAV const* valley, Player* member)
 {
     // A sample must never refresh assignments or create a team cache.
-    TeamId const team = member->GetTeamId();
-    auto const* group = member->GetMap()->CustomData.Get<ValleyGroup>(ValleyGroup::Key(team));
+    auto const* group = member->GetMap()->CustomData.Get<ValleyGroup>(ValleyGroup::Key(member->GetTeamId()));
     if (group)
-        for (auto const& post : group->Posts)
-            if (post.Assigned(member->GetGUID()) && post.Contested(valley, team))
-                return static_cast<int32>(post.Node);
+        if (auto const* post = group->GuardPost(valley, member))
+            return static_cast<int32>(post->Node);
 
     return -1;
 }
@@ -2412,8 +2448,8 @@ bool ValleyGeneralAction::Execute(Event /*event*/)
 
     Position const& home = general->GetHomePosition();
     float const distance = bot->GetExactDist(home);
-    // Include the graveyard and its relief radius. Skip the team lookup for players still in midfield.
-    if (distance > 175.0f)
+    // The south bunker is about 182 yards from Vanndar. Include its relief radius.
+    if (distance > 250.0f)
         return false;
 
     // The general can chase a healer all the way to the graveyard, outside the normal attack radius.
@@ -2435,12 +2471,12 @@ bool ValleyGeneralAction::Execute(Event /*event*/)
 
     if (auto const* post = ValleyGroup::AtGeneral(valley, team, general).GuardPost(valley, bot))
     {
-        // Let normal attacks run near the flag, but do not chase a retreating player into their spawn.
-        if (!bot->IsInCombat() || bot->IsImmobilizedState() || bot->GetExactDist(*post) <= 18.0f ||
-            general->GetVictim() == bot)
+        if (bot->IsImmobilizedState() || general->GetVictim() == bot ||
+            !post->NeedsReturn(bot, post->IsTower() ? 12.0f : 18.0f))
             return false;
 
-        if (!MoveNear(bot->GetMapId(), post->GetPositionX(), post->GetPositionY(), post->GetPositionZ(), 3.0f,
+        Position const& station = post->Station();
+        if (!MoveNear(bot->GetMapId(), station.GetPositionX(), station.GetPositionY(), station.GetPositionZ(), 1.5f,
                       MovementPriority::MOVEMENT_COMBAT))
             return false;
 
@@ -2651,7 +2687,7 @@ bool BGTactics::Execute(Event /*event*/)
         if (valley && general && general->IsAlive())
             if (auto const* post = ValleyGroup::AtGeneral(valley, team, general).GuardPost(valley, bot))
             {
-                if (bot->GetExactDist(*post) <= 10.0f)
+                if (!post->NeedsReturn(bot, 10.0f))
                 {
                     if (bot->isMoving() &&
                         bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
@@ -2660,8 +2696,9 @@ bool BGTactics::Execute(Event /*event*/)
                     return false;
                 }
 
-                return MoveNear(bot->GetMapId(), post->GetPositionX(), post->GetPositionY(), post->GetPositionZ(),
-                                3.0f);
+                Position const& station = post->Station();
+                return MoveNear(bot->GetMapId(), station.GetPositionX(), station.GetPositionY(), station.GetPositionZ(),
+                                1.5f);
             }
     }
 
