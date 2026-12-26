@@ -350,6 +350,11 @@ void CheckMountStateAction::CompleteDismount(Player* bot)
     if (!bot || !bot->IsInWorld())
         return;
 
+    // The taxi sends its dismount before the Strand transfer. The bot never lands on the old map.
+    if (bot->HasUnitFlag(UNIT_FLAG_TAXI_FLIGHT) && bot->IsInvitedForBattlegroundInstance() &&
+        bot->GetBattlegroundTypeId() == BATTLEGROUND_SA && bot->GetMapId() != MAP_STRAND_OF_THE_ANCIENTS)
+        return;
+
     float const x = bot->GetPositionX();
     float const y = bot->GetPositionY();
     float const startZ = bot->GetPositionZ();

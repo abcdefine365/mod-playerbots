@@ -93,7 +93,7 @@ public:
     bool OnPlayerCanBattleFieldPort(Player* player, uint8, BattlegroundTypeId, uint8 action) override
     {
         if (action)
-            Record(player, "accept");
+            Record(player, player->IsInFlight() ? "accept-taxi" : "accept");
 
         return true;
     }
