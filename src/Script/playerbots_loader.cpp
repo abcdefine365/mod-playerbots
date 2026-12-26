@@ -37,6 +37,12 @@ void Addmod_playerbotsScripts()
         if (!partySize)
         {
             new BotLabQueue(mapId);
+            if (mapId == MAP_STRAND_OF_THE_ANCIENTS)
+            {
+                new BotLabStrandEntry();
+                new BotLabStrandDeath();
+            }
+
             new BotLabBuildings(mapId);
         }
         new BotLab(mapId, partySize, ReadLabNumber("PLAYERBOTS_LAB_LEVEL"));

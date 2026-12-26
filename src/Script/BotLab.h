@@ -33,6 +33,7 @@
 #include "InstanceScript.h"
 #include "JsonUtils.h"
 #include "MapMgr.h"
+#include "PlayerScript.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
 #include "RandomPlayerbotMgr.h"
@@ -41,6 +42,7 @@
 #include "StrandState.h"
 #include "Timer.h"
 #include "Transport.h"
+#include "UnitScript.h"
 #include "VehicleActions.h"
 #include "World.h"
 #include "WorldScript.h"
@@ -65,6 +67,68 @@ public:
 
 private:
     uint32 const _mapId;
+};
+
+// Admission, relocation and death can all occur before the first replay sample.
+class BotLabStrandEntry final : public PlayerScript
+{
+public:
+    BotLabStrandEntry()
+        : PlayerScript("BotLabStrandEntry",
+                       {PLAYERHOOK_CAN_BATTLEFIELD_PORT, PLAYERHOOK_ON_BEFORE_TELEPORT, PLAYERHOOK_ON_MAP_CHANGED})
+    {
+    }
+
+    static void Record(Player* player, char const* event, uint32 damage = 0)
+    {
+        LOG_DEBUG("playerbots",
+                  "Strand entry {} {} {} instance {} map {} at {:.1f} {:.1f} {:.1f} hp {}/{} state {} fall {} "
+                  "combat {} damage {}",
+                  GameTime::GetGameTimeMS().count(), player->GetName(), event, player->GetBattlegroundId(),
+                  player->GetMapId(), player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(),
+                  player->GetHealth(), player->GetMaxHealth(), uint32(player->getDeathState()), player->IsFalling(),
+                  player->IsInCombat(), damage);
+    }
+
+    bool OnPlayerCanBattleFieldPort(Player* player, uint8, BattlegroundTypeId, uint8 action) override
+    {
+        if (action)
+            Record(player, "accept");
+
+        return true;
+    }
+
+    bool OnPlayerBeforeTeleport(Player* player, uint32 mapId, float, float, float, float, uint32, Unit*) override
+    {
+        if (mapId == MAP_STRAND_OF_THE_ANCIENTS)
+            Record(player, player->GetMapId() == mapId ? "relocate" : "port");
+
+        return true;
+    }
+
+    void OnPlayerMapChanged(Player* player) override
+    {
+        if (player->GetMapId() == MAP_STRAND_OF_THE_ANCIENTS)
+            Record(player, "attach");
+    }
+};
+
+class BotLabStrandDeath final : public UnitScript
+{
+public:
+    BotLabStrandDeath() : UnitScript("BotLabStrandDeath", true, {UNITHOOK_ON_DAMAGE, UNITHOOK_ON_UNIT_DEATH}) {}
+
+    void OnDamage(Unit* attacker, Unit* victim, uint32& damage) override
+    {
+        if (victim && damage >= victim->GetHealth() && victim->IsPlayer())
+            BotLabStrandEntry::Record(victim->ToPlayer(), attacker == victim ? "self" : "lethal", damage);
+    }
+
+    void OnUnitDeath(Unit* unit, Unit* killer) override
+    {
+        if (unit && unit->IsPlayer())
+            BotLabStrandEntry::Record(unit->ToPlayer(), unit == killer ? "self-death" : "death");
+    }
 };
 
 // The first queue admission is map-wide. A queue has no instance ID until matchmaking succeeds.
