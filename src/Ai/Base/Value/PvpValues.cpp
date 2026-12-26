@@ -137,6 +137,7 @@ struct WarsongGuardPair final : DataMap::Base
 {
     uint32 Next = 0;
     ObjectGuid Carrier;
+    uint8 HomeState = BG_WS_FLAG_STATE_ON_BASE;
     std::vector<ObjectGuid> Guards;
 
     void Update(BattlegroundWS* bg, Player* carrier, ObjectGuid baseGuard, std::vector<ObjectGuid> const& roster)
@@ -150,17 +151,21 @@ struct WarsongGuardPair final : DataMap::Base
 
         uint32 const now = bg->GetStartTime();
         bool const same = Carrier == carrier->GetGUID();
-        if (same && now < Next &&
+        uint8 const home = bg->GetFlagState(carrier->GetTeamId());
+        if (same && HomeState == home && now < Next &&
             std::ranges::all_of(
                 Guards, [&](ObjectGuid guid) { return std::ranges::find(roster, guid) != roster.end(); }))
             return;
 
         Next = now + 2 * IN_MILLISECONDS;
         Carrier = carrier->GetGUID();
+        HomeState = home;
+        // Leave at least one survivor free to retrieve the home flag.
+        size_t const limit = home == BG_WS_FLAG_STATE_ON_PLAYER && roster.size() < 3 ? 1 : 2;
         std::vector<std::pair<float, ObjectGuid>> ranked;
         for (ObjectGuid guid : roster)
         {
-            if (guid == baseGuard)
+            if (guid == baseGuard || (home == BG_WS_FLAG_STATE_ON_PLAYER && roster.size() == 1))
                 continue;
 
             Player* member = ObjectAccessor::GetPlayer(bg->GetBgMap(), guid);
@@ -196,7 +201,7 @@ struct WarsongGuardPair final : DataMap::Base
                     continue;
             }
             chosen.push_back(guid);
-            if (chosen.size() == 2)
+            if (chosen.size() == limit)
                 break;
         }
 
@@ -360,14 +365,23 @@ WsgTeamAssignment WsgTeamAssignmentValue::Calculate()
             }
         std::sort(responders.begin(), responders.end());
         bool bothFlagsHeld = warsong->GetFlagState(bg->GetOtherTeamId(bot->GetTeamId())) == BG_WS_FLAG_STATE_ON_PLAYER;
-        // In a standoff, every available non-carrier/non-escort bot helps return.
-        // Keep the small response quota only while an offensive flag push is possible.
-        uint32 returnQuota = bothFlagsHeld ? static_cast<uint32>(responders.size())
-                                           : std::min<uint32>(maxReturners, std::max<uint32>(1, defenderQuota));
-        for (uint32 i = 0; i < std::min<uint32>(returnQuota, responders.size()); ++i)
+        // Keep a home screen while the nearest group pursues the public flag marker.
+        uint32 const count = static_cast<uint32>(responders.size());
+        uint32 const screen = bothFlagsHeld && count >= 4 ? (count >= 6 ? 2u : 1u) : 0u;
+        uint32 const returnQuota = bothFlagsHeld ? count - screen : std::min(maxReturners, std::max(1u, defenderQuota));
+        for (uint32 i = 0; i < count; ++i)
         {
-            if (responders[i].second == bot->GetGUID())
-                assignment.Returner = true;
+            if (responders[i].second != bot->GetGUID())
+                continue;
+
+            assignment.Returner = i < returnQuota;
+            if (bothFlagsHeld && !assignment.Returner)
+            {
+                assignment.BaseDefender = true;
+                assignment.Defender = true;
+                assignment.Attacker = false;
+            }
+            break;
         }
     }
     if (assignment.Returner)
