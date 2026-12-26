@@ -6203,7 +6203,8 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
             if (!eligible || bot->IsNonMeleeSpellCast(false))
                 return false;
 
-            if (dist > range)
+            // Spell::CheckRange tests the oriented display bounds using the capture spell radius.
+            if (dist > range || !go->IsAtInteractDistance(bot, sSpellMgr->GetSpellInfo(SPELL_CAPTURE_BANNER)))
             {
                 if (bot->IsInCombat() || bot->GetVictim() || botAI->HasGameClientMaster())
                     return false;
