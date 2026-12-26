@@ -7,7 +7,10 @@
 #ifndef MOD_PLAYERBOTS_STRANDACTION_H
 #define MOD_PLAYERBOTS_STRANDACTION_H
 
+#include <optional>
+
 #include "AttackAction.h"
+#include "Position.h"
 
 class Creature;
 class GameObject;
@@ -28,6 +31,7 @@ private:
     bool Interact(GameObject* object);
     bool Board(Creature* vehicle);
     bool Escort(Creature* engine);
+    std::optional<Position> _lastPickup;
     uint32 _nextCharge = 0;
     uint32 _nextOpen = 0;
     uint32 _lastInstance = 0;
