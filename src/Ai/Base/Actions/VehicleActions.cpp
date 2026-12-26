@@ -693,6 +693,18 @@ public:
         return it == _escorts.end() ? ObjectGuid::Empty : it->second;
     }
 
+    GameObject* Depot(BattlegroundIC* island, Player* member) const
+    {
+        auto const it = _rally.find(member->GetGUID());
+        if (it == _rally.end())
+            return nullptr;
+        auto const& node = island->GetICNodePoint(it->second);
+        if (!node.needChange || node.faction != member->GetBgTeamId())
+            return nullptr;
+
+        return island->GetBGObject(it->second == NODE_TYPE_DOCKS ? BG_IC_GO_DOCKS_BANNER : BG_IC_GO_WORKSHOP_BANNER);
+    }
+
     ObjectGuid Intercept(ObjectGuid guid) const
     {
         auto const it = _intercepts.find(guid);
@@ -767,6 +779,7 @@ private:
         _next = now + RefreshInterval;
         auto const previousEscorts = std::move(_escorts);
         _escorts.clear();
+        _rally.clear();
         _intercepts.clear();
         _supplies.clear();
         std::erase_if(_retry, [now](auto const& entry) { return entry.second <= now; });
@@ -897,10 +910,10 @@ private:
         AssignBombs(island, team, infantry, carriers);
         // A landed saboteur can be close to a ram through a closed wall. Keep them available
         // for the next inside pickup, but never direct them back through the gate to escort it.
-        if (!convoy.empty() || !attackers.empty())
-            std::erase_if(infantry,
-                          [&gates](Player* foot) { return InEnemyCourtyard(foot, gates[0], gates[1], gates[2]); });
+        std::erase_if(infantry,
+                      [&gates](Player* foot) { return InEnemyCourtyard(foot, gates[0], gates[1], gates[2]); });
         AssignEscorts(infantry, convoy, previousEscorts);
+        StageConvoy(island, team, infantry);
         if (!attackers.empty() && !IsKeepOpen(island, team) &&
             !IsKeepOpen(island, team == TEAM_ALLIANCE ? TEAM_HORDE : TEAM_ALLIANCE))
             AssignInterceptors(infantry, attackers);
@@ -921,7 +934,7 @@ private:
         for (Player* foot : infantry)
         {
             ObjectGuid const guid = foot->GetGUID();
-            if (_escorts.contains(guid) || _supplies.contains(guid) || foot->GetTransport() ||
+            if (_escorts.contains(guid) || _rally.contains(guid) || _supplies.contains(guid) || foot->GetTransport() ||
                 PlayerHasFlag::IsCapturingFlag(foot))
                 continue;
 
@@ -992,6 +1005,40 @@ private:
 
             if (best)
                 _supplies.emplace(best->GetGUID(), pile->GetGUID());
+        }
+    }
+
+    // Drivers depart as soon as vehicles spawn. Bring a small reserve while the banner is still contested.
+    void StageConvoy(BattlegroundIC* island, TeamId team, std::vector<Player*> const& infantry)
+    {
+        for (auto node : {NODE_TYPE_WORKSHOP, NODE_TYPE_DOCKS})
+        {
+            ICNodePoint const& point = island->GetICNodePoint(node);
+            if (!point.needChange || point.faction != team || point.timer > 25 * IN_MILLISECONDS)
+                continue;
+            bool const docks = node == NODE_TYPE_DOCKS;
+            GameObject* banner = island->GetBGObject(docks ? BG_IC_GO_DOCKS_BANNER : BG_IC_GO_WORKSHOP_BANNER);
+            if (!banner)
+                continue;
+
+            std::vector<std::pair<float, ObjectGuid>> ready;
+            for (Player* foot : infantry)
+            {
+                ObjectGuid const guid = foot->GetGUID();
+                if (foot->IsInCombat() || foot->GetVictim() || foot->GetTransport() ||
+                    foot->IsNonMeleeSpellCast(false) || _escorts.contains(guid) || _supplies.contains(guid) ||
+                    _rally.contains(guid) || guid == _defense.Gunner || IsleKeepAssaultAction::IsHomeGuard(foot) ||
+                    PlayerHasFlag::IsCapturingFlag(foot))
+                    continue;
+                float const distance = foot->GetExactDist(banner);
+                if (distance < 260.0f)
+                    ready.emplace_back(distance, guid);
+            }
+            std::sort(ready.begin(), ready.end());
+            // Include prospective drivers. Their regular boarding orders always take precedence.
+            size_t const limit = std::min<size_t>(ready.size(), docks ? 4 : 6);
+            for (size_t i = 0; i < limit; ++i)
+                _rally.emplace(ready[i].second, node);
         }
     }
 
@@ -1077,6 +1124,7 @@ private:
     std::optional<GateRoute> _route;
     uint32 _next = 0;
     std::map<ObjectGuid, ObjectGuid> _escorts;
+    std::map<ObjectGuid, uint8> _rally;
     std::map<ObjectGuid, ObjectGuid> _intercepts;
     std::map<ObjectGuid, ObjectGuid> _supplies;
     std::map<ObjectGuid, std::pair<ObjectGuid, uint32>> _landings;
@@ -2456,8 +2504,10 @@ bool IsleLaunchAction::Execute(Event /*event*/)
 bool IsleEscortAction::isUseful()
 {
     BattlegroundIC* island = GetSiegeMap(bot, botAI, true);
-    return island && !EnterVehicleAction::GetIsleAssignment(bot) &&
-           IsleSiegePlan::Get(island, bot->GetBgTeamId()).Escort(bot->GetGUID());
+    if (!island || EnterVehicleAction::GetIsleAssignment(bot))
+        return false;
+    auto const& plan = IsleSiegePlan::Get(island, bot->GetBgTeamId());
+    return plan.Escort(bot->GetGUID()) || plan.Depot(island, bot);
 }
 
 bool IsleEscortAction::Execute(Event /*event*/)
@@ -2467,7 +2517,23 @@ bool IsleEscortAction::Execute(Event /*event*/)
         PlayerHasFlag::IsCapturingFlag(bot) || bot->HasAura(CarrySeaforium) || bot->HasAura(CarryHugeSeaforium))
         return false;
 
-    ObjectGuid const guid = IsleSiegePlan::Get(island, bot->GetBgTeamId()).Escort(bot->GetGUID());
+    auto const& plan = IsleSiegePlan::Get(island, bot->GetBgTeamId());
+    if (GameObject* banner = plan.Depot(island, bot))
+    {
+        if (bot->IsInCombat() || bot->GetVictim() || botAI->GetState() == BOT_STATE_COMBAT)
+            return false;
+        if (bot->GetExactDist(banner) < 12.0f)
+        {
+            if (bot->isMoving() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
+                bot->StopMoving();
+            return true;
+        }
+        if (!bot->IsMounted() && bot->GetExactDist(banner) > 45.0f &&
+            botAI->DoSpecificAction("check mount state", Event(), true))
+            return true;
+        return MoveNear(banner, 6.0f, MovementPriority::MOVEMENT_COMBAT) || bot->isMoving();
+    }
+    ObjectGuid const guid = plan.Escort(bot->GetGUID());
     Creature* vehicle = guid ? bot->GetMap()->GetCreature(guid) : nullptr;
     if (!IsSiegeVehicle(vehicle) || !vehicle->IsAlive() || !vehicle->IsFriendlyTo(bot) || !vehicle->GetVehicleKit() ||
         !vehicle->GetVehicleKit()->GetPassenger(0) || !bot->IsWithinDistInMap(vehicle, EscortRange))
