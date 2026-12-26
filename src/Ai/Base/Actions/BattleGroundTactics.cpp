@@ -6203,15 +6203,15 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
         if (bgType == BATTLEGROUND_AB)
         {
             float const range = std::min(flagRange, go->GetInteractionDistance());
-            bool const visible = bot->IsWithinLOSInMap(go);
-            LOG_DEBUG("playerbots",
-                      "Basin {}: {} banner {} distance {:.1f} range {:.1f} eligible {} los {} moving {} combat {}",
-                      bg->GetInstanceID(), bot->GetName(), go->GetEntry(), dist, range, eligible, visible,
-                      bot->isMoving(), bot->IsInCombat());
+            // The pole can occlude the ray to its origin. Leave the spell line of sight check to the core.
+            if (!bot->isMoving() && !bot->IsInCombat() && !bot->IsNonMeleeSpellCast(false))
+                LOG_DEBUG("playerbots", "Basin {}: {} banner {} distance {:.1f} range {:.1f} eligible {} motion {}",
+                          bg->GetInstanceID(), bot->GetName(), go->GetEntry(), dist, range, eligible,
+                          uint32(bot->GetMotionMaster()->GetCurrentMovementGeneratorType()));
             if (!eligible || bot->IsNonMeleeSpellCast(false))
                 return false;
 
-            if (dist > range || !visible)
+            if (dist > range)
             {
                 if (bot->IsInCombat() || bot->GetVictim() || botAI->HasGameClientMaster())
                     return false;
