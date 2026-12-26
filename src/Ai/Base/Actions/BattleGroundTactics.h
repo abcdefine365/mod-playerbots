@@ -275,7 +275,23 @@ public:
     static bool MayPull(Player* player);
     static bool IsMainTank(Player* player);
     static bool IsMarshal(Unit const* unit);
-    static int32 GuardNode(BattlegroundAV const* valley, Player* member);
+    struct PullInfo
+    {
+        char const* Order;
+        uint32 Marshals;
+        uint32 Players;
+        uint32 Tanks;
+        uint32 Healers;
+    };
+
+    struct Duty
+    {
+        int32 GuardNode = -1;
+        char const* TankRole = "none";
+    };
+
+    static PullInfo InspectPull(BattlegroundAV const* valley, TeamId team);
+    static Duty InspectDuty(BattlegroundAV const* valley, Player* member);
     ValleyGeneralAction(PlayerbotAI* botAI) : AttackAction(botAI, "valley general") {}
     bool isUseful() override;
     bool Execute(Event event) override;

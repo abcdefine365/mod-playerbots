@@ -2561,15 +2561,54 @@ bool ValleyGeneralAction::IsMarshal(Unit const* unit)
     return false;
 }
 
-int32 ValleyGeneralAction::GuardNode(BattlegroundAV const* valley, Player* member)
+ValleyGeneralAction::PullInfo ValleyGeneralAction::InspectPull(BattlegroundAV const* valley, TeamId team)
 {
-    // A sample must never refresh assignments or create a team cache.
-    auto const* group = member->GetMap()->CustomData.Get<ValleyGroup>(ValleyGroup::Key(member->GetTeamId()));
-    if (group)
-        if (auto const* post = group->GuardPost(valley, member))
-            return static_cast<int32>(post->Node);
+    // The sampler must never create a cache or refresh assignments.
+    auto const* group = valley->GetBgMap()->CustomData.Get<ValleyGroup>(ValleyGroup::Key(team));
+    if (!group)
+        return {"unknown", 0, 0, 0, 0};
 
-    return -1;
+    char const* order = "unknown";
+    switch (group->Plan)
+    {
+        case ValleyGroup::Order::Gather:
+            order = "gather";
+            break;
+        case ValleyGroup::Order::Pull:
+            order = "pull";
+            break;
+        case ValleyGroup::Order::Reinforce:
+            order = "reinforce";
+            break;
+        case ValleyGroup::Order::Finish:
+            order = "finish";
+            break;
+        case ValleyGroup::Order::BreakStalemate:
+            order = "stalemate";
+            break;
+        case ValleyGroup::Order::Regroup:
+            order = "regroup";
+            break;
+    }
+    return {order, group->Marshals, group->Room.Players, group->Room.Tanks, group->Room.Healers};
+}
+
+ValleyGeneralAction::Duty ValleyGeneralAction::InspectDuty(BattlegroundAV const* valley, Player* member)
+{
+    Duty duty;
+    auto const* group = member->GetMap()->CustomData.Get<ValleyGroup>(ValleyGroup::Key(member->GetTeamId()));
+    if (!group)
+        return duty;
+
+    if (auto const* post = group->GuardPost(valley, member))
+        duty.GuardNode = static_cast<int32>(post->Node);
+
+    if (group->MainTank == member->GetGUID())
+        duty.TankRole = "main";
+    else if (group->OffTank == member->GetGUID())
+        duty.TankRole = "off";
+
+    return duty;
 }
 
 bool ValleyGeneralAction::MayPull(Player* player)

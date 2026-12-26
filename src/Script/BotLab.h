@@ -390,6 +390,12 @@ private:
                         << (victim ? JsonEscape(victim->GetName()) : "") << '\"';
                     if (victim)
                         out << ",\"victimDistance\":" << victim->GetExactDist(home);
+
+                    auto const pull =
+                        ValleyGeneralAction::InspectPull(valley, slot == AV_CPLACE_A_BOSS ? TEAM_HORDE : TEAM_ALLIANCE);
+                    out << ",\"order\":\"" << pull.Order << "\",\"marshals\":" << pull.Marshals
+                        << ",\"readyPlayers\":" << pull.Players << ",\"readyTanks\":" << pull.Tanks
+                        << ",\"readyHealers\":" << pull.Healers;
                     out << '}';
                 }
                 else
@@ -521,10 +527,13 @@ private:
                 << ",\"vehicle\":" << (vehicle ? vehicle->GetEntry() : 0) << ",\"target\":\""
                 << (target ? JsonEscape(target->GetName()) : "") << "\"";
             if (valley)
-                out << ",\"guardNode\":" << ValleyGeneralAction::GuardNode(match->ToBattlegroundAV(), player)
+            {
+                auto const duty = ValleyGeneralAction::InspectDuty(match->ToBattlegroundAV(), player);
+                out << ",\"guardNode\":" << duty.GuardNode << ",\"tankRole\":\"" << duty.TankRole << '\"'
                     << ",\"healer\":" << int(ai && PlayerbotAI::IsHeal(player))
                     << ",\"tank\":" << int(ai && PlayerbotAI::IsTank(player))
                     << ",\"targetEntry\":" << (target && target->IsCreature() ? target->GetEntry() : 0);
+            }
             if (hasFlag)
                 out << ",\"carryingFlag\":"
                     << (player->GetGUID() == firstCarrier || player->GetGUID() == secondCarrier ? "true" : "false");
