@@ -202,7 +202,9 @@ struct StrandPlan final : DataMap::Base
                      !ai->IsHeal(member) && Front(member) == BG_SA_TITAN_RELIC && member->GetExactDist(relic) < 85.0f)
                 finishers.emplace_back(member->GetExactDist(relic), member->GetGUID());
 
-            if (member->IsAlive() && !member->GetVehicle() && !member->GetTransport() && !member->HasAura(ChargeAura))
+            // A charge left over from the first round must not exclude a defender from cannon duty.
+            if (member->IsAlive() && !member->GetVehicle() && !member->GetTransport() &&
+                (member->GetTeamId() != state.attackers || !member->HasAura(ChargeAura)))
                 candidates.push_back(member);
         }
 
