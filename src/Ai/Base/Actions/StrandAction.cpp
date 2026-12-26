@@ -10,8 +10,6 @@
 #include <array>
 #include <cmath>
 #include <map>
-#include <set>
-#include <tuple>
 #include <vector>
 
 #include "Creature.h"
@@ -35,11 +33,9 @@ namespace
 {
 constexpr float PierX = 2500.0f;
 constexpr float BeachX = 1650.0f;
-constexpr float EscortRange = 240.0f;
-constexpr float InfantryRange = 140.0f;
+constexpr float EscortRange = 140.0f;
 constexpr float EscortLeash = 25.0f;
-constexpr float EscortMountRange = 32.0f;
-constexpr float ReinforcementGap = 65.0f;
+constexpr float EscortMountRange = 45.0f;
 constexpr float EscortPreference = 20.0f;
 constexpr uint32 ChargeItem = 39213;
 constexpr uint32 ChargeAura = 52418;
@@ -83,7 +79,6 @@ struct StrandPlan final : DataMap::Base
     std::map<ObjectGuid, uint32> posts;
     std::array<ObjectGuid, 2> runners{};
     std::vector<ObjectGuid> engines;
-    std::array<float, BG_SA_TITAN_RELIC> leadX{};
 
     static StrandPlan& Get(BattlegroundSA& bg)
     {
@@ -127,7 +122,6 @@ struct StrandPlan final : DataMap::Base
         posts.clear();
         runners = {};
         engines.clear();
-        leadX.fill(0.0f);
         if (!state.active && (status != STATUS_WAIT_JOIN || state.attackers == TEAM_NEUTRAL || bg.GetStartMaxDist()))
             return;
 
@@ -265,8 +259,7 @@ struct StrandPlan final : DataMap::Base
                 if (GameObject* flag = bg.GetBGObject(Flags[i]); Clickable(flag))
                     assign(flag, true, 165.0f, true);
 
-        // Match local pairs before a distant engine can claim the escort of a nearby one.
-        std::vector<std::tuple<float, ObjectGuid, ObjectGuid>> pairs;
+        // Leave the driver and banner assignments intact. One nearby infantry escort per occupied engine.
         for (ObjectGuid const& guid : engines)
         {
             Creature* engine = bg.GetBgMap()->GetCreature(guid);
@@ -278,13 +271,8 @@ struct StrandPlan final : DataMap::Base
                 continue;
 
             uint32 const lane = Front(driver);
-            if (lane >= leadX.size())
-                continue;
-
-            // X decreases on both routes. Track the first occupied engine on each open approach.
-            if (leadX[lane] == 0.0f || engine->GetPositionX() < leadX[lane])
-                leadX[lane] = engine->GetPositionX();
-
+            float bestScore = EscortRange;
+            Player* best = nullptr;
             for (Player* member : candidates)
             {
                 ObjectGuid const id = member->GetGUID();
@@ -292,12 +280,7 @@ struct StrandPlan final : DataMap::Base
                     continue;
 
                 float const distance = member->GetExactDist(engine);
-                float const range = member->IsMounted() ? EscortRange : InfantryRange;
-                if (distance >= range || (member->IsInCombat() && distance > EscortLeash))
-                    continue;
-
-                // Reserves can ride forward from the last graveyard. Do not send the front line back for a new engine.
-                if (engine->GetPositionX() - member->GetPositionX() > EscortMountRange)
+                if (distance >= EscortRange || (member->IsInCombat() && distance > EscortLeash))
                     continue;
 
                 // Keep a nearby escort when two engines pass each other on the same route.
@@ -306,15 +289,15 @@ struct StrandPlan final : DataMap::Base
                 if (last != previous.end() && last->second.escort)
                     score += last->second.escort == guid ? -EscortPreference : EscortPreference;
 
-                pairs.emplace_back(score, guid, id);
+                if (score < bestScore)
+                {
+                    best = member;
+                    bestScore = score;
+                }
             }
+            if (best)
+                orders[best->GetGUID()].escort = guid;
         }
-
-        std::sort(pairs.begin(), pairs.end());
-        std::set<ObjectGuid> covered;
-        for (auto const& [score, engine, member] : pairs)
-            if (!orders.contains(member) && covered.insert(engine).second)
-                orders[member].escort = engine;
 
         for (uint32 i = BG_SA_GUN_1; i <= BG_SA_GUN_10; ++i)
             if (!breached[i / 2])
@@ -746,13 +729,6 @@ bool StrandAction::Execute(Event /*event*/)
                     _nextCharge = bg.GetStartTime() + 3 * IN_MILLISECONDS;
                 return Interact(pile);
             }
-
-        // Reinforcements can start beyond the escort range after a resurrection.
-        if (front != BG_SA_GREEN_GATE && front != BG_SA_BLUE_GATE && front < plan.leadX.size() &&
-            plan.leadX[front] > 0.0f && bot->GetPositionX() - plan.leadX[front] > ReinforcementGap &&
-            !bot->IsMounted() && botAI->DoSpecificAction("check mount state", Event(), true))
-            return true;
-
         return Approach(GatePoint(front, 5.0f), 2.0f);
     }
 
