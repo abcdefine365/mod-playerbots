@@ -15,6 +15,7 @@
 
 class ChatHandler;
 class Battleground;
+class Creature;
 class PlayerbotAI;
 struct Position;
 class PositionInfo;
@@ -271,6 +272,8 @@ public:
 class ValleyGeneralAction : public AttackAction
 {
 public:
+    static bool MayPull(Player* player);
+    static bool IsMainTank(Player* player);
     static bool IsMarshal(Unit const* unit);
     static int32 GuardNode(BattlegroundAV const* valley, Player* member);
     ValleyGeneralAction(PlayerbotAI* botAI) : AttackAction(botAI, "valley general") {}
@@ -278,6 +281,7 @@ public:
     bool Execute(Event event) override;
 
 private:
+    bool HoldTarget(Creature* target, uint32 now);
     uint32 _lastFocus = 0;
 };
 

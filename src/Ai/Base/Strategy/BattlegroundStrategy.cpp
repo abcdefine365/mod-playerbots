@@ -24,26 +24,37 @@ public:
 
     float GetValue(Action* action) override
     {
-        Unit* victim = bot->GetVictim();
-        if (!victim || !victim->IsCreature() || !victim->IsAlive())
-            return 1.0f;
-
-        uint32 const boss = bot->GetTeamId() == TEAM_HORDE ? AV_NPC_A_BOSS : AV_NPC_H_BOSS;
-        if (victim->GetEntry() != BG_AV_CreatureInfo[boss] || !dynamic_cast<AttackAction*>(action) ||
-            dynamic_cast<ValleyGeneralAction*>(action) || dynamic_cast<MeleeAction*>(action))
+        if (!dynamic_cast<AttackAction*>(action) || dynamic_cast<ValleyGeneralAction*>(action) ||
+            dynamic_cast<MeleeAction*>(action))
             return 1.0f;
 
         Battleground* bg = bot->GetBattleground();
-        Creature* general = victim->ToCreature();
-        if (!bg || bg->GetStatus() != STATUS_IN_PROGRESS || !bg->ToBattlegroundAV() || !general ||
-            !general->IsInCombat() || general->IsInEvadeMode() || botAI->HasGameClientMaster() || botAI->IsHeal(bot) ||
-            botAI->IsTank(bot))
+        if (!bg || bg->GetStatus() != STATUS_IN_PROGRESS || !bg->ToBattlegroundAV() ||
+            bg->GetBgMap() != bot->GetMap() || botAI->HasGameClientMaster())
+            return 1.0f;
+
+        uint32 const boss = bot->GetTeamId() == TEAM_HORDE ? AV_NPC_A_BOSS : AV_NPC_H_BOSS;
+        Unit* next = action->GetTarget();
+        if (!next || !next->IsCreature())
+            return 1.0f;
+
+        // A marshal can start the whole encounter. Reserve the first attack for the main tank.
+        if (!next->IsInCombat() &&
+            (next->GetEntry() == BG_AV_CreatureInfo[boss] || ValleyGeneralAction::IsMarshal(next)) &&
+            !ValleyGeneralAction::MayPull(bot))
+            return 0.0f;
+
+        Unit* victim = bot->GetVictim();
+        Creature* general = victim ? victim->ToCreature() : nullptr;
+        if (!general || general->GetEntry() != BG_AV_CreatureInfo[boss] || !general->IsAlive() ||
+            !general->IsInCombat() || general->IsInEvadeMode() || botAI->IsHeal(bot) ||
+            (botAI->IsTank(bot) && !ValleyGeneralAction::IsMainTank(bot)))
             return 1.0f;
 
         // Only block an assist that would split damage in the general's room.
         Position const& home = general->GetHomePosition();
         if (bot->GetExactDist(home) > 40.0f || general->GetExactDist(home) > 40.0f ||
-            !ValleyGeneralAction::IsMarshal(action->GetTarget()) || !bot->IsValidAttackTarget(general) ||
+            !ValleyGeneralAction::IsMarshal(next) || !bot->IsValidAttackTarget(general) ||
             !bot->IsWithinLOSInMap(general))
             return 1.0f;
 
