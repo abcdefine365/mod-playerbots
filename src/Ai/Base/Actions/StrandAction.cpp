@@ -10,6 +10,8 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <set>
+#include <tuple>
 #include <vector>
 
 #include "Creature.h"
@@ -34,6 +36,7 @@ namespace
 constexpr float PierX = 2500.0f;
 constexpr float BeachX = 1650.0f;
 constexpr float EscortRange = 240.0f;
+constexpr float InfantryRange = 140.0f;
 constexpr float EscortLeash = 25.0f;
 constexpr float EscortMountRange = 32.0f;
 constexpr float EscortPreference = 20.0f;
@@ -259,7 +262,8 @@ struct StrandPlan final : DataMap::Base
                 if (GameObject* flag = bg.GetBGObject(Flags[i]); Clickable(flag))
                     assign(flag, true, 165.0f, true);
 
-        // Leave the driver and banner assignments intact. One nearby infantry escort per occupied engine.
+        // Match local pairs before a distant engine can claim the escort of a nearby one.
+        std::vector<std::tuple<float, ObjectGuid, ObjectGuid>> pairs;
         for (ObjectGuid const& guid : engines)
         {
             Creature* engine = bg.GetBgMap()->GetCreature(guid);
@@ -271,8 +275,6 @@ struct StrandPlan final : DataMap::Base
                 continue;
 
             uint32 const lane = Front(driver);
-            float bestScore = EscortRange;
-            Player* best = nullptr;
             for (Player* member : candidates)
             {
                 ObjectGuid const id = member->GetGUID();
@@ -280,7 +282,8 @@ struct StrandPlan final : DataMap::Base
                     continue;
 
                 float const distance = member->GetExactDist(engine);
-                if (distance >= EscortRange || (member->IsInCombat() && distance > EscortLeash))
+                float const range = member->IsMounted() ? EscortRange : InfantryRange;
+                if (distance >= range || (member->IsInCombat() && distance > EscortLeash))
                     continue;
 
                 // Reserves can ride forward from the last graveyard. Do not send the front line back for a new engine.
@@ -293,15 +296,15 @@ struct StrandPlan final : DataMap::Base
                 if (last != previous.end() && last->second.escort)
                     score += last->second.escort == guid ? -EscortPreference : EscortPreference;
 
-                if (score < bestScore)
-                {
-                    best = member;
-                    bestScore = score;
-                }
+                pairs.emplace_back(score, guid, id);
             }
-            if (best)
-                orders[best->GetGUID()].escort = guid;
         }
+
+        std::sort(pairs.begin(), pairs.end());
+        std::set<ObjectGuid> covered;
+        for (auto const& [score, engine, member] : pairs)
+            if (!orders.contains(member) && covered.insert(engine).second)
+                orders[member].escort = engine;
 
         for (uint32 i = BG_SA_GUN_1; i <= BG_SA_GUN_10; ++i)
             if (!breached[i / 2])
