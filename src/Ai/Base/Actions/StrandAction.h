@@ -19,6 +19,7 @@ public:
 
     bool isUseful() override;
     bool Execute(Event event) override;
+    static void UpdatePassage(PlayerbotAI* ai);
     static bool KeepPassage(Player* player);
 
 private:

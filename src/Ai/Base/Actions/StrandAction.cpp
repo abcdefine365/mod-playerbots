@@ -30,6 +30,8 @@
 
 namespace
 {
+constexpr float PierX = 2500.0f;
+constexpr float BeachX = 1650.0f;
 constexpr uint32 ChargeItem = 39213;
 constexpr uint32 ChargeAura = 52418;
 constexpr uint32 HurlBoulder = 52338;
@@ -399,6 +401,23 @@ Position GatePoint(uint32 index, float offset)
 }
 }  // namespace
 
+void StrandAction::UpdatePassage(PlayerbotAI* ai)
+{
+    Player* player = ai->GetBot();
+    // A reaction delay can outlast the five-second boarding window after the side swap.
+    if (!player->GetTransport() && player->GetPositionX() > PierX)
+        KeepPassage(player);
+
+    // A ground order can resume on the deck. Stop it before the next transport check.
+    Transport* ship = player->GetTransport();
+    if (ship && ship->GetPositionX() > BeachX && player->isMoving() && !player->IsInCombat() &&
+        !ai->HasGameClientMaster() && KeepPassage(player))
+    {
+        player->GetMotionMaster()->Clear();
+        player->StopMoving();
+    }
+}
+
 bool StrandAction::KeepPassage(Player* player)
 {
     Battleground* bg = player->GetBattleground();
@@ -425,7 +444,7 @@ bool StrandAction::KeepPassage(Player* player)
     }
 
     // Only board from the actual spawn on the stationary ship, never catch up to it remotely.
-    if (player->GetPositionX() > 2500.0f && bg->GetStatus() == STATUS_WAIT_JOIN)
+    if (player->GetPositionX() > PierX && bg->GetStatus() == STATUS_WAIT_JOIN)
     {
         uint32 const slot = player->GetPositionY() < 0.0f ? BG_SA_BOAT_ONE : BG_SA_BOAT_TWO;
         GameObject* boat = bg->GetBGObject(slot);
@@ -531,7 +550,7 @@ bool StrandAction::Execute(Event /*event*/)
         StaticTransport* ship = bot->GetTransport()->ToStaticTransport();
         if (!ship || !KeepPassage(bot))
             return false;
-        if (!plan.state.active || ship->GetPositionX() > 1650.0f || ship->GetPathProgress() != ship->GetPauseTime())
+        if (!plan.state.active || ship->GetPositionX() > BeachX || ship->GetPathProgress() != ship->GetPauseTime())
             return true;
 
         bool const east = bot->GetPositionY() < 0.0f;

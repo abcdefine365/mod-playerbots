@@ -297,11 +297,8 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     if (bot->HasUnitMovementFlag(MOVEMENTFLAG_FALLING) && bot->InBattleground() && IsleGunshipAction::UpdateDrop(bot))
         return;
 
-    // At the round swap the Strand boats leave after five seconds. A pending combat action
-    // can outlast that window, so establish the passenger link before the reaction delay.
-    if (bot->GetMapId() == MAP_STRAND_OF_THE_ANCIENTS && bot->GetPositionX() > 2500.0f && !bot->GetTransport() &&
-        bot->GetBattleground() && bot->GetBattleground()->GetStatus() == STATUS_WAIT_JOIN)
-        StrandAction::KeepPassage(bot);
+    if (bot->GetMapId() == MAP_STRAND_OF_THE_ANCIENTS)
+        StrandAction::UpdatePassage(this);
 
     // The gunship can move beyond the portal destination before the next AI decision.
     if (!nextTransportCheck && bot->InBattleground() && bot->GetBattleground() &&
