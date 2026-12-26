@@ -1673,7 +1673,7 @@ struct EyeFlagGoal
     uint32 point = 0;
 };
 
-EyeFlagGoal ChooseEyeFlagGoal(BattlegroundEY* eye, Player* carrier)
+EyeFlagGoal ChooseEyeFlagGoal(BattlegroundEY* eye, Player* carrier, std::optional<uint32> rally)
 {
     TeamId const team = carrier->GetTeamId();
     EyeFlagGoal goal;
@@ -1696,6 +1696,8 @@ EyeFlagGoal ChooseEyeFlagGoal(BattlegroundEY* eye, Player* carrier)
             distance += 25.0f * std::min<int32>(tower._playersCount[eye->GetOtherTeamId(team)], 3);
             if (tower.IsUncontrolled())
                 distance -= 50.0f;
+            if (rally == point)
+                distance -= 40.0f;
         }
         if (distance < best || (controlled && !goal.controlled))
         {
@@ -2011,6 +2013,26 @@ EyePriority EyeScorePlan(BattlegroundEY* eye, TeamId team, GameObject* flag, flo
     return bonus >= 2 * extra * ticks ? EyePriority::Flag : EyePriority::Balanced;
 }
 
+EyeFlagGoal EyeCarrierGoal(BattlegroundEY* eye, Player* carrier)
+{
+    auto const* plan = carrier->GetMap()->CustomData.Get<PointResponse>(
+        carrier->GetTeamId() == TEAM_ALLIANCE ? "playerbots.eye.alliance" : "playerbots.eye.horde");
+    // Keep the same destination as the recovery group, but always take an available deposit.
+    if (plan && plan->Carrier == carrier->GetGUID() && plan->Recovery && eye->GetStartTime() < plan->Next)
+    {
+        EyeFlagGoal const goal = ChooseEyeFlagGoal(eye, carrier, plan->Recovery);
+        if (goal.controlled || goal.point == *plan->Recovery)
+            return goal;
+        for (auto const& [point, object, trigger] : EY_AttackObjectives)
+            if (point == *plan->Recovery)
+                if (AreaTrigger const* area = sObjectMgr->GetAreaTrigger(trigger);
+                    area && area->map == carrier->GetMapId())
+                    return {area, false, point};
+        return goal;
+    }
+    return ChooseEyeFlagGoal(eye, carrier, std::nullopt);
+}
+
 std::optional<Position> EyeResponse(BattlegroundEY* eye, Player* bot)
 {
     if (!eye || eye->GetBgMap() != bot->GetMap() || !bot->IsAlive() || bot->GetGUID() == eye->GetFlagPickerGUID())
@@ -2023,6 +2045,7 @@ std::optional<Position> EyeResponse(BattlegroundEY* eye, Player* bot)
     ObjectGuid const picker = eye->GetFlagPickerGUID();
     if (eye->GetStartTime() >= plan->Next || picker != plan->Carrier)
     {
+        std::optional<uint32> const rally = plan->Carrier == picker ? plan->Recovery : std::nullopt;
         plan->Carrier = picker;
         plan->Escort.Clear();
         plan->Recovery.reset();
@@ -2070,7 +2093,7 @@ std::optional<Position> EyeResponse(BattlegroundEY* eye, Player* bot)
         Player* carrier = picker ? ObjectAccessor::GetPlayer(eye->GetBgMap(), picker) : nullptr;
         if (!ownsTower && carrier && carrier->IsAlive() && carrier->GetTeamId() == team)
         {
-            EyeFlagGoal const goal = ChooseEyeFlagGoal(eye, carrier);
+            EyeFlagGoal const goal = ChooseEyeFlagGoal(eye, carrier, rally);
             if (goal.trigger && !goal.controlled)
             {
                 plan->Recovery = goal.point;
@@ -3374,7 +3397,7 @@ bool BGTactics::Execute(Event /*event*/)
             return false;
         if (eye->GetFlagPickerGUID() == bot->GetGUID())
         {
-            EyeFlagGoal const goal = ChooseEyeFlagGoal(eye, bot);
+            EyeFlagGoal const goal = EyeCarrierGoal(eye, bot);
             AreaTrigger const* area = goal.trigger;
             if (!area)
                 return false;
@@ -4774,7 +4797,7 @@ bool BGTactics::selectObjective(bool reset)
 
             if (eyeOfTheStormBG->GetFlagPickerGUID() == bot->GetGUID())
             {
-                EyeFlagGoal const goal = ChooseEyeFlagGoal(eyeOfTheStormBG, bot);
+                EyeFlagGoal const goal = EyeCarrierGoal(eyeOfTheStormBG, bot);
                 if (!goal.trigger)
                     return false;
                 posMap["bg objective"].Set(goal.trigger->x, goal.trigger->y, goal.trigger->z, bot->GetMapId());
