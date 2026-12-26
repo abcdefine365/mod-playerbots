@@ -5860,6 +5860,7 @@ void BGTactics::UpdateWsgRouteLane()
     bool avoidPreviousPath = _wsgAvoidPath && now - _wsgAvoidMs < avoidWindow;
     MidfieldLane const* chosen = nullptr;
     uint32 lowestDanger = UINT32_MAX;
+    uint32 bestSupport = 0;
     uint32 equalChoices = 0;
     constexpr float dangerRadius = 60.0f;
     // Send the attack group across the same lane for this wave. Carriers still choose by observed danger.
@@ -5885,13 +5886,31 @@ void BGTactics::UpdateWsgRouteLane()
             if (enemy->GetDistance(point.x, point.y, point.z) < dangerRadius)
                 ++danger;
         }
-        if (danger < lowestDanger)
+        // Only break ties on a fresh return trip. Never override the observed enemy count,
+        // switch lanes mid-crossing or wait for reinforcements with the flag.
+        uint32 support = 0;
+        if (_wsgCarrying && danger <= lowestDanger)
+        {
+            for (auto const& [guid, member] : bg->GetPlayers())
+            {
+                if (!member || member == bot || !member->IsAlive() || !member->IsInWorld() ||
+                    member->GetMap() != bot->GetMap() || member->GetTeamId() != bot->GetTeamId() ||
+                    member->IsBeingTeleported())
+                    continue;
+
+                float const distance = member->GetExactDist(point.x, point.y, point.z);
+                if (distance < 85.0f)
+                    support += distance < 35.0f ? 2u : 1u;
+            }
+        }
+        if (danger < lowestDanger || (danger == lowestDanger && support > bestSupport))
         {
             lowestDanger = danger;
+            bestSupport = support;
             equalChoices = 1;
             chosen = &lane;
         }
-        else if (danger == lowestDanger && urand(1, ++equalChoices) == 1)
+        else if (danger == lowestDanger && support == bestSupport && urand(1, ++equalChoices) == 1)
             chosen = &lane;
     }
     if (chosen)
