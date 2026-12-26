@@ -21,11 +21,13 @@ public:
     bool Execute(Event event) override;
     static void UpdatePassage(PlayerbotAI* ai);
     static bool KeepPassage(Player* player);
+    static ObjectGuid GetEscort(Player* player);
 
 private:
     bool Approach(Position const& destination, float stop);
     bool Interact(GameObject* object);
     bool Board(Creature* vehicle);
+    bool Escort(Creature* engine);
     uint32 _nextCharge = 0;
     uint32 _nextOpen = 0;
     uint32 _lastInstance = 0;

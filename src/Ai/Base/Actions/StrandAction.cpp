@@ -27,11 +27,16 @@
 #include "StrandState.h"
 #include "Transport.h"
 #include "Vehicle.h"
+#include "VehicleActions.h"
 
 namespace
 {
 constexpr float PierX = 2500.0f;
 constexpr float BeachX = 1650.0f;
+constexpr float EscortRange = 140.0f;
+constexpr float EscortLeash = 25.0f;
+constexpr float EscortMountRange = 45.0f;
+constexpr float EscortPreference = 20.0f;
 constexpr uint32 ChargeItem = 39213;
 constexpr uint32 ChargeAura = 52418;
 constexpr uint32 HurlBoulder = 52338;
@@ -112,7 +117,8 @@ struct StrandPlan final : DataMap::Base
         next = bg.GetStartTime() + IN_MILLISECONDS;
         status = bg.GetStatus();
         state.Read(bg);
-        orders.clear();
+        std::map<ObjectGuid, Order> previous;
+        previous.swap(orders);
         posts.clear();
         runners = {};
         engines.clear();
@@ -265,19 +271,28 @@ struct StrandPlan final : DataMap::Base
                 continue;
 
             uint32 const lane = Front(driver);
-            float range = 60.0f;
+            float bestScore = EscortRange;
             Player* best = nullptr;
             for (Player* member : candidates)
             {
-                if (member->GetTeamId() != state.attackers || orders.contains(member->GetGUID()) ||
-                    member->IsInCombat() || Front(member) != lane)
+                ObjectGuid const id = member->GetGUID();
+                if (member->GetTeamId() != state.attackers || orders.contains(id) || Front(member) != lane)
                     continue;
 
                 float const distance = member->GetExactDist(engine);
-                if (distance < range)
+                if (distance >= EscortRange || (member->IsInCombat() && distance > EscortLeash))
+                    continue;
+
+                // Keep a nearby escort when two engines pass each other on the same route.
+                auto const last = previous.find(id);
+                float score = distance;
+                if (last != previous.end() && last->second.escort)
+                    score += last->second.escort == guid ? -EscortPreference : EscortPreference;
+
+                if (score < bestScore)
                 {
                     best = member;
-                    range = distance;
+                    bestScore = score;
                 }
             }
             if (best)
@@ -530,6 +545,52 @@ bool StrandAction::Board(Creature* vehicle)
     return clicked;
 }
 
+ObjectGuid StrandAction::GetEscort(Player* player)
+{
+    // Replay samples must not refresh the plan.
+    auto const* plan = player->GetMap()->CustomData.Get<StrandPlan>("playerbots.strand");
+    if (plan && plan->state.active)
+        if (auto const itr = plan->orders.find(player->GetGUID()); itr != plan->orders.end())
+            return itr->second.escort;
+
+    return ObjectGuid::Empty;
+}
+
+bool StrandAction::Escort(Creature* engine)
+{
+    if (!engine || !engine->IsAlive() || !engine->GetVehicleKit() || !engine->GetVehicleKit()->GetPassenger(0) ||
+        !bot->IsWithinDistInMap(engine, EscortRange) || !bot->IsFriendlyTo(engine))
+        return false;
+
+    // Let the normal combat engine handle an active fight and all heals.
+    if (bot->GetVictim() || botAI->GetState() == BOT_STATE_COMBAT)
+        return false;
+
+    if (!engine->getAttackers().empty() && !botAI->IsHeal(bot))
+    {
+        for (Unit* enemy : engine->getAttackers())
+        {
+            if (!enemy || !enemy->IsAlive() || !engine->IsWithinDistInMap(enemy, EscortLeash) ||
+                !bot->IsWithinDistInMap(enemy, EscortLeash) || !bot->IsValidAttackTarget(enemy) ||
+                !bot->CanSeeOrDetect(enemy) || !bot->IsWithinLOSInMap(enemy))
+                continue;
+
+            Unit* target = IsleSiege::PrepareGroundAttack(bot, enemy);
+            return target && Attack(target);
+        }
+    }
+
+    if (bot->IsInCombat())
+        return false;
+
+    // A foot soldier cannot close a long gap at the same speed as a demolisher.
+    if (!bot->IsMounted() && bot->GetExactDist(engine) > EscortMountRange &&
+        botAI->DoSpecificAction("check mount state", Event(), true))
+        return true;
+
+    return Approach(engine->GetPosition(), 6.0f);
+}
+
 bool StrandAction::Execute(Event /*event*/)
 {
     if (!isUseful())
@@ -612,10 +673,8 @@ bool StrandAction::Execute(Event /*event*/)
             return true;
         if (itr->second.flag && Interact(bot->GetMap()->GetGameObject(itr->second.flag)))
             return true;
-        if (itr->second.escort && !bot->IsInCombat() && !bot->GetVictim())
-            if (Creature* engine = bot->GetMap()->GetCreature(itr->second.escort);
-                engine && engine->IsAlive() && engine->GetVehicleKit() && engine->GetVehicleKit()->GetPassenger(0))
-                return Approach(engine->GetPosition(), 9.0f);
+        if (itr->second.escort && !bot->HasAura(ChargeAura))
+            return Escort(bot->GetMap()->GetCreature(itr->second.escort));
     }
 
     if (attacking && front == BG_SA_TITAN_RELIC &&

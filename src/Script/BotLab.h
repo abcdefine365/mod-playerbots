@@ -37,6 +37,7 @@
 #include "Playerbots.h"
 #include "RandomPlayerbotMgr.h"
 #include "SpellInfo.h"
+#include "StrandAction.h"
 #include "StrandState.h"
 #include "Timer.h"
 #include "Transport.h"
@@ -572,7 +573,8 @@ private:
                 out << ",\"ship\":" << (player->GetTransport() ? player->GetTransport()->GetEntry() : 0)
                     << ",\"bomb\":" << (player->HasAura(52418) ? 39213 : 0)
                     << ",\"moving\":" << ((vehicle ? vehicle->isMoving() : player->isMoving()) ? "true" : "false")
-                    << ",\"vehicleHp\":" << (vehicle ? vehicle->GetHealthPct() : 0.0f);
+                    << ",\"escortVehicle\":" << StrandAction::GetEscort(player).GetCounter()
+                    << ",\"mounted\":" << (player->IsMounted() ? "true" : "false");
             if (island)
             {
                 auto const status = IsleSiege::GetGroundStatus(player);
@@ -587,20 +589,22 @@ private:
                         << ",\"standState\":" << uint32(player->getStandState())
                         << ",\"casting\":" << (player->IsNonMeleeSpellCast(false) ? "true" : "false")
                         << ",\"rooted\":" << (player->HasUnitState(UNIT_STATE_NOT_MOVE) ? "true" : "false");
-                if (vehicle)
-                {
-                    out << ",\"vehicleHp\":" << vehicle->GetHealthPct() << ",\"vehicleAttackers\":[";
-                    bool comma = false;
-                    for (Unit* attacker : vehicle->getAttackers())
-                    {
-                        if (!attacker || !attacker->IsAlive())
-                            continue;
-                        out << (comma ? "," : "") << '"' << JsonEscape(attacker->GetName()) << '"';
-                        comma = true;
-                    }
-                    out << ']';
-                }
             }
+            if ((strand || island) && vehicle)
+            {
+                out << ",\"vehicleHp\":" << vehicle->GetHealthPct() << ",\"vehicleAttackers\":[";
+                bool comma = false;
+                for (Unit* attacker : vehicle->getAttackers())
+                {
+                    if (!attacker || !attacker->IsAlive())
+                        continue;
+                    out << (comma ? "," : "") << '"' << JsonEscape(attacker->GetName()) << '"';
+                    comma = true;
+                }
+                out << ']';
+            }
+            else if (strand)
+                out << ",\"vehicleHp\":0";
             out << '}';
             first = false;
         }
