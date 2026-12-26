@@ -37,6 +37,7 @@ constexpr float EscortRange = 140.0f;
 constexpr float EscortLeash = 25.0f;
 constexpr float EscortMountRange = 45.0f;
 constexpr float EscortPreference = 20.0f;
+constexpr float PickupRange = 40.0f;
 constexpr uint32 ChargeItem = 39213;
 constexpr uint32 ChargeAura = 52418;
 constexpr uint32 HurlBoulder = 52338;
@@ -604,6 +605,7 @@ bool StrandAction::Execute(Event /*event*/)
         _lastInstance = bg.GetInstanceID();
         _nextCharge = 0;
         _nextOpen = 0;
+        _lastPickup.reset();
     }
 
     if (attacking && bot->GetTransport())
@@ -721,14 +723,24 @@ bool StrandAction::Execute(Event /*event*/)
 
     if (attacking)
     {
-        if (!bot->HasAura(ChargeAura) && bg.GetStartTime() >= _nextCharge && bot->GetExactDist(objective) > 40.0f)
-            if (GameObject* pile = bot->FindNearestGameObject(BG_SA_ObjEntries[BG_SA_BOMB], 40.0f, true);
+        // A use packet does not guarantee a charge. Leave this group of piles before another attempt.
+        bool const carrying = bot->HasAura(ChargeAura);
+        if (_lastPickup && (carrying || bot->GetExactDist2d(*_lastPickup) > PickupRange))
+            _lastPickup.reset();
+
+        if (!carrying && !_lastPickup && bg.GetStartTime() >= _nextCharge && bot->GetExactDist(objective) > PickupRange)
+            if (GameObject* pile = bot->FindNearestGameObject(BG_SA_ObjEntries[BG_SA_BOMB], PickupRange, true);
                 Clickable(pile) && std::abs(pile->GetPositionZ() - bot->GetPositionZ()) < 12.0f)
             {
                 if (bot->IsWithinDistInMap(pile, pile->GetInteractionDistance()))
+                {
+                    _lastPickup = pile->GetPosition();
                     _nextCharge = bg.GetStartTime() + 3 * IN_MILLISECONDS;
+                }
+
                 return Interact(pile);
             }
+
         return Approach(GatePoint(front, 5.0f), 2.0f);
     }
 
