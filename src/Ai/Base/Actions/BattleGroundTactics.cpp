@@ -1929,6 +1929,9 @@ struct ValleyGroup final : DataMap::Base
     Strength Room;
     uint32 Marshals = 0;
     Order Plan = Order::Gather;
+    ObjectGuid MainTank;
+    ObjectGuid OffTank;
+    ObjectGuid OffTarget;
     std::array<ObjectGuid, 2> Miners{};
     static constexpr size_t PostCount = 5;
     std::array<ValleyPost, PostCount> Posts{};
@@ -2075,6 +2078,7 @@ struct ValleyGroup final : DataMap::Base
                 guard = guid;
         }
 
+        std::vector<std::tuple<int, float, ObjectGuid>> tanks;
         for (Player* member : nearby)
         {
             if (group->GuardPost(valley, member) || isMiner(member->GetGUID()))
@@ -2084,18 +2088,42 @@ struct ValleyGroup final : DataMap::Base
             if (PlayerbotAI::IsHeal(member))
                 ++group->Room.Healers;
             else if (PlayerbotAI::IsTank(member))
+            {
                 ++group->Room.Tanks;
+                PlayerbotAI* ai = GET_PLAYERBOT_AI(member);
+                if (!ai || ai->HasGameClientMaster())
+                    continue;
+
+                ObjectGuid const guid = member->GetGUID();
+                int const rank = guid == group->MainTank          ? 0
+                                 : general->GetVictim() == member ? 1
+                                 : guid == group->OffTank         ? 2
+                                                                  : 3;
+                tanks.emplace_back(rank, member->GetExactDist(general), guid);
+            }
         }
 
-        group->Marshals = CountMarshals(valley, team);
+        // A live tank keeps the assignment until it leaves the room. Promote the backup on the next update.
+        std::sort(tanks.begin(), tanks.end());
+        group->MainTank = tanks.empty() ? ObjectGuid::Empty : std::get<2>(tanks.front());
+        group->OffTank = tanks.size() < 2 ? ObjectGuid::Empty : std::get<2>(tanks[1]);
+        group->UpdateMarshals(valley, team);
         group->UpdatePlan(valley->GetStartTime(), general);
         return *group;
     }
 
-    static uint32 CountMarshals(BattlegroundAV const* valley, TeamId team)
+    bool CanOpen(Player* player) const
+    {
+        return MainTank.IsEmpty() ? PlayerbotAI::IsTank(player) : MainTank == player->GetGUID();
+    }
+
+    void UpdateMarshals(BattlegroundAV const* valley, TeamId team)
     {
         uint32 const first = team == TEAM_HORDE ? AV_CPLACE_A_MARSHAL_SOUTH : AV_CPLACE_H_MARSHAL_ICE;
-        uint32 count = 0;
+        Marshals = 0;
+        ObjectGuid const previous = OffTarget;
+        OffTarget.Clear();
+        int best = 0;
         for (uint32 slot = first; slot < first + MarshalCount; ++slot)
         {
             // A destroyed tower leaves an empty slot. GetBGCreature would log an error for this case.
@@ -2103,10 +2131,23 @@ struct ValleyGroup final : DataMap::Base
                 continue;
 
             Creature* marshal = valley->GetBgMap()->GetCreature(valley->BgCreatures[slot]);
-            if (marshal && marshal->IsAlive())
-                ++count;
+            if (!marshal || !marshal->IsAlive())
+                continue;
+
+            ++Marshals;
+            Unit* victim = marshal->GetVictim();
+            if (OffTank.IsEmpty() || !victim || !victim->IsPlayer() || victim->ToPlayer()->GetTeamId() != team ||
+                marshal->IsInEvadeMode())
+                continue;
+
+            // Protect healers first, then keep the same marshal on the off tank.
+            int const priority = PlayerbotAI::IsHeal(victim->ToPlayer()) ? 3 : marshal->GetGUID() == previous ? 2 : 1;
+            if (priority > best)
+            {
+                best = priority;
+                OffTarget = marshal->GetGUID();
+            }
         }
-        return count;
     }
 
     void UpdatePlan(uint32 now, Creature* general)
@@ -2501,6 +2542,60 @@ int32 ValleyGeneralAction::GuardNode(BattlegroundAV const* valley, Player* membe
     return -1;
 }
 
+bool ValleyGeneralAction::MayPull(Player* player)
+{
+    auto const* group = player->GetMap()->CustomData.Get<ValleyGroup>(ValleyGroup::Key(player->GetTeamId()));
+    return group && group->Plan != ValleyGroup::Order::Gather && group->CanOpen(player);
+}
+
+bool ValleyGeneralAction::IsMainTank(Player* player)
+{
+    auto const* group = player->GetMap()->CustomData.Get<ValleyGroup>(ValleyGroup::Key(player->GetTeamId()));
+    return group && group->MainTank == player->GetGUID();
+}
+
+bool ValleyGeneralAction::HoldTarget(Creature* target, uint32 now)
+{
+    Unit* victim = target->GetVictim();
+    if (victim && victim != bot && (!victim->IsPlayer() || !PlayerbotAI::IsTank(victim->ToPlayer())) &&
+        !bot->IsMounted())
+    {
+        char const* spell = nullptr;
+        switch (bot->getClass())
+        {
+            case CLASS_WARRIOR:
+                spell = "taunt";
+                break;
+            case CLASS_DRUID:
+                spell = "growl";
+                break;
+            case CLASS_PALADIN:
+                spell = "hand of reckoning";
+                break;
+            case CLASS_DEATH_KNIGHT:
+                spell = "dark command";
+                break;
+            default:
+                break;
+        }
+        if (spell && botAI->CanCastSpell(spell, target))
+        {
+            _lastFocus = now;
+            return botAI->CastSpell(spell, target);
+        }
+    }
+
+    if (bot->GetVictim() == target && AI_VALUE(Unit*, "current target") == target)
+        return false;
+
+    Unit* enemy = IsleSiege::PrepareGroundAttack(bot, target);
+    if (!enemy || !Attack(enemy))
+        return false;
+
+    _lastFocus = now;
+    return true;
+}
+
 bool ValleyGeneralAction::isUseful()
 {
     Battleground* bg = bot->GetBattleground();
@@ -2545,7 +2640,8 @@ bool ValleyGeneralAction::Execute(Event /*event*/)
     if ((_lastFocus && now - _lastFocus < 3 * IN_MILLISECONDS) || botAI->IsHeal(bot))
         return false;
 
-    if (auto const* post = ValleyGroup::AtGeneral(valley, team, general).GuardPost(valley, bot))
+    auto const& group = ValleyGroup::AtGeneral(valley, team, general);
+    if (auto const* post = group.GuardPost(valley, bot))
     {
         if (bot->IsImmobilizedState() || general->GetVictim() == bot ||
             !post->NeedsReturn(bot, post->IsTower() ? 12.0f : 18.0f))
@@ -2562,30 +2658,34 @@ bool ValleyGeneralAction::Execute(Event /*event*/)
 
     // The outer posts are far outside the general's room. Apply the pull radius only after guard duty.
     if (distance > 65.0f || general->IsInEvadeMode() || general->GetExactDist(home) > 40.0f ||
-        !bot->IsValidAttackTarget(general) ||
-        (bot->GetVictim() == general && AI_VALUE(Unit*, "current target") == general) ||
-        !ValleyGroup::Ready(valley, team, general))
+        !bot->IsValidAttackTarget(general) || !ValleyGroup::Ready(valley, team, general) ||
+        (!general->IsInCombat() && !group.CanOpen(bot)))
         return false;
 
     Unit* victim = bot->GetVictim();
     bool const onMarshal = IsMarshal(victim);
-    if (onMarshal && botAI->IsTank(bot) && general->GetVictim() && general->GetVictim() != bot)
+    bool const mainTank = bot->GetGUID() == group.MainTank;
+    if (bot->GetGUID() == group.OffTank && !group.OffTarget.IsEmpty() && general->IsInCombat() &&
+        general->GetVictim() != bot)
     {
-        // Keep the second tank on a marshal that attacks the tank or a healer.
-        Unit* threatened = victim->GetVictim();
-        if (threatened == bot || (threatened && threatened->IsPlayer() && bot->IsFriendlyTo(threatened) &&
-                                  PlayerbotAI::IsHeal(threatened->ToPlayer())))
-            return false;
+        Creature* marshal = bot->GetMap()->GetCreature(group.OffTarget);
+        if (marshal && marshal->IsAlive() && marshal->IsInCombat() && !marshal->IsInEvadeMode() &&
+            bot->GetDistance(marshal) <= 28.0f && bot->IsValidAttackTarget(marshal) && bot->IsWithinLOSInMap(marshal))
+            return HoldTarget(marshal, now);
     }
+
+    if (!mainTank && onMarshal && botAI->IsTank(bot) && victim->GetVictim() == bot && general->GetVictim() != bot)
+        return false;
+
+    if (!mainTank && victim == general && AI_VALUE(Unit*, "current target") == general)
+        return false;
 
     // Help the pull reach the room instead of splitting on marshals at the entrance.
     if (bot->GetDistance(general) > 28.0f || bot->GetExactDist(home) > 40.0f || !bot->IsWithinLOSInMap(general))
     {
         if (bot->IsImmobilizedState() || std::abs(bot->GetPositionZ() - home.GetPositionZ()) > 10.0f ||
             (bot->isMoving() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE) ||
-            (victim && victim->IsPlayer()) || distance < 5.0f ||
-            (!general->IsInCombat() && !botAI->IsTank(bot) &&
-             ValleyGroup::AtGeneral(valley, team, general).Room.Tanks > 0))
+            (victim && victim->IsPlayer()) || distance < 5.0f)
             return false;
 
         MovementPriority const priority =
@@ -2593,9 +2693,8 @@ bool ValleyGeneralAction::Execute(Event /*event*/)
         return MoveNear(bot->GetMapId(), home.GetPositionX(), home.GetPositionY(), home.GetPositionZ(), 4.0f, priority);
     }
 
-    // Both generals reset beyond 50 yards. Let a nearby tank start the pull inside the room.
-    if (!general->IsInCombat() && !botAI->IsTank(bot) && ValleyGroup::AtGeneral(valley, team, general).Room.Tanks > 0)
-        return false;
+    if (mainTank)
+        return HoldTarget(general, now);
 
     uint32 const entry = general->GetEntry();
     Unit* target = IsleSiege::PrepareGroundAttack(bot, general);
@@ -3641,7 +3740,8 @@ bool BGTactics::selectObjective(bool reset)
                         }
             }
 
-            if (!BgObjective && enemyBoss && pushPhase && bossGroupReady())
+            if (!BgObjective && enemyBoss && pushPhase && bossGroupReady() &&
+                (enemyBoss->IsInCombat() || ValleyGroup::AtGeneral(av, team, enemyBoss).CanOpen(bot)))
                 BgObjective = enemyBoss;
 
             if (!BgObjective && advance && !isDefender && enemyBoss)
@@ -3703,7 +3803,8 @@ bool BGTactics::selectObjective(bool reset)
                     posMap["bg objective"] = pos;
 
                     // Wait at the rally point instead of pulling the boss alone; arriving there re-checks the group
-                    if (!bossGroupReady())
+                    if (!bossGroupReady() ||
+                        (!enemyBoss->IsInCombat() && !ValleyGroup::AtGeneral(av, team, enemyBoss).CanOpen(bot)))
                         return true;
 
                     BgObjective = enemyBoss;
