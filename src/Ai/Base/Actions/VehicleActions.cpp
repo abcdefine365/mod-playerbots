@@ -2163,8 +2163,11 @@ bool IsleGunshipAction::Execute(Event /*event*/)
                     flight.SupplyOnLanding = false;
                     flight.Landing = ground;
                     flight.Phase = FlightPhase::Falling;
-                    LOG_DEBUG("playerbots", "Isle {}: {} falls after losing gunship deck at {:.1f}, ground {:.1f}",
-                              island->GetInstanceID(), bot->GetName(), bot->GetPositionZ(), ground.GetPositionZ());
+                    LOG_DEBUG("playerbots",
+                              "Isle {}: {} falls after losing gunship deck at {:.1f}, ground {:.1f}, "
+                              "off deck {} ms, trigger {} open {}",
+                              island->GetInstanceID(), bot->GetName(), bot->GetPositionZ(), ground.GetPositionZ(),
+                              now - flight.LostDeckAt, bot->HasAura(ParachuteTrigger), bot->HasAura(SPELL_PARACHUTE_IC));
                     return true;
                 }
             }

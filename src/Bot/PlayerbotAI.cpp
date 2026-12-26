@@ -269,9 +269,14 @@ void CheckBotTransport(Player* player)
     if (transport == player->GetTransport())
         return;
 
-    LOG_DEBUG("playerbots", "Bot {} is on a transport", player->GetName());
-    if (player->GetTransport())
-        player->GetTransport()->RemovePassenger(player, true);
+    Transport* previous = player->GetTransport();
+    LOG_DEBUG("playerbots",
+              "Transport {}: {} deck check {} to {} offset {:.1f} {:.1f} {:.1f} moving {} mounted {} combat {}",
+              player->GetInstanceId(), player->GetName(), previous ? previous->GetEntry() : 0,
+              transport ? transport->GetEntry() : 0, player->GetTransOffsetX(), player->GetTransOffsetY(),
+              player->GetTransOffsetZ(), player->isMoving(), player->IsMounted(), player->IsInCombat());
+    if (previous)
+        previous->RemovePassenger(player, true);
 
     if (transport)
         transport->AddPassenger(player, true);
