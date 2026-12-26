@@ -1,3 +1,27 @@
+# DragonCore WotLK · Playerbots
+
+This independent fork pairs [DragonCore](https://github.com/abcdefine365/dragoncore) with
+[mod-playerbots](https://github.com/abcdefine365/mod-playerbots) for Wrath of the Lich King 3.3.5a.
+It builds on [AzerothCore](https://github.com/mod-playerbots/azerothcore-wotlk) and the
+[Playerbots project](https://github.com/mod-playerbots/mod-playerbots). The original project documentation follows.
+
+| Use | Core branch | Module branch |
+| --- | --- | --- |
+| Development | `test-staging` | `test-staging` |
+| Stable comparison | `Playerbot` | `master` |
+
+For development, check out both repositories together before configuring CMake.
+
+```sh
+git clone -b test-staging https://github.com/abcdefine365/dragoncore.git
+git clone -b test-staging https://github.com/abcdefine365/mod-playerbots.git dragoncore/modules/mod-playerbots
+```
+
+The Ubuntu workflow builds the selected pair and logs both commit IDs. Keep the module in
+`modules/mod-playerbots`. Use a separate build directory for each pair.
+
+---
+
 <p align="center">
     <a href="https://github.com/mod-playerbots/mod-playerbots/blob/master/README.md">English</a>
     |
