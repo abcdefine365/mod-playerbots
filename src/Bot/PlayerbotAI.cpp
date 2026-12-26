@@ -5,6 +5,16 @@
  */
 
 #include "PlayerbotAI.h"
+
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+#include <map>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <unordered_map>
+
 #include "AiFactory.h"
 #include "AreaDefines.h"
 #include "BattlegroundIC.h"
@@ -61,14 +71,6 @@
 #include "Vehicle.h"
 #include "VehicleActions.h"
 #include "WsgRouteState.h"
-#include <algorithm>
-#include <cfloat>
-#include <cmath>
-#include <map>
-#include <mutex>
-#include <sstream>
-#include <string>
-#include <unordered_map>
 
 namespace
 {
