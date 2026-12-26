@@ -693,6 +693,8 @@ public:
         return it == _escorts.end() ? ObjectGuid::Empty : it->second;
     }
 
+    Position const& MeetingPoint() const { return _meetingPoint; }
+
     bool MeetsConvoy(ObjectGuid guid) const { return std::ranges::find(_advance, guid) != _advance.end(); }
 
     GameObject* Depot(BattlegroundIC* island, Player* member) const
@@ -1016,8 +1018,15 @@ private:
     void StageConvoy(BattlegroundIC* island, TeamId team, std::vector<Player*> const& infantry,
                      std::vector<Unit*> const& convoy)
     {
-        // Nearby drivers have their own guards. Meet the next wave near the firing position instead
-        // of sending infantry on the far side of the route back to a depot they cannot reach in time.
+        // Use the bend in the docks road until the glaives pass it. The firing position is too late
+        // to meet attacks on the road. Other vehicles keep the normal gate approach.
+        bool docksWave = std::ranges::any_of(
+            convoy,
+            [](Unit* base)
+            {
+                return (base->GetEntry() == NPC_GLAIVE_THROWER_A || base->GetEntry() == NPC_GLAIVE_THROWER_H) &&
+                       base->GetPositionY() > -550.0f;
+            });
         bool arriving =
             std::ranges::any_of(convoy, [this](Unit* base) { return base->GetExactDist(Park()) > EscortSupportRange; });
         auto available = [this](Player* foot)
@@ -1053,6 +1062,7 @@ private:
                 continue;
 
             arriving = true;
+            docksWave |= docks;
             std::vector<std::pair<float, ObjectGuid>> ready;
             for (Player* foot : infantry)
             {
@@ -1075,11 +1085,15 @@ private:
         if (!arriving)
             return;
 
+        _meetingPoint = Park();
+        if (docksWave)
+            _meetingPoint = team == TEAM_ALLIANCE ? Position{984.0f, -544.0f, 24.0f} : Position{530.0f, -535.0f, 26.0f};
+
         std::vector<std::pair<float, ObjectGuid>> ahead;
         for (Player* foot : infantry)
         {
-            float const distance = foot->GetExactDist(Park());
-            if (distance < 400.0f && available(foot))
+            float const distance = foot->GetExactDist(_meetingPoint);
+            if (distance < 480.0f && available(foot))
                 ahead.emplace_back(distance, foot->GetGUID());
         }
         std::sort(ahead.begin(), ahead.end());
@@ -1170,6 +1184,7 @@ private:
     uint32 _next = 0;
     std::map<ObjectGuid, ObjectGuid> _escorts;
     std::map<ObjectGuid, uint8> _rally;
+    Position _meetingPoint;
     std::vector<ObjectGuid> _advance;
     std::array<uint32, MAX_NODE_TYPES> _departure{};
     std::map<ObjectGuid, ObjectGuid> _intercepts;
@@ -2565,11 +2580,11 @@ bool IsleEscortAction::Execute(Event /*event*/)
         return false;
 
     auto const& plan = IsleSiegePlan::Get(island, bot->GetBgTeamId());
-    if (plan.MeetsConvoy(bot->GetGUID()) && plan.Target(island))
+    auto meetConvoy = [&]()
     {
         if (bot->IsInCombat() || bot->GetVictim() || botAI->GetState() == BOT_STATE_COMBAT)
             return false;
-        Position const goal = plan.Park();
+        Position const goal = plan.MeetingPoint();
         float const distance = bot->GetExactDist(goal);
         if (distance < 10.0f)
             return true;
@@ -2578,7 +2593,9 @@ bool IsleEscortAction::Execute(Event /*event*/)
         return MoveTo(bot->GetMapId(), goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ(), false, false,
                       false, true, MovementPriority::MOVEMENT_COMBAT) ||
                bot->isMoving();
-    }
+    };
+    if (plan.MeetsConvoy(bot->GetGUID()) && plan.Target(island))
+        return meetConvoy();
     if (GameObject* banner = plan.Depot(island, bot))
     {
         if (bot->IsInCombat() || bot->GetVictim() || botAI->GetState() == BOT_STATE_COMBAT)
@@ -2624,6 +2641,11 @@ bool IsleEscortAction::Execute(Event /*event*/)
     if (bot->IsInCombat() || botAI->GetState() == BOT_STATE_COMBAT)
         return false;
 
+    // A guard already ahead on the docks route should not double back to a distant driver.
+    if (plan.Target(island) && vehicle->GetPositionY() > -550.0f && bot->GetExactDist(vehicle) > EscortSupportRange &&
+        (vehicle->GetEntry() == NPC_GLAIVE_THROWER_A || vehicle->GetEntry() == NPC_GLAIVE_THROWER_H) &&
+        bot->GetExactDist(plan.MeetingPoint()) < vehicle->GetExactDist(plan.MeetingPoint()))
+        return meetConvoy();
     if (bot->GetExactDist(vehicle) <= 8.0f)
     {
         if (bot->isMoving() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
