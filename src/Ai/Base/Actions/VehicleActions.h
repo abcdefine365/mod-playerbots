@@ -20,8 +20,6 @@ class WorldPacket;
 
 namespace IsleSiege
 {
-constexpr float EscortThreatRange = 40.0f;
-
 struct GroundStatus
 {
     ObjectGuid escort;

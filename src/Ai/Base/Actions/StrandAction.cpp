@@ -61,6 +61,15 @@ bool Clickable(GameObject* object)
            !object->HasGameObjectFlag(GO_FLAG_IN_USE);
 }
 
+Unit* InterceptTarget(Player* guard, Creature* engine)
+{
+    Unit* victim = guard->GetVictim();
+    if (engine->getAttackers().empty() || (victim && victim->GetVictim() == guard) || PlayerbotAI::IsHeal(guard))
+        return nullptr;
+
+    return IsleSiege::EscortThreat(guard, engine);
+}
+
 struct Order
 {
     ObjectGuid vehicle;
@@ -261,8 +270,8 @@ struct StrandPlan final : DataMap::Base
                     assign(flag, true, 165.0f, true);
 
         // Leave the driver and banner assignments intact. One nearby infantry escort per occupied engine.
-        // Assign guards to threatened engines before filling routine escort slots.
-        auto escort = [&](Creature* engine, Player* driver, bool threatened)
+        // Give priority only to guards who can intercept without leaving their vehicle group.
+        auto escort = [&](Creature* engine, Player* driver, bool intercept)
         {
             ObjectGuid const guid = engine->GetGUID();
             uint32 const lane = Front(driver);
@@ -275,11 +284,10 @@ struct StrandPlan final : DataMap::Base
                     continue;
 
                 float const distance = member->GetExactDist(engine);
-                if (distance >= EscortRange || (member->IsInCombat() && distance > EscortLeash))
+                if (distance >= EscortRange || ((intercept || member->IsInCombat()) && distance > EscortLeash))
                     continue;
 
-                // Only spend a combatant on a threat it can reach.
-                if (member->IsInCombat() && (!threatened || !IsleSiege::EscortThreat(member, engine)))
+                if (intercept && !InterceptTarget(member, engine))
                     continue;
 
                 // Keep a nearby escort when two engines pass each other on the same route.
@@ -294,11 +302,14 @@ struct StrandPlan final : DataMap::Base
                     bestScore = score;
                 }
             }
-            if (best)
-                orders[best->GetGUID()].escort = guid;
+            if (!best)
+                return false;
+
+            orders[best->GetGUID()].escort = guid;
+            return true;
         };
 
-        std::vector<std::pair<Creature*, Player*>> unthreatened;
+        std::vector<std::pair<Creature*, Player*>> remaining;
         for (ObjectGuid const& guid : engines)
         {
             Creature* engine = bg.GetBgMap()->GetCreature(guid);
@@ -307,17 +318,10 @@ struct StrandPlan final : DataMap::Base
             if (!driver || driver->GetTeamId() != state.attackers)
                 continue;
 
-            if (std::ranges::any_of(engine->getAttackers(),
-                                    [engine](Unit* enemy)
-                                    {
-                                        return enemy && enemy->IsAlive() &&
-                                               engine->IsWithinDistInMap(enemy, IsleSiege::EscortThreatRange);
-                                    }))
-                escort(engine, driver, true);
-            else
-                unthreatened.emplace_back(engine, driver);
+            if (engine->getAttackers().empty() || !escort(engine, driver, true))
+                remaining.emplace_back(engine, driver);
         }
-        for (auto const& [engine, driver] : unthreatened)
+        for (auto const& [engine, driver] : remaining)
             escort(engine, driver, false);
 
         for (uint32 i = BG_SA_GUN_1; i <= BG_SA_GUN_10; ++i)
@@ -584,29 +588,25 @@ bool StrandAction::Escort(Creature* engine)
         return false;
 
     // Keep heals and self-defense. Other fighters can switch to a nearby attacker of the demolisher.
-    Unit* victim = bot->GetVictim();
-    if (!engine->getAttackers().empty() && !botAI->IsHeal(bot) && (!victim || victim->GetVictim() != bot))
+    if (Unit* threat = InterceptTarget(bot, engine))
     {
-        if (Unit* threat = IsleSiege::EscortThreat(bot, engine))
-        {
-            if (victim == threat || AI_VALUE(Unit*, "current target") == threat)
-                return false;
+        if (bot->GetVictim() == threat || AI_VALUE(Unit*, "current target") == threat)
+            return false;
 
-            Unit* target = IsleSiege::PrepareGroundAttack(bot, threat);
-            if (!target)
-                return false;
+        Unit* target = IsleSiege::PrepareGroundAttack(bot, threat);
+        if (!target)
+            return false;
 
-            std::string const name = target->GetName();
-            if (!Attack(target))
-                return false;
+        std::string const name = target->GetName();
+        if (!Attack(target))
+            return false;
 
-            LOG_DEBUG("playerbots", "Strand {}: {} intercepts {} for a demolisher", bot->GetInstanceId(),
-                      bot->GetName(), name);
-            return true;
-        }
+        LOG_DEBUG("playerbots", "Strand {}: {} intercepts {} for a demolisher", bot->GetInstanceId(), bot->GetName(),
+                  name);
+        return true;
     }
 
-    if (victim || botAI->GetState() == BOT_STATE_COMBAT || bot->IsInCombat())
+    if (bot->GetVictim() || botAI->GetState() == BOT_STATE_COMBAT || bot->IsInCombat())
         return false;
 
     // A foot soldier cannot close a long gap at the same speed as a demolisher.
