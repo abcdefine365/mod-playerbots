@@ -7,11 +7,12 @@
 #ifndef PLAYERBOTS_PVPVALUES_H
 #define PLAYERBOTS_PVPVALUES_H
 
+#include <map>
+#include <vector>
+
 #include "NamedObjectContext.h"
 #include "SharedDefines.h"
 #include "Value.h"
-#include <map>
-#include <vector>
 
 class Player;
 class PlayerbotAI;
@@ -61,9 +62,6 @@ public:
     }
 
     WsgTeamAssignment Calculate() override;
-
-private:
-    std::vector<ObjectGuid> _escortGuids;
 };
 
 class WsgSupportTargetValue : public CalculatedValue<ObjectGuid>
