@@ -100,6 +100,7 @@ void WarsongStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 
 void AlteracStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
+    triggers.push_back(new TriggerNode("bg active", {NextAction("valley general", ACTION_MOVE + 1.0f)}));
     triggers.push_back(new TriggerNode("timer bg", { NextAction("bg reset objective force", ACTION_EMERGENCY)}));
 }
 
@@ -122,11 +123,26 @@ void EyeStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 }
 
 //TODO: Do Priorities
+void StrandStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
+{
+    triggers.push_back(new TriggerNode("bg waiting", {NextAction("strand objective", ACTION_MOVE + 2.0f)}));
+    triggers.push_back(new TriggerNode("bg active", {NextAction("strand objective", ACTION_MOVE + 2.0f)}));
+    triggers.push_back(new TriggerNode("in vehicle", {NextAction("strand objective", ACTION_INTERRUPT + 1.0f)}));
+}
+
 void IsleStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
+    triggers.push_back(new TriggerNode("bg active", {NextAction("isle assault keep", ACTION_MOVE + 2.0f)}));
+    triggers.push_back(new TriggerNode("bg active", {NextAction("isle escort vehicle", ACTION_MOVE + 3.0f)}));
+    triggers.push_back(new TriggerNode("bg active", {NextAction("isle intercept vehicle", ACTION_MOVE + 3.5f)}));
+    triggers.push_back(new TriggerNode("bg active", {NextAction("isle use bomb", ACTION_MOVE + 4.0f)}));
+    triggers.push_back(new TriggerNode("bg active", {NextAction("isle gunship", ACTION_INTERRUPT + 1.0f)}));
+    triggers.push_back(new TriggerNode("bg active", {NextAction("isle keep cannon", ACTION_MOVE + 9.5f)}));
     triggers.push_back(new TriggerNode("bg active", { NextAction("bg check flag", ACTION_MOVE)}));
-    triggers.push_back(new TriggerNode("timer", { NextAction("enter vehicle", ACTION_MOVE + 8.0f)}));
-    triggers.push_back(new TriggerNode("random", { NextAction("leave vehicle", ACTION_MOVE + 7.0f)}));
+    triggers.push_back(new TriggerNode("bg active", {NextAction("enter vehicle", ACTION_MOVE + 8.0f)}));
+    triggers.push_back(new TriggerNode("in vehicle", {NextAction("leave vehicle", ACTION_MOVE + 7.0f)}));
+    triggers.push_back(new TriggerNode("in vehicle", {NextAction("isle launch", ACTION_MOVE + 6.5f)}));
+    triggers.push_back(new TriggerNode("in vehicle", {NextAction("bg move to objective", ACTION_MOVE + 6.0f)}));
     triggers.push_back(new TriggerNode("in vehicle", { NextAction("hurl boulder", ACTION_MOVE + 9.0f)}));
     triggers.push_back(new TriggerNode("in vehicle", { NextAction("fire cannon", ACTION_MOVE + 9.0f)}));
     triggers.push_back(new TriggerNode("in vehicle", { NextAction("napalm", ACTION_MOVE + 9.0f)}));

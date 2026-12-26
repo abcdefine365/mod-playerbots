@@ -5,6 +5,9 @@
  */
 
 #include "BattleGroundJoinAction.h"
+
+#include <cstdlib>
+
 #include "ArenaTeam.h"
 #include "ArenaTeamMgr.h"
 #include "BattlegroundMgr.h"
@@ -337,7 +340,8 @@ bool BGJoinAction::isUseful()
         return false;
 
     // do not try right after login
-    if (getMSTimeDiff(bot->GetInGameTime(), GameTime::GetGameTimeMS().count()) < BG_JOIN_LOGIN_DELAY_MS)
+    static bool const quickQueue = std::getenv("PLAYERBOTS_LAB_MAP") && std::getenv("PLAYERBOTS_LAB_FAST_QUEUE");
+    if (!quickQueue && getMSTimeDiff(bot->GetInGameTime(), GameTime::GetGameTimeMS().count()) < BG_JOIN_LOGIN_DELAY_MS)
         return false;
 
     // check level

@@ -1716,11 +1716,13 @@ Playerbots.RandomBotAutoJoinBG = 0
 # Playerbots.RandomBotAutoJoinAVBrackets = 0,1,2,3
 # Playerbots.RandomBotAutoJoinEYBrackets = 0,1,2
 # Playerbots.RandomBotAutoJoinICBrackets = 0,1
+# Playerbots.RandomBotAutoJoinSABrackets = 0,1
 Playerbots.RandomBotAutoJoinWSBrackets = 7
 Playerbots.RandomBotAutoJoinABBrackets = 6
 Playerbots.RandomBotAutoJoinAVBrackets = 3
 Playerbots.RandomBotAutoJoinEYBrackets = 2
 Playerbots.RandomBotAutoJoinICBrackets = 1
+Playerbots.RandomBotAutoJoinSABrackets = 1
 
 # Battlegrounds battles count (per bracket):
 Playerbots.RandomBotAutoJoinBGWSCount = 1
@@ -1728,6 +1730,7 @@ Playerbots.RandomBotAutoJoinBGABCount = 1
 Playerbots.RandomBotAutoJoinBGAVCount = 0
 Playerbots.RandomBotAutoJoinBGEYCount = 1
 Playerbots.RandomBotAutoJoinBGICCount = 0
+Playerbots.RandomBotAutoJoinBGSACount = 0
 
 # Arena bracket (single bracket only):
 # Custom code changes are required for lower-level arena brackets to function properly.

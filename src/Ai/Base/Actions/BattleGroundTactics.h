@@ -184,7 +184,6 @@ private:
     bool flagTaken();
     bool teamFlagTaken();
     bool useBuff();
-    uint32 getPlayersInArea(TeamId teamId, Position point, float range, bool combat = true);
     bool IsLockedInsideKeep();
 
 protected:
@@ -240,6 +239,9 @@ public:
     WsgObjectiveRouteAction(PlayerbotAI* botAI, std::string const name = "bg wsg route") : BGTactics(botAI, name) {}
     bool isUseful() override;
     bool Execute(Event event) override;
+
+private:
+    uint32 _lastRally = 0;
 };
 
 class WsgObjectiveApproachAction : public WsgObjectiveRouteAction
@@ -262,6 +264,26 @@ class WsgObjectiveDirectAction : public WsgObjectiveRouteAction
 {
 public:
     WsgObjectiveDirectAction(PlayerbotAI* botAI) : WsgObjectiveRouteAction(botAI, "bg wsg direct") {}
+    bool isUseful() override;
+    bool Execute(Event event) override;
+};
+
+class ValleyGeneralAction : public AttackAction
+{
+public:
+    ValleyGeneralAction(PlayerbotAI* botAI) : AttackAction(botAI, "valley general") {}
+    bool isUseful() override;
+    bool Execute(Event event) override;
+
+private:
+    uint32 _lastFocus = 0;
+};
+
+class IsleKeepAssaultAction : public AttackAction
+{
+public:
+    IsleKeepAssaultAction(PlayerbotAI* botAI) : AttackAction(botAI, "isle assault keep") {}
+    static bool IsHomeGuard(Player* player);
     bool isUseful() override;
     bool Execute(Event event) override;
 };

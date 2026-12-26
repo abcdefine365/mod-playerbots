@@ -66,6 +66,7 @@
 #include "SuggestWhatToDoAction.h"
 #include "TravelAction.h"
 #include "UseItemAction.h"
+#include "StrandAction.h"
 #include "VehicleActions.h"
 #include "WaitForAttackAction.h"
 #include "WorldBuffAction.h"
@@ -233,6 +234,15 @@ public:
         creators["bg use buff"] = &ActionContext::bg_use_buff;
         creators["attack enemy flag carrier"] = &ActionContext::attack_enemy_fc;
         creators["bg check flag"] = &ActionContext::bg_check_flag;
+        creators["strand objective"] = &ActionContext::strand_objective;
+        creators["isle assault keep"] = &ActionContext::isle_assault_keep;
+        creators["valley general"] = &ActionContext::valley_general;
+        creators["isle escort vehicle"] = &ActionContext::isle_escort_vehicle;
+        creators["isle intercept vehicle"] = &ActionContext::isle_intercept_vehicle;
+        creators["isle use bomb"] = &ActionContext::isle_use_bomb;
+        creators["isle launch"] = &ActionContext::isle_launch;
+        creators["isle gunship"] = &ActionContext::isle_gunship;
+        creators["isle keep cannon"] = &ActionContext::isle_keep_cannon;
 
         // Vehicles
         creators["enter vehicle"] = &ActionContext::enter_vehicle;
@@ -445,6 +455,15 @@ private:
     static Action* attack_enemy_fc(PlayerbotAI* botAI) { return new AttackEnemyFlagCarrierAction(botAI); }
     static Action* bg_use_buff(PlayerbotAI* botAI) { return new BGTactics(botAI, "use buff"); }
     static Action* bg_check_flag(PlayerbotAI* botAI) { return new BGTactics(botAI, "check flag"); }
+    static Action* strand_objective(PlayerbotAI* botAI) { return new StrandAction(botAI); }
+    static Action* isle_assault_keep(PlayerbotAI* botAI) { return new IsleKeepAssaultAction(botAI); }
+    static Action* valley_general(PlayerbotAI* botAI) { return new ValleyGeneralAction(botAI); }
+    static Action* isle_escort_vehicle(PlayerbotAI* botAI) { return new IsleEscortAction(botAI); }
+    static Action* isle_intercept_vehicle(PlayerbotAI* botAI) { return new IsleInterceptAction(botAI); }
+    static Action* isle_use_bomb(PlayerbotAI* botAI) { return new IsleBombAction(botAI); }
+    static Action* isle_launch(PlayerbotAI* botAI) { return new IsleLaunchAction(botAI); }
+    static Action* isle_gunship(PlayerbotAI* botAI) { return new IsleGunshipAction(botAI); }
+    static Action* isle_keep_cannon(PlayerbotAI* botAI) { return new IsleKeepCannonAction(botAI); }
 
     // Vehicles
     static Action* enter_vehicle(PlayerbotAI* botAI) { return new EnterVehicleAction(botAI); }

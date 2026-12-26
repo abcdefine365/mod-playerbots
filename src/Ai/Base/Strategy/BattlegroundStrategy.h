@@ -70,6 +70,16 @@ public:
     std::string const getName() override { return "eye"; }
 };
 
+class StrandStrategy final : public Strategy
+{
+public:
+    explicit StrandStrategy(PlayerbotAI* botAI) : Strategy(botAI) {}
+
+    uint32 GetType() const override { return STRATEGY_TYPE_GENERIC; }
+    void InitTriggers(std::vector<TriggerNode*>& triggers) override;
+    std::string const getName() override { return "strand"; }
+};
+
 class IsleStrategy : public Strategy
 {
 public:

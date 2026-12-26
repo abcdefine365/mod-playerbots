@@ -48,6 +48,7 @@ struct WsgTeamAssignment
     bool Attacker = false;
     bool Returner = false;
     bool CommittedAttack = false;
+    bool WaitForSupport = false;
     bool Valid = false;
 };
 
