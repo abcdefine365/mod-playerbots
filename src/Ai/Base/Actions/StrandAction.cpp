@@ -33,9 +33,9 @@ namespace
 {
 constexpr float PierX = 2500.0f;
 constexpr float BeachX = 1650.0f;
-constexpr float EscortRange = 140.0f;
+constexpr float EscortRange = 240.0f;
 constexpr float EscortLeash = 25.0f;
-constexpr float EscortMountRange = 45.0f;
+constexpr float EscortMountRange = 32.0f;
 constexpr float EscortPreference = 20.0f;
 constexpr uint32 ChargeItem = 39213;
 constexpr uint32 ChargeAura = 52418;
@@ -281,6 +281,10 @@ struct StrandPlan final : DataMap::Base
 
                 float const distance = member->GetExactDist(engine);
                 if (distance >= EscortRange || (member->IsInCombat() && distance > EscortLeash))
+                    continue;
+
+                // Reserves can ride forward from the last graveyard. Do not send the front line back for a new engine.
+                if (engine->GetPositionX() - member->GetPositionX() > EscortMountRange)
                     continue;
 
                 // Keep a nearby escort when two engines pass each other on the same route.
