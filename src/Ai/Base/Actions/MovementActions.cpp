@@ -9,6 +9,7 @@
 #include "EncounterHelpers.h"
 #include "Event.h"
 #include "FleeManager.h"
+#include "G3D/Vector3.h"
 #include "GameObject.h"
 #include "LastMovementValue.h"
 #include "LootObjectStack.h"
@@ -30,11 +31,11 @@
 #include "SharedDefines.h"
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
+#include "StrandAction.h"
 #include "Timer.h"
 #include "Unit.h"
 #include "Vehicle.h"
 #include "WaypointMovementGenerator.h"
-#include "G3D/Vector3.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -171,6 +172,11 @@ bool MovementAction::MoveToLOS(WorldObject* target, bool ranged)
 bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle*/, bool /*react*/, bool normal_only,
                             bool exact_waypoint, MovementPriority priority, bool lessDelay, bool backwards)
 {
+    // A ground move from the previous round can take a passenger off the assault boat.
+    if (bot->GetMapId() == MAP_STRAND_OF_THE_ANCIENTS && !botAI->HasGameClientMaster() &&
+        StrandAction::KeepPassage(bot))
+        return false;
+
     UpdateMovementState();
     if (!IsMovingAllowed())
     {
