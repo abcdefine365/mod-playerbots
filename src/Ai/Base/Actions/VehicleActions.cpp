@@ -699,7 +699,8 @@ public:
         if (it == _rally.end())
             return nullptr;
         auto const& node = island->GetICNodePoint(it->second);
-        if (!node.needChange || node.faction != member->GetBgTeamId())
+        if (node.faction != member->GetBgTeamId() ||
+            (!node.needChange && island->GetStartTime() >= _departure[it->second]))
             return nullptr;
 
         return island->GetBGObject(it->second == NODE_TYPE_DOCKS ? BG_IC_GO_DOCKS_BANNER : BG_IC_GO_WORKSHOP_BANNER);
@@ -1014,7 +1015,20 @@ private:
         for (auto node : {NODE_TYPE_WORKSHOP, NODE_TYPE_DOCKS})
         {
             ICNodePoint const& point = island->GetICNodePoint(node);
-            if (!point.needChange || point.faction != team || point.timer > 25 * IN_MILLISECONDS)
+            uint32 const now = island->GetStartTime();
+            if (point.faction != team)
+            {
+                _departure[node] = 0;
+                continue;
+            }
+            // Keep a short boarding window after capture. Drivers and moving escorts take priority.
+            if (point.needChange)
+            {
+                if (point.timer > 40 * IN_MILLISECONDS)
+                    continue;
+                _departure[node] = now + point.timer + 8 * IN_MILLISECONDS;
+            }
+            else if (now >= _departure[node])
                 continue;
             bool const docks = node == NODE_TYPE_DOCKS;
             GameObject* banner = island->GetBGObject(docks ? BG_IC_GO_DOCKS_BANNER : BG_IC_GO_WORKSHOP_BANNER);
@@ -1027,16 +1041,18 @@ private:
                 ObjectGuid const guid = foot->GetGUID();
                 if (foot->IsInCombat() || foot->GetVictim() || foot->GetTransport() ||
                     foot->IsNonMeleeSpellCast(false) || _escorts.contains(guid) || _supplies.contains(guid) ||
-                    _rally.contains(guid) || guid == _defense.Gunner || IsleKeepAssaultAction::IsHomeGuard(foot) ||
+                    _rally.contains(guid) || guid == _defense.Gunner || guid == _flight.Gunner ||
+                    guid == _drop.Gunner || IsleKeepAssaultAction::IsHomeGuard(foot) ||
                     PlayerHasFlag::IsCapturingFlag(foot))
                     continue;
                 float const distance = foot->GetExactDist(banner);
-                if (distance < 260.0f)
+                // A mounted reserve can reach the depot while the capture timer runs.
+                if (distance < (point.needChange ? 500.0f : 100.0f))
                     ready.emplace_back(distance, guid);
             }
             std::sort(ready.begin(), ready.end());
             // Include prospective drivers. Their regular boarding orders always take precedence.
-            size_t const limit = std::min<size_t>(ready.size(), docks ? 4 : 6);
+            size_t const limit = std::min<size_t>(ready.size(), docks ? 6 : 7);
             for (size_t i = 0; i < limit; ++i)
                 _rally.emplace(ready[i].second, node);
         }
@@ -1125,6 +1141,7 @@ private:
     uint32 _next = 0;
     std::map<ObjectGuid, ObjectGuid> _escorts;
     std::map<ObjectGuid, uint8> _rally;
+    std::array<uint32, MAX_NODE_TYPES> _departure{};
     std::map<ObjectGuid, ObjectGuid> _intercepts;
     std::map<ObjectGuid, ObjectGuid> _supplies;
     std::map<ObjectGuid, std::pair<ObjectGuid, uint32>> _landings;
