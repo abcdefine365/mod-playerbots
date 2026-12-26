@@ -205,6 +205,20 @@ struct WarsongGuardPair final : DataMap::Base
                 break;
         }
 
+        if (same && Guards != chosen)
+        {
+            for (ObjectGuid guid : Guards)
+            {
+                Player* guard = ObjectAccessor::GetPlayer(bg->GetBgMap(), guid);
+                if (!guard || guard->IsAlive())
+                    continue;
+                bool const replaced = std::ranges::any_of(
+                    chosen, [&](ObjectGuid next) { return std::ranges::find(Guards, next) == Guards.end(); });
+                LOG_DEBUG("playerbots", "Warsong {}: team {} guard death replaced {} remaining {}", bg->GetInstanceID(),
+                          uint32(carrier->GetTeamId()), replaced, chosen.size());
+                break;
+            }
+        }
         if (!same || Guards != chosen)
             LOG_DEBUG("playerbots", "Warsong {}: team {} carrier {} guard {} relief {}", bg->GetInstanceID(),
                       uint32(carrier->GetTeamId()), Carrier.GetCounter(), chosen.empty() ? 0 : chosen[0].GetCounter(),
