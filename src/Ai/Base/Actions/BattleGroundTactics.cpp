@@ -1667,6 +1667,7 @@ struct EyeFlagGoal
 {
     AreaTrigger const* trigger = nullptr;
     bool controlled = false;
+    uint32 point = 0;
 };
 
 EyeFlagGoal ChooseEyeFlagGoal(BattlegroundEY* eye, Player* carrier)
@@ -1689,12 +1690,13 @@ EyeFlagGoal ChooseEyeFlagGoal(BattlegroundEY* eye, Player* carrier)
         if (!controlled)
         {
             distance -= 25.0f * std::min<int32>(tower._playersCount[team], 3);
+            distance += 25.0f * std::min<int32>(tower._playersCount[eye->GetOtherTeamId(team)], 3);
             if (tower.IsUncontrolled())
                 distance -= 50.0f;
         }
         if (distance < best || (controlled && !goal.controlled))
         {
-            goal = {area, controlled};
+            goal = {area, controlled, point};
             best = distance;
         }
     }
@@ -1780,6 +1782,9 @@ struct PointResponse final : DataMap::Base
 {
     uint32 Next = 0;
     std::map<ObjectGuid, uint32> Orders;
+    ObjectGuid Carrier;
+    ObjectGuid Escort;
+    std::optional<uint32> Recovery;
 
     struct Request
     {
@@ -1918,14 +1923,20 @@ std::optional<Position> EyeResponse(BattlegroundEY* eye, Player* bot)
     TeamId const enemy = eye->GetOtherTeamId(team);
     auto* plan = bot->GetMap()->CustomData.GetDefault<PointResponse>(team == TEAM_ALLIANCE ? "playerbots.eye.alliance"
                                                                                            : "playerbots.eye.horde");
-    if (eye->GetStartTime() >= plan->Next)
+    ObjectGuid const picker = eye->GetFlagPickerGUID();
+    if (eye->GetStartTime() >= plan->Next || picker != plan->Carrier)
     {
+        plan->Carrier = picker;
+        plan->Escort.Clear();
+        plan->Recovery.reset();
+        bool ownsTower = false;
         std::vector<PointResponse::Request> requests;
         for (uint32 point = 0; point < EY_POINTS_MAX; ++point)
         {
             auto const& tower = eye->GetCapturePointInfo(point);
             if (!tower.IsUnderControl(team))
                 continue;
+            ownsTower = true;
             // Count eligible players from the capture bar. Stealth and invisibility do not move it.
             int32 const deficit = tower._playersCount[enemy] - tower._playersCount[team];
             if (deficit > 0 || (!tower._playersCount[team] && !tower._playersCount[enemy]))
@@ -1938,10 +1949,41 @@ std::optional<Position> EyeResponse(BattlegroundEY* eye, Player* bot)
                     {point, EY_NodePositions.at(point), uint32(std::clamp(deficit + 1, 1, 4)), deficit > 0, seconds});
             }
         }
+        // With no deposit available, send one guard to the runner and a separate group to the same tower.
+        Player* carrier = picker ? ObjectAccessor::GetPlayer(eye->GetBgMap(), picker) : nullptr;
+        if (!ownsTower && carrier && carrier->IsAlive() && carrier->GetTeamId() == team)
+        {
+            EyeFlagGoal const goal = ChooseEyeFlagGoal(eye, carrier);
+            if (goal.trigger && !goal.controlled)
+            {
+                plan->Recovery = goal.point;
+                requests.push_back({goal.point, EY_NodePositions.at(goal.point), 3, true});
+                float nearest = 200.0f;
+                for (auto const& ref : eye->GetBgMap()->GetPlayers())
+                {
+                    Player* member = ref.GetSource();
+                    if (!member || member == carrier || !member->IsInWorld() || !member->IsAlive() ||
+                        member->GetTeamId() != team || member->IsBeingTeleported() || member->IsInCombat() ||
+                        member->IsNonMeleeSpellCast(false))
+                        continue;
+                    PlayerbotAI* ai = GET_PLAYERBOT_AI(member);
+                    float const distance = member->GetExactDist(carrier);
+                    if (ai && !ai->HasGameClientMaster() && distance < nearest)
+                    {
+                        nearest = distance;
+                        plan->Escort = member->GetGUID();
+                    }
+                }
+                LOG_DEBUG("playerbots", "Eye {}: team {} recover tower {} escort {}", eye->GetInstanceID(),
+                          uint32(team), goal.point, bool(plan->Escort));
+            }
+        }
+
         plan->Assign(eye, team, requests,
                      [&](Player* member)
                      {
-                         if (!member->CanCaptureTowerPoint() || member->GetGUID() == eye->GetFlagPickerGUID())
+                         if (!member->CanCaptureTowerPoint() || member->GetGUID() == picker ||
+                             member->GetGUID() == plan->Escort)
                              return false;
 
                          for (uint32 point = 0; point < EY_POINTS_MAX; ++point)
@@ -1956,7 +1998,14 @@ std::optional<Position> EyeResponse(BattlegroundEY* eye, Player* bot)
                      });
     }
     auto const it = plan->Orders.find(bot->GetGUID());
-    if (it == plan->Orders.end() || !eye->GetCapturePointInfo(it->second).IsUnderControl(team))
+    if (plan->Escort == bot->GetGUID() && picker)
+    {
+        Player* carrier = ObjectAccessor::GetPlayer(eye->GetBgMap(), picker);
+        if (carrier && carrier->IsAlive() && carrier->GetTeamId() == team)
+            return carrier->GetPosition();
+    }
+    if (it == plan->Orders.end() ||
+        (plan->Recovery != it->second && !eye->GetCapturePointInfo(it->second).IsUnderControl(team)))
         return std::nullopt;
     return EY_NodePositions.at(it->second);
 }
