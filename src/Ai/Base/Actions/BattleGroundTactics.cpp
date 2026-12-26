@@ -1903,10 +1903,34 @@ struct ValleyGroup final : DataMap::Base
 {
     uint32 Next = 0;
     uint32 Assembled = 0;
-    uint32 Nearby = 0;
+    struct Strength
+    {
+        uint32 Players = 0;
+        uint32 Tanks = 0;
+        uint32 Healers = 0;
+
+        bool Meets(Strength const& required) const
+        {
+            return Players >= required.Players && Tanks >= required.Tanks && Healers >= required.Healers;
+        }
+    };
+
+    enum class Order
+    {
+        Gather,
+        Pull,
+        Reinforce,
+        Finish,
+        BreakStalemate
+    };
+
+    static constexpr float RoomRadius = 40.0f;
+    static constexpr uint32 StalemateDelay = 90 * IN_MILLISECONDS;
+    static constexpr uint32 MarshalCount = 4;
     bool InBase = false;
-    bool Healer = false;
-    bool Tank = false;
+    Strength Room;
+    uint32 Marshals = 0;
+    Order Plan = Order::Gather;
     std::array<ObjectGuid, 2> Miners{};
     static constexpr size_t PostCount = 5;
     std::array<ValleyPost, PostCount> Posts{};
@@ -1941,8 +1965,8 @@ struct ValleyGroup final : DataMap::Base
             return *group;
 
         group->Next = valley->GetStartTime() + 2 * IN_MILLISECONDS;
-        group->Nearby = 0;
-        group->InBase = group->Healer = group->Tank = false;
+        group->Room = {};
+        group->InBase = false;
         auto& posts = group->Posts;
         posts[0].Node = team == TEAM_HORDE ? BG_AV_NODES_FIRSTAID_STATION : BG_AV_NODES_FROSTWOLF_HUT;
         posts[1].Node = team == TEAM_HORDE ? BG_AV_NODES_DUNBALDAR_SOUTH : BG_AV_NODES_FROSTWOLF_ETOWER;
@@ -2011,7 +2035,7 @@ struct ValleyGroup final : DataMap::Base
                 }
             }
 
-            if (member->GetExactDist(general->GetHomePosition()) <= 100.0f)
+            if (member->GetExactDist(general->GetHomePosition()) <= RoomRadius)
                 nearby.push_back(member);
         }
         std::sort(candidates.begin(), candidates.end());
@@ -2053,41 +2077,79 @@ struct ValleyGroup final : DataMap::Base
                 guard = guid;
         }
 
-        // The last graveyard is within the rally radius, but its guards won't be joining the pull.
         for (Player* member : nearby)
         {
-            if (group->GuardPost(valley, member))
+            if (group->GuardPost(valley, member) || isMiner(member->GetGUID()))
                 continue;
 
-            ++group->Nearby;
-            group->Healer |= PlayerbotAI::IsHeal(member);
-            group->Tank |= member->GetDistance(general) <= 35.0f && PlayerbotAI::IsTank(member);
+            ++group->Room.Players;
+            if (PlayerbotAI::IsHeal(member))
+                ++group->Room.Healers;
+            else if (PlayerbotAI::IsTank(member))
+                ++group->Room.Tanks;
         }
 
-        if (group->Nearby < 3)
-            group->Assembled = 0;
-        else if (!group->Assembled)
-            group->Assembled = valley->GetStartTime();
-
+        group->Marshals = CountMarshals(valley, team);
+        group->UpdatePlan(valley->GetStartTime(), general);
         return *group;
+    }
+
+    static uint32 CountMarshals(BattlegroundAV const* valley, TeamId team)
+    {
+        uint32 const first = team == TEAM_HORDE ? AV_CPLACE_A_MARSHAL_SOUTH : AV_CPLACE_H_MARSHAL_ICE;
+        uint32 count = 0;
+        for (uint32 slot = first; slot < first + MarshalCount; ++slot)
+        {
+            // A destroyed tower leaves an empty slot. GetBGCreature would log an error for this case.
+            if (slot >= valley->BgCreatures.size() || valley->BgCreatures[slot].IsEmpty())
+                continue;
+
+            Creature* marshal = valley->GetBgMap()->GetCreature(valley->BgCreatures[slot]);
+            if (marshal && marshal->IsAlive())
+                ++count;
+        }
+        return count;
+    }
+
+    void UpdatePlan(uint32 now, Creature* general)
+    {
+        if (Room.Players < 3)
+            Assembled = 0;
+        else if (!Assembled)
+            Assembled = now;
+
+        bool const engaged = general->IsInCombat() && general->GetVictim() && !general->IsInEvadeMode();
+        bool const committed = Plan != Order::Gather;
+        Plan = Order::Gather;
+        if (general->IsInEvadeMode())
+            return;
+
+        if (engaged && general->GetHealthPct() <= 20.0f)
+        {
+            Plan = Order::Finish;
+            return;
+        }
+
+        // A lone pull must not commit the team. Let reinforcements join a coordinated attack.
+        if (engaged && committed && Room.Players >= 3)
+        {
+            Plan = Order::Reinforce;
+            return;
+        }
+
+        // With all four marshals alive, send attackers to the towers first.
+        static constexpr std::array<Strength, MarshalCount> required = {Strength{8, 1, 2}, Strength{12, 1, 3},
+                                                                        Strength{16, 2, 4}, Strength{22, 3, 5}};
+        if (Marshals < required.size() && Room.Meets(required[Marshals]))
+            Plan = Order::Pull;
+        else if (Assembled && now - Assembled >= StalemateDelay &&
+                 Room.Meets(Marshals >= 3 ? required[1] : required[0]))
+            Plan = Order::BreakStalemate;
     }
 
     static bool Ready(BattlegroundAV* valley, TeamId team, Creature* general)
     {
-        if (general->IsInCombat() && general->GetVictim())
-            return true;
-
-        auto const& grave =
-            valley->GetAVNodeInfo(team == TEAM_HORDE ? BG_AV_NODES_FIRSTAID_STATION : BG_AV_NODES_FROSTWOLF_HUT);
-        bool const respawn = grave.State == POINT_CONTROLLED && grave.OwnerId == team;
-        auto const& group = AtGeneral(valley, team, general);
-        bool const waited = group.Assembled && valley->GetStartTime() - group.Assembled >= 45 * IN_MILLISECONDS;
-        if (waited && group.Healer && group.Nearby >= (respawn && group.Tank ? 4u : 6u))
-            return true;
-
-        uint32 const size = std::clamp<uint32>(valley->GetPlayersCountByTeam(team) / 3, 5, 13);
-        return group.Nearby >= (respawn ? std::max(5u, size * 2 / 3) : size) &&
-               (group.Healer || group.Nearby >= size + 3);
+        return !general->IsInEvadeMode() && AtGeneral(valley, team, general).Plan != Order::Gather;
     }
 };
 
@@ -2524,7 +2586,8 @@ bool ValleyGeneralAction::Execute(Event /*event*/)
         if (bot->IsImmobilizedState() || std::abs(bot->GetPositionZ() - home.GetPositionZ()) > 10.0f ||
             (bot->isMoving() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE) ||
             (victim && victim->IsPlayer()) || distance < 5.0f ||
-            (!general->IsInCombat() && !botAI->IsTank(bot) && ValleyGroup::AtGeneral(valley, team, general).Tank))
+            (!general->IsInCombat() && !botAI->IsTank(bot) &&
+             ValleyGroup::AtGeneral(valley, team, general).Room.Tanks > 0))
             return false;
 
         MovementPriority const priority =
@@ -2533,7 +2596,7 @@ bool ValleyGeneralAction::Execute(Event /*event*/)
     }
 
     // Both generals reset beyond 50 yards. Let a nearby tank start the pull inside the room.
-    if (!general->IsInCombat() && !botAI->IsTank(bot) && ValleyGroup::AtGeneral(valley, team, general).Tank)
+    if (!general->IsInCombat() && !botAI->IsTank(bot) && ValleyGroup::AtGeneral(valley, team, general).Room.Tanks > 0)
         return false;
 
     uint32 const entry = general->GetEntry();
@@ -3574,9 +3637,11 @@ bool BGTactics::selectObjective(bool reset)
             {
                 auto const& group = ValleyGroup::AtGeneral(av, team, enemyBoss);
                 bool const stalled = group.Assembled && av->GetStartTime() - group.Assembled >= 45 * IN_MILLISECONDS;
-                if (stableRoll(12, 100) < (stalled && !bossGroupReady() ? 50u : 25u))
+                bool const needTowers = group.Marshals == ValleyGroup::MarshalCount || stalled;
+                if (!bossGroupReady() && stableRoll(12, 100) < (needTowers ? 50u : 25u))
                     for (auto const& [nodeId, goId] : attackObjectives)
-                        if ((nodeId == group.Posts[1].Node || nodeId == group.Posts[2].Node) &&
+                        if ((nodeId == group.Posts[1].Node || nodeId == group.Posts[2].Node ||
+                             (needTowers && nodeId >= BG_AV_NODES_DUNBALDAR_SOUTH)) &&
                             av->GetAVNodeInfo(nodeId).State == POINT_CONTROLLED)
                         {
                             BgObjective = bg->GetBGObject(goId);
@@ -3594,13 +3659,7 @@ bool BGTactics::selectObjective(bool reset)
                                                                      : BG_AV_OBJECT_FLAG_H_FROSTWOLF_HUT);
                 else
                 {
-                    auto const& group = ValleyGroup::AtGeneral(av, team, enemyBoss);
-                    bool const stalled =
-                        group.Assembled && av->GetStartTime() - group.Assembled >= 45 * IN_MILLISECONDS;
-                    Position const& rally = team == TEAM_HORDE ? AV_BOSS_WAIT_H : AV_BOSS_WAIT_A;
-                    Position const& goal = stalled && av->GetAVNodeInfo(lastGY).State == POINT_ASSAULTED
-                                               ? AVNodeMovementTargets.at(lastGY).pos
-                                               : rally;
+                    Position const& goal = team == TEAM_HORDE ? AV_BOSS_WAIT_H : AV_BOSS_WAIT_A;
                     pos.Set(goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ(), bot->GetMapId());
                     posMap["bg objective"] = pos;
                     return true;
