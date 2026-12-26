@@ -33,10 +33,10 @@ namespace
 {
 constexpr float PierX = 2500.0f;
 constexpr float BeachX = 1650.0f;
-constexpr float EscortRange = 140.0f;
+constexpr float EscortRange = 205.0f;
 constexpr float EscortLeash = 25.0f;
-constexpr float EscortMountRange = 45.0f;
-constexpr float EscortPreference = 20.0f;
+constexpr float EscortMountRange = 28.0f;
+constexpr float EscortPreference = 12.0f;
 constexpr float PickupRange = 40.0f;
 constexpr uint32 ChargeItem = 39213;
 constexpr uint32 ChargeAura = 52418;
@@ -67,7 +67,14 @@ Unit* InterceptTarget(Player* guard, Creature* engine)
     if (engine->getAttackers().empty() || (victim && victim->GetVictim() == guard) || PlayerbotAI::IsHeal(guard))
         return nullptr;
 
-    return IsleSiege::EscortThreat(guard, engine);
+    if (guard->GetExactDist(engine) > EscortLeash)
+        return nullptr;
+    Unit* target = IsleSiege::EscortThreat(guard, engine);
+    if (target && engine->GetExactDist(target) > EscortLeash &&
+        (!PlayerbotAI::IsRanged(guard, true) || guard->GetExactDist(target) > 30.0f))
+        return nullptr;
+
+    return target;
 }
 
 struct Order
@@ -269,47 +276,14 @@ struct StrandPlan final : DataMap::Base
                 if (GameObject* flag = bg.GetBGObject(Flags[i]); Clickable(flag))
                     assign(flag, true, 165.0f, true);
 
-        // Leave the driver and banner assignments intact. One nearby infantry escort per occupied engine.
-        // Give priority only to guards who can intercept without leaving their vehicle group.
-        auto escort = [&](Creature* engine, Player* driver, bool intercept)
+        // Rank pairs together so a distant engine cannot take the guard already next to another driver.
+        struct Pair
         {
-            ObjectGuid const guid = engine->GetGUID();
-            uint32 const lane = Front(driver);
-            float bestScore = EscortRange;
-            Player* best = nullptr;
-            for (Player* member : candidates)
-            {
-                ObjectGuid const id = member->GetGUID();
-                if (member->GetTeamId() != state.attackers || orders.contains(id) || Front(member) != lane)
-                    continue;
-
-                float const distance = member->GetExactDist(engine);
-                if (distance >= EscortRange || ((intercept || member->IsInCombat()) && distance > EscortLeash))
-                    continue;
-
-                if (intercept && !InterceptTarget(member, engine))
-                    continue;
-
-                // Keep a nearby escort when two engines pass each other on the same route.
-                auto const last = previous.find(id);
-                float score = distance;
-                if (last != previous.end() && last->second.escort)
-                    score += last->second.escort == guid ? -EscortPreference : EscortPreference;
-
-                if (score < bestScore)
-                {
-                    best = member;
-                    bestScore = score;
-                }
-            }
-            if (!best)
-                return false;
-
-            orders[best->GetGUID()].escort = guid;
-            return true;
+            float cost;
+            ObjectGuid guard;
+            ObjectGuid engine;
         };
-
-        std::vector<std::pair<Creature*, Player*>> remaining;
+        std::vector<Pair> pairs;
         for (ObjectGuid const& guid : engines)
         {
             Creature* engine = bg.GetBgMap()->GetCreature(guid);
@@ -318,11 +292,43 @@ struct StrandPlan final : DataMap::Base
             if (!driver || driver->GetTeamId() != state.attackers)
                 continue;
 
-            if (engine->getAttackers().empty() || !escort(engine, driver, true))
-                remaining.emplace_back(engine, driver);
+            uint32 const lane = Front(driver);
+            for (Player* member : candidates)
+            {
+                ObjectGuid const id = member->GetGUID();
+                if (member->GetTeamId() != state.attackers || orders.contains(id) || Front(member) != lane)
+                    continue;
+                float const distance = member->GetExactDist(engine);
+                if (distance >= EscortRange ||
+                    (distance > EscortLeash &&
+                     (member->IsInCombat() || member->GetVictim() || member->IsNonMeleeSpellCast(false))))
+                    continue;
+
+                auto const last = previous.find(id);
+                float cost = distance;
+                if (last != previous.end() && last->second.escort == guid)
+                    cost -= EscortPreference;
+                if (distance < 20.0f)
+                    cost -= 25.0f;
+                if (InterceptTarget(member, engine))
+                    cost -= 60.0f;
+                else if (!engine->getAttackers().empty())
+                    cost -= 10.0f;
+
+                pairs.push_back({cost, id, guid});
+            }
         }
-        for (auto const& [engine, driver] : remaining)
-            escort(engine, driver, false);
+
+        std::ranges::sort(pairs, {}, &Pair::cost);
+        std::vector<ObjectGuid> covered;
+        for (Pair const& pair : pairs)
+        {
+            if (orders.contains(pair.guard) || std::ranges::find(covered, pair.engine) != covered.end())
+                continue;
+
+            orders[pair.guard].escort = pair.engine;
+            covered.push_back(pair.engine);
+        }
 
         for (uint32 i = BG_SA_GUN_1; i <= BG_SA_GUN_10; ++i)
             if (!breached[i / 2])
@@ -608,6 +614,14 @@ bool StrandAction::Escort(Creature* engine)
 
     if (bot->GetVictim() || botAI->GetState() == BOT_STATE_COMBAT || bot->IsInCombat())
         return false;
+
+    // Stop an old objective route instead of passing the engine while waiting for the next survey.
+    if (bot->GetExactDist(engine) <= 8.0f)
+    {
+        if (bot->isMoving() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
+            bot->StopMoving();
+        return true;
+    }
 
     // A foot soldier cannot close a long gap at the same speed as a demolisher.
     if (!bot->IsMounted() && bot->GetExactDist(engine) > EscortMountRange &&
