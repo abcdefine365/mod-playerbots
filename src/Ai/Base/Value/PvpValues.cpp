@@ -162,7 +162,7 @@ struct WarsongGuardPair final : DataMap::Base
         HomeState = home;
         // Leave at least one survivor free to retrieve the home flag.
         size_t limit = home == BG_WS_FLAG_STATE_ON_PLAYER && roster.size() < 3 ? 1 : 2;
-        bool hasCover = false;
+        size_t nearbyGuards = 0;
         std::vector<std::pair<float, ObjectGuid>> ranked;
         for (ObjectGuid guid : roster)
         {
@@ -178,7 +178,8 @@ struct WarsongGuardPair final : DataMap::Base
             float const distance = member->GetExactDist(carrier);
             bool const onDuty = same && std::ranges::find(Guards, guid) != Guards.end();
             bool const nearby = distance <= 25.0f && member->IsWithinLOSInMap(carrier);
-            hasCover |= nearby;
+            if (nearby)
+                ++nearbyGuards;
             // Prefer actual contact. A runner ahead of the carrier can meet it sooner than one trailing it.
             float const direction = carrier->GetTeamId() == TEAM_ALLIANCE ? 1.0f : -1.0f;
             float const lead = direction * (member->GetPositionX() - carrier->GetPositionX());
@@ -193,8 +194,9 @@ struct WarsongGuardPair final : DataMap::Base
                 cost -= 10.0f;
             ranked.emplace_back(cost - (onDuty ? 18.0f : 0.0f), guid);
         }
-        // A temporary third responder returns to normal duties once a guard reaches the carrier.
-        if (!hasCover && roster.size() >= 6)
+        // Do not recall relief as soon as one fighter reaches an exposed midfield crossing.
+        bool const midfield = carrier->GetPositionX() >= 1100.0f && carrier->GetPositionX() <= 1350.0f;
+        if (roster.size() >= 6 && (!nearbyGuards || (midfield && nearbyGuards < 2)))
             limit = 3;
         std::sort(ranked.begin(), ranked.end());
 
@@ -216,6 +218,18 @@ struct WarsongGuardPair final : DataMap::Base
             chosen.push_back(guid);
             if (chosen.size() == limit)
                 break;
+        }
+
+        // Rank determines membership. Preserve the follow angle of every retained escort when
+        // possible, since changing its index cancels the active follow movement.
+        if (same)
+        {
+            for (size_t i = 0; i < std::min(Guards.size(), chosen.size()); ++i)
+            {
+                auto const retained = std::ranges::find(chosen, Guards[i]);
+                if (retained != chosen.end())
+                    std::swap(chosen[i], *retained);
+            }
         }
 
         if (same && Guards != chosen)
