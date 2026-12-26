@@ -21,6 +21,7 @@
 #include "Map.h"
 #include "MotionMaster.h"
 #include "MovementTypedefs.h"
+#include "ObjectAccessor.h"
 #include "Playerbots.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
@@ -33,7 +34,7 @@ namespace
 {
 constexpr float PierX = 2500.0f;
 constexpr float BeachX = 1650.0f;
-constexpr float EscortRange = 205.0f;
+constexpr float EscortRange = 160.0f;
 constexpr float EscortLeash = 25.0f;
 constexpr float EscortMountRange = 28.0f;
 constexpr float EscortPreference = 12.0f;
@@ -67,7 +68,7 @@ Unit* InterceptTarget(Player* guard, Creature* engine)
     if (engine->getAttackers().empty() || (victim && victim->GetVictim() == guard) || PlayerbotAI::IsHeal(guard))
         return nullptr;
 
-    if (guard->GetExactDist(engine) > EscortLeash)
+    if (guard->GetExactDist(engine) > 45.0f)
         return nullptr;
     Unit* target = IsleSiege::EscortThreat(guard, engine);
     if (target && engine->GetExactDist(target) > EscortLeash &&
@@ -82,6 +83,7 @@ struct Order
     ObjectGuid vehicle;
     ObjectGuid flag;
     ObjectGuid escort;
+    ObjectGuid rendezvous;
 };
 
 struct StrandPlan final : DataMap::Base
@@ -283,12 +285,19 @@ struct StrandPlan final : DataMap::Base
             ObjectGuid guard;
             ObjectGuid engine;
         };
+        std::map<ObjectGuid, ObjectGuid> boarding;
+        for (auto const& [id, order] : orders)
+            if (order.vehicle)
+                boarding.emplace(order.vehicle, id);
+
         std::vector<Pair> pairs;
         for (ObjectGuid const& guid : engines)
         {
             Creature* engine = bg.GetBgMap()->GetCreature(guid);
             Unit* seat = engine && engine->GetVehicleKit() ? engine->GetVehicleKit()->GetPassenger(0) : nullptr;
             Player* driver = seat ? seat->ToPlayer() : nullptr;
+            if (!seat && engine && boarding.contains(guid) && Available(engine))
+                driver = ObjectAccessor::GetPlayer(bg.GetBgMap(), boarding.at(guid));
             if (!driver || driver->GetTeamId() != state.attackers)
                 continue;
 
@@ -299,19 +308,20 @@ struct StrandPlan final : DataMap::Base
                 if (member->GetTeamId() != state.attackers || orders.contains(id) || Front(member) != lane)
                     continue;
                 float const distance = member->GetExactDist(engine);
-                if (distance >= EscortRange ||
-                    (distance > EscortLeash &&
+                bool const intercept = seat && distance <= 45.0f && InterceptTarget(member, engine);
+                if (distance >= EscortRange || (!seat && (distance > 75.0f || member->IsInCombat())) ||
+                    (distance > EscortLeash && !intercept &&
                      (member->IsInCombat() || member->GetVictim() || member->IsNonMeleeSpellCast(false))))
                     continue;
 
                 auto const last = previous.find(id);
-                float cost = distance;
-                if (last != previous.end() && last->second.escort == guid)
+                float cost = distance + (seat ? 0.0f : 15.0f);
+                if (last != previous.end() && (last->second.escort == guid || last->second.rendezvous == guid))
                     cost -= EscortPreference;
                 if (distance < 20.0f)
                     cost -= 25.0f;
-                if (InterceptTarget(member, engine))
-                    cost -= 60.0f;
+                if (intercept)
+                    cost -= 95.0f;
                 else if (!engine->getAttackers().empty())
                     cost -= 10.0f;
 
@@ -326,7 +336,10 @@ struct StrandPlan final : DataMap::Base
             if (orders.contains(pair.guard) || std::ranges::find(covered, pair.engine) != covered.end())
                 continue;
 
-            orders[pair.guard].escort = pair.engine;
+            if (boarding.contains(pair.engine))
+                orders[pair.guard].rendezvous = pair.engine;
+            else
+                orders[pair.guard].escort = pair.engine;
             covered.push_back(pair.engine);
         }
 
@@ -714,6 +727,13 @@ bool StrandAction::Execute(Event /*event*/)
             return true;
         if (itr->second.flag && Interact(bot->GetMap()->GetGameObject(itr->second.flag)))
             return true;
+        // Meet a reserved driver at the depot without boarding or counting the order as an occupied escort.
+        if (itr->second.rendezvous && !bot->HasAura(ChargeAura) && !bot->IsInCombat() && !bot->GetVictim())
+        {
+            Creature* engine = bot->GetMap()->GetCreature(itr->second.rendezvous);
+            if (engine && engine->IsFriendlyTo(bot) && Available(engine))
+                return Approach(engine->GetPosition(), 5.0f);
+        }
         if (itr->second.escort && !bot->HasAura(ChargeAura))
             return Escort(bot->GetMap()->GetCreature(itr->second.escort));
     }
