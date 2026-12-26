@@ -83,6 +83,7 @@ constexpr float BombClearance = 15.0f;
 constexpr uint32 EscortCount = 3;
 constexpr float GateDefenceRange = 70.0f;
 constexpr float EscortRange = 85.0f;
+constexpr float EscortLeash = 25.0f;
 constexpr float InterceptRange = 35.0f;
 
 bool IsSiegeVehicle(Unit* base)
@@ -745,6 +746,7 @@ private:
     {
         uint32 const now = island->GetStartTime();
         _next = now + RefreshInterval;
+        auto const previousEscorts = std::move(_escorts);
         _escorts.clear();
         _intercepts.clear();
         _supplies.clear();
@@ -879,7 +881,7 @@ private:
         if (!convoy.empty() || !attackers.empty())
             std::erase_if(infantry,
                           [&gates](Player* foot) { return InEnemyCourtyard(foot, gates[0], gates[1], gates[2]); });
-        AssignEscorts(infantry, convoy);
+        AssignEscorts(infantry, convoy, previousEscorts);
         if (!attackers.empty() && !IsKeepOpen(island, team) &&
             !IsKeepOpen(island, team == TEAM_ALLIANCE ? TEAM_HORDE : TEAM_ALLIANCE))
             AssignInterceptors(infantry, attackers);
@@ -974,7 +976,8 @@ private:
         }
     }
 
-    void AssignEscorts(std::vector<Player*> const& infantry, std::vector<Unit*> const& convoy)
+    void AssignEscorts(std::vector<Player*> const& infantry, std::vector<Unit*> const& convoy,
+                       std::map<ObjectGuid, ObjectGuid> const& previous)
     {
         if (convoy.empty())
             return;
@@ -991,6 +994,7 @@ private:
             if (_supplies.contains(foot->GetGUID()) || foot->GetTransport() || PlayerHasFlag::IsCapturingFlag(foot))
                 continue;
 
+            auto const last = previous.find(foot->GetGUID());
             float score = EscortRange;
             Unit* protect = nullptr;
             for (Unit* base : convoy)
@@ -1000,13 +1004,17 @@ private:
                     continue;
 
                 // Idle escorts can follow. An occupied fighter must be able to counterattack now.
-                bool const threat = IsleSiege::EscortThreat(foot, base) != nullptr;
-                if (!threat && foot->IsInCombat())
+                Unit* enemy = IsleSiege::EscortThreat(foot, base);
+                bool const threat = enemy && range <= EscortLeash && base->IsWithinDistInMap(enemy, EscortLeash);
+                if (!threat && foot->IsInCombat() && range > EscortLeash)
                     continue;
 
                 bool const glaive =
                     base->GetEntry() == NPC_GLAIVE_THROWER_A || base->GetEntry() == NPC_GLAIVE_THROWER_H;
-                float const cost = range - (glaive ? 25.0f : 0.0f) - (threat ? 35.0f : 0.0f);
+                bool const continuing =
+                    last != previous.end() && last->second == base->GetGUID() && range <= EscortLeash;
+                float const cost =
+                    range - (glaive ? 15.0f : 0.0f) - (threat ? 35.0f : 0.0f) - (continuing ? 12.0f : 0.0f);
                 if (cost < score)
                 {
                     score = cost;
@@ -2430,7 +2438,9 @@ bool IsleEscortAction::Execute(Event /*event*/)
         !vehicle->GetVehicleKit()->GetPassenger(0) || !bot->IsWithinDistInMap(vehicle, EscortRange))
         return false;
 
-    if (Unit* nearest = IsleSiege::EscortThreat(bot, vehicle))
+    // Meet close attackers at the vehicle. Do not chase a ranged attacker away from the convoy.
+    if (Unit* nearest = IsleSiege::EscortThreat(bot, vehicle);
+        nearest && bot->IsWithinDistInMap(vehicle, EscortLeash) && vehicle->IsWithinDistInMap(nearest, EscortLeash))
     {
         if (bot->GetVictim() == nearest || AI_VALUE(Unit*, "current target") == nearest)
             return false;
@@ -2453,10 +2463,14 @@ bool IsleEscortAction::Execute(Event /*event*/)
     if (bot->IsInCombat() || botAI->GetState() == BOT_STATE_COMBAT)
         return false;
 
-    if (bot->IsWithinDistInMap(vehicle, 12.0f))
+    if (bot->IsWithinDistInMap(vehicle, 9.0f))
         return true;
 
-    return MoveNear(vehicle, 6.0f, MovementPriority::MOVEMENT_COMBAT) || bot->isMoving();
+    if (!bot->IsMounted() && !bot->GetVictim() && bot->GetExactDist(vehicle) > 35.0f &&
+        botAI->DoSpecificAction("check mount state", Event(), true))
+        return true;
+
+    return MoveNear(vehicle, 5.0f, MovementPriority::MOVEMENT_COMBAT) || bot->isMoving();
 }
 
 bool IsleInterceptAction::isUseful()
