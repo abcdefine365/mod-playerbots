@@ -1732,9 +1732,13 @@ struct BannerGuards final : DataMap::Base
                     if (!friendly(point, member->GetTeamId()))
                         continue;
                     float const range = member->GetExactDist(center(point));
-                    if (range > radius)
+                    bool const incumbent = plan->guards[point] == member->GetGUID();
+                    float const limit = incumbent && bg->ToBattlegroundAB() ? radius + 20.0f : radius;
+                    if (range > limit)
                         continue;
-                    float const cost = range - (plan->guards[point] == member->GetGUID() ? 20.0f : 0.0f);
+                    // A runner still outside the banner circle cannot relieve a guard already on post.
+                    float const onPost = bg->ToBattlegroundAB() && range < 25.0f ? radius : 0.0f;
+                    float const cost = range - (incumbent ? 20.0f : 0.0f) - onPost;
                     if (cost < distance[point])
                     {
                         chosen[point] = member->GetGUID();
@@ -1742,6 +1746,11 @@ struct BannerGuards final : DataMap::Base
                     }
                 }
             }
+            if (bg->ToBattlegroundAB())
+                for (uint32 i = 0; i < Count; ++i)
+                    if (chosen[i] && chosen[i] != plan->guards[i])
+                        LOG_DEBUG("playerbots", "Basin {}: post {} guard change replacement {}", bg->GetInstanceID(), i,
+                                  bool(plan->guards[i]));
             plan->guards = chosen;
         }
         // A flag may have changed hands between refreshes.
@@ -3145,7 +3154,15 @@ bool BGTactics::Execute(Event /*event*/)
                                                                            BasinBanner, friendly))
         {
             if (bot->GetExactDist(*post) <= 10.0f)
-                return false;
+            {
+                // The guard may still have the old attack route after a capture or handoff.
+                if (bot->isMoving() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
+                {
+                    bot->GetMotionMaster()->Clear();
+                    bot->StopMoving();
+                }
+                return true;
+            }
             return MoveNear(bot->GetMapId(), post->GetPositionX(), post->GetPositionY(), post->GetPositionZ(), 4.0f);
         }
 
