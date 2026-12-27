@@ -589,19 +589,17 @@ public:
         // the same rows by primary key first. On the default single character worker, a FIFO
         // marker completes after those writes, including the last one already off the queue.
         // With more workers this only drains the queue, not every in-flight transaction.
-        auto const start = std::chrono::steady_clock::now();
+        // The game clock no longer advances after the last world update.
+        using ShutdownClock = std::chrono::steady_clock;
+        auto const start = ShutdownClock::now();
+        bool succeeded = false;
         auto marker = CharacterDatabase.AsyncQuery("SELECT 1");
-        marker.WithCallback(
-            [](QueryResult result)
-            {
-                if (!result)
-                    LOG_ERROR("playerbots", "Character database shutdown marker failed");
-            });
+        marker.WithCallback([&succeeded](QueryResult result) { succeeded = bool(result); });
         try
         {
             while (!marker.InvokeIfReady())
             {
-                if (std::chrono::steady_clock::now() - start >= std::chrono::seconds(10))
+                if (ShutdownClock::now() - start >= std::chrono::seconds(10))
                 {
                     LOG_ERROR("playerbots", "Character database shutdown marker timed out with {} queued tasks",
                               CharacterDatabase.QueueSize());
@@ -615,9 +613,13 @@ public:
             LOG_ERROR("playerbots", "Character database shutdown marker abandoned: {}", error.what());
             return;
         }
-        LOG_INFO(
-            "playerbots", "Character database shutdown marker completed after {} ms",
-            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
+        if (!succeeded)
+        {
+            LOG_ERROR("playerbots", "Character database shutdown marker failed");
+            return;
+        }
+        LOG_INFO("playerbots", "Character database shutdown marker completed after {} ms",
+                 std::chrono::duration_cast<std::chrono::milliseconds>(ShutdownClock::now() - start).count());
     }
 };
 
