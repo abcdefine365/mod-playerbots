@@ -697,6 +697,17 @@ bool RejoinPinnacle(PlayerbotAI* ai, Player* tank)
         (instance->GetData(0) != DONE && (tank->GetPositionX() > 420.0f || tank->GetPositionY() > -305.0f)))
         return false;
 
+    // A survivor can be halfway up Svala's stairs when the tank returns from a wipe.
+    // Retrace the entrance corridor until the tank is close enough for normal following.
+    if (tank->GetExactDist(584.1f, -328.0f, 110.1f) < 32.0f && bot->GetPositionY() > -470.0f)
+    {
+        if (bot->GetPositionX() < 318.0f)
+            return DungeonGuide::WalkStep(bot, {327.7f, -246.0f, 105.0f});
+        if (bot->GetPositionX() < 460.0f)
+            return DungeonGuide::WalkStep(bot, {467.4f, -256.9f, 104.9f});
+        return false;
+    }
+
     return PinnacleDetour(bot, *instance);
 }
 
