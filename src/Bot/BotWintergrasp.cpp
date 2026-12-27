@@ -1244,12 +1244,17 @@ bool LeavesWestWall(Player* player)
         player->movespline->Finalized() || player->HasUnitMovementFlag(MOVEMENTFLAG_FALLING))
         return false;
 
+    // Chase generators can issue short segments without exposing the complete detour.
+    // On the low west road all valid guard and workshop orders turn back toward the keep or south.
+    auto const next = player->movespline->CurrentDestination();
+    if (x > 5250.0f && y > 2970.0f && next.x > x && next.y > y)
+        return true;
+
     auto const& spline = player->movespline->_Spline();
     for (int32 i = player->movespline->_currentSplineIdx() + 1; i <= spline.last(); ++i)
     {
         auto const& point = spline.getPoint(i);
-        if (point.x > 5400.0f && point.y > 3150.0f &&
-            player->GetMap()->GetZoneId(player->GetPhaseMask(), point.x, point.y, point.z) != WintergraspZone)
+        if (point.x > 5340.0f && point.y > 3100.0f && point.z < 425.0f && point.x > x && point.y > y)
             return true;
     }
     return false;
@@ -1263,14 +1268,6 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
         return;
 
     bool const defending = field.GetDefenderTeam() == player->GetTeamId();
-    if (defending && player->isMoving() && LeavesWestWall(player))
-    {
-        LOG_DEBUG("playerbots", "Wintergrasp: cancel west wall detour for {}", player->GetGUID().ToString());
-        player->GetMotionMaster()->Clear();
-        player->StopMoving();
-        war.nextMove.erase(player->GetGUID());
-    }
-
     // The normal AI cache already restricts candidates to the local grid. Never scan the opposing roster.
     GuardAttack engage(ai);
     bool const guard = duty == Duty::Guard || duty == Duty::Bridge;
@@ -1634,6 +1631,22 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
                 DriveVehicle(*field, player, now, objective, tower, alarm);
                 FireVehicleWeapon(*field, player, target);
                 continue;
+            }
+            // A lingering chase can keep the combat engine active after the player has left combat.
+            // Recover before selecting another task, including construction and cannon duty.
+            if (defending && !player->IsInCombat() && !player->IsInFlight() && !player->GetTransport() &&
+                !player->IsNonMeleeSpellCast(false) && LeavesWestWall(player))
+            {
+                PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
+                if (ai->CanMove())
+                {
+                    LOG_DEBUG("playerbots", "Wintergrasp: cancel west wall detour for {}", guid.ToString());
+                    if (ai->GetState() == BOT_STATE_COMBAT)
+                        DropTargetAction(ai).Execute(Event());
+                    player->GetMotionMaster()->Clear();
+                    player->StopMoving();
+                    war.nextMove.erase(guid);
+                }
             }
             if (objective && objective->GetEntry() != SouthGate && runners && (unlocked || order.builder != guid))
             {
