@@ -204,9 +204,7 @@ struct StrandPlan final : DataMap::Base
                      !ai->IsHeal(member) && Front(member) == BG_SA_TITAN_RELIC && member->GetExactDist(relic) < 85.0f)
                 finishers.emplace_back(member->GetExactDist(relic), member->GetGUID());
 
-            // A charge left over from the first round must not exclude a defender from cannon duty.
-            if (member->IsAlive() && !member->GetVehicle() && !member->GetTransport() &&
-                (member->GetTeamId() != state.attackers || !member->HasAura(ChargeAura)))
+            if (member->IsAlive() && !member->GetVehicle() && !member->GetTransport())
                 candidates.push_back(member);
         }
 
@@ -245,6 +243,9 @@ struct StrandPlan final : DataMap::Base
                     continue;
                 if (attacker)
                 {
+                    // Preserve the charge for the gate. Defenders with residual charges can still man guns.
+                    if (member->HasAura(ChargeAura))
+                        continue;
                     uint32 const gate = Front(member);
                     if (gate != BG_SA_TITAN_RELIC && target->GetPositionX() < BG_SA_ObjSpawnlocs[gate][0] - 6.0f)
                         continue;
@@ -356,6 +357,17 @@ struct StrandPlan final : DataMap::Base
                 if (member->GetTeamId() != state.attackers || orders.contains(id) || Front(member) != lane)
                     continue;
                 float const distance = member->GetExactDist(engine);
+                // A sapper can protect a passing driver on the same approach. Never wait at a
+                // depot, ride back to a rear wave or interrupt the final run to place a charge.
+                if (member->HasAura(ChargeAura))
+                {
+                    if (!seat || !engine->isMoving() || distance > 45.0f ||
+                        engine->GetPositionX() > member->GetPositionX() + 8.0f)
+                        continue;
+                    GameObject* gate = bg.GetBGObject(lane);
+                    if (!gate || member->GetExactDist(gate) <= 40.0f)
+                        continue;
+                }
                 auto const last = previous.find(id);
                 bool const following =
                     last != previous.end() && (last->second.escort == guid || last->second.rendezvous == guid);
@@ -838,8 +850,15 @@ bool StrandAction::Execute(Event /*event*/)
             if (engine && engine->IsFriendlyTo(bot) && Available(engine))
                 return Approach(engine->GetPosition(), 5.0f);
         }
-        if (itr->second.escort && !bot->HasAura(ChargeAura))
-            return Escort(bot->GetMap()->GetCreature(itr->second.escort));
+        if (itr->second.escort)
+        {
+            Creature* engine = bot->GetMap()->GetCreature(itr->second.escort);
+            if (!bot->HasAura(ChargeAura))
+                return Escort(engine);
+            if (engine && engine->isMoving() && bot->GetExactDist(objective) > 40.0f &&
+                engine->GetPositionX() <= bot->GetPositionX() + 8.0f && Escort(engine))
+                return true;
+        }
     }
 
     if (attacking && front == BG_SA_TITAN_RELIC &&
