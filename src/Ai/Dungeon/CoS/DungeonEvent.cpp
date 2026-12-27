@@ -6,6 +6,7 @@
 
 #include "DungeonEvent.h"
 
+#include <algorithm>
 #include <array>
 #include <list>
 #include <vector>
@@ -55,6 +56,37 @@ enum CullingStage : uint32
     FinalGate = 10,
     Finished = 11
 };
+
+bool FollowDistricts(Player* player, Position const& destination)
+{
+    if (player->GetMapId() != MAP_THE_CULLING_OF_STRATHOLME || player->GetExactDist(&destination) < 100.0f)
+        return false;
+
+    InstanceScript* instance = player->GetInstanceScript();
+    uint32 const stage = instance ? instance->GetData(0) : FindCrates;
+    if (stage < CityGate)
+        return false;
+
+    // The cave mouth faces away from the city. A single path to the far end of the instance
+    // can fail at the entrance and leave a returning player walking into the cave wall.
+    static Position const road[] = {
+        {1431.1f, 556.9f, 36.7f},   {1468.4f, 517.6f, 34.8f},   {1542.9f, 564.7f, 90.4f},   {1571.0f, 669.7f, 102.9f},
+        {1629.0f, 807.4f, 120.2f},  {1695.0f, 955.1f, 120.4f},  {1737.1f, 1110.6f, 141.9f}, {1789.0f, 1263.5f, 139.8f},
+        {1946.3f, 1289.9f, 145.7f}, {2047.1f, 1288.5f, 142.9f}, {2193.2f, 1224.8f, 137.7f}, {2365.5f, 1195.0f, 132.0f},
+        {2426.1f, 1214.6f, 134.0f}, {2445.2f, 1196.9f, 147.3f}, {2411.6f, 1189.3f, 148.1f}, {2427.3f, 1120.9f, 148.1f},
+        {2485.0f, 1113.9f, 149.9f}, {2540.5f, 1129.1f, 130.9f}, {2555.0f, 1220.3f, 125.8f}, {2507.9f, 1330.2f, 132.4f},
+        {2453.8f, 1415.2f, 129.8f}, {2364.1f, 1391.9f, 131.1f}};
+    // Do not lead wave pulls through the town hall or past the bookcase before Arthas opens it.
+    std::span<Position const> const unlocked(road, stage >= LastCity ? std::size(road) : stage >= TownHall ? 16 : 12);
+    auto closest = [&](Position const& point)
+    {
+        return std::min_element(unlocked.begin(), unlocked.end(), [&](Position const& a, Position const& b)
+                                { return point.GetExactDist(&a) < point.GetExactDist(&b); });
+    };
+    auto const here = closest(player->GetPosition());
+    auto const goal = closest(destination);
+    return here + 1 < goal && DungeonGuide::WalkStep(player, *(here + 1));
+}
 
 bool IsOfferedStep(Creature const& npc, GossipMenu const& menu, uint32 index, GossipMenuItem const& item, uint32 stage)
 {
@@ -272,7 +304,7 @@ private:
         if (bot->GetExactDist(&point) <= radius)
             return true;
 
-        if (!bot->isMoving() && botAI->CanMove())
+        if (!bot->isMoving() && botAI->CanMove() && !FollowDistricts(bot, point))
             DungeonGuide::WalkStep(bot, point);
 
         return false;
@@ -356,6 +388,13 @@ private:
     }
 };
 }  // namespace
+
+bool Rejoin(PlayerbotAI* ai, Player* tank)
+{
+    Player* bot = ai ? ai->GetBot() : nullptr;
+    return bot && tank && bot != tank && bot->IsInMap(tank) && bot->GetGroup() && bot->GetGroup() == tank->GetGroup() &&
+           !bot->GetVehicle() && FollowDistricts(bot, tank->GetPosition());
+}
 
 std::span<Landmark const> Route(Player* player)
 {

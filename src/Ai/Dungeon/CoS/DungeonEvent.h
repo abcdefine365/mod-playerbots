@@ -18,6 +18,9 @@ namespace DungeonEvent
 {
 std::span<Landmark const> Route(Player* player);
 
+// Rejoin a distant escort after returning through the instance entrance.
+bool Rejoin(PlayerbotAI* ai, Player* tank);
+
 // Only the autonomous party's ready tank should call this. True holds the route during an event.
 bool Update(PlayerbotAI* ai);
 }  // namespace DungeonEvent

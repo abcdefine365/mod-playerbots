@@ -1163,6 +1163,10 @@ bool Update(PlayerbotAI* ai)
             DungeonKeys::FollowBridge(ai, tank))
             return true;
 
+        if (state.Control == Mode::Active && bot->GetMapId() == MAP_THE_CULLING_OF_STRATHOLME &&
+            DungeonEvent::Rejoin(ai, tank))
+            return true;
+
         // Near Market Row the mesh can project a follower onto the opposite side of the street clutter.
         // Rejoin on the road instead of repeatedly asking for the tank's obstructed position.
         if (bot->GetMapId() == MAP_THE_CULLING_OF_STRATHOLME && !bot->GetVehicle() &&
