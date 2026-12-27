@@ -14,6 +14,7 @@
 
 #include "Battlefield.h"
 #include "BattlefieldMgr.h"
+#include "BattlefieldWG.h"
 #include "Battleground.h"
 #include "ChooseTargetActions.h"
 #include "Config.h"
@@ -33,6 +34,7 @@
 #include "Playerbots.h"
 #include "RandomPlayerbotMgr.h"
 #include "ScriptedGossip.h"
+#include "Vehicle.h"
 #include "WintergraspSeats.h"
 #include "World.h"
 #include "WorldPacket.h"
@@ -67,6 +69,14 @@ struct Trip
     time_t deadline;
 };
 
+struct WorkshopOrder
+{
+    ObjectGuid builder;
+    ObjectGuid engineer;
+    time_t deadline = 0;
+    time_t next = 0;
+};
+
 struct War
 {
     time_t recruitAfter = 0;
@@ -74,6 +84,7 @@ struct War
     std::map<ObjectGuid, time_t> retryAfter;
     std::map<ObjectGuid, time_t> leaving;
     std::map<ObjectGuid, time_t> nextMove;
+    std::array<WorkshopOrder, PVP_TEAMS_COUNT> orders{};
 };
 
 uint32 targetPerTeam = 0;
@@ -102,16 +113,11 @@ bool CanVolunteer(Player* player)
            !player->IsNonMeleeSpellCast(false) && Autonomous(player);
 }
 
-bool AskRecruiter(Player* player, Recruiter const& npc)
+bool SelectOption(Player* player, ObjectGuid guid, uint32 action)
 {
-    if (player->GetMapId() != MAP_NORTHREND)
+    if (!player->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_GOSSIP))
         return false;
 
-    Creature* recruiter = player->FindNearestCreature(npc.entry, INTERACTION_DISTANCE);
-    if (!recruiter || !player->GetNPCIfCanInteractWith(recruiter->GetGUID(), UNIT_NPC_FLAG_GOSSIP))
-        return false;
-
-    ObjectGuid const guid = recruiter->GetGUID();
     WorldPacket hello(CMSG_GOSSIP_HELLO);
     hello << guid;
     player->GetSession()->HandleGossipHelloOpcode(hello);
@@ -123,12 +129,11 @@ bool AskRecruiter(Player* player, Recruiter const& npc)
     // Selection can clear the menu. Copy the chosen index before calling the session.
     auto const& choices = menu.GetMenuItems();
     auto const it = std::find_if(choices.begin(), choices.end(),
-                                 [](auto const& option)
+                                 [action](auto const& option)
                                  {
                                      auto const& item = option.second;
-                                     return item.Sender == GOSSIP_SENDER_MAIN &&
-                                            item.OptionType == GOSSIP_ACTION_INFO_DEF && !item.IsCoded &&
-                                            !item.BoxMoney;
+                                     return item.Sender == GOSSIP_SENDER_MAIN && item.OptionType == action &&
+                                            !item.IsCoded && !item.BoxMoney;
                                  });
     if (it == choices.end())
         return false;
@@ -137,6 +142,15 @@ bool AskRecruiter(Player* player, Recruiter const& npc)
     select << guid << menu.GetMenuId() << uint32(it->first);
     player->GetSession()->HandleGossipSelectOptionOpcode(select);
     return true;
+}
+
+bool AskRecruiter(Player* player, Recruiter const& npc)
+{
+    if (player->GetMapId() != MAP_NORTHREND)
+        return false;
+
+    Creature* recruiter = player->FindNearestCreature(npc.entry, INTERACTION_DISTANCE);
+    return recruiter && SelectOption(player, recruiter->GetGUID(), GOSSIP_ACTION_INFO_DEF);
 }
 
 bool AcceptOffer(Battlefield& field, Player* player, TeamId team, time_t now)
@@ -258,7 +272,7 @@ struct Front
 
 // Long outdoor paths can exceed the core's point limit. Use bounded sections of the actual mesh.
 // Do not dispatch a shortcut or force an unreachable destination through a destructible wall.
-bool Advance(Player* player, Position const& flag)
+bool Advance(Unit* player, Position const& flag)
 {
     float const distance = player->GetExactDist2d(flag);
     if (distance < 1.0f)
@@ -366,6 +380,140 @@ bool ExitKeep(Player* player)
         return false;
     player->GetMotionMaster()->MoveSplinePath(&stairs, FORCED_MOVEMENT_RUN);
     return true;
+}
+
+struct Fleet
+{
+    uint32 catapults = 0;
+    uint32 demolishers = 0;
+    uint32 engines = 0;
+
+    void Count(Player* player)
+    {
+        Unit* base = player->GetVehicleBase();
+        if (!base || player->GetVehicle()->GetPassenger(0) != player)
+            return;
+
+        switch (base->GetEntry())
+        {
+            case NPC_WINTERGRASP_CATAPULT:
+                ++catapults;
+                break;
+            case NPC_WINTERGRASP_DEMOLISHER:
+                ++demolishers;
+                break;
+            case NPC_WINTERGRASP_SIEGE_ENGINE_ALLIANCE:
+            case NPC_WINTERGRASP_SIEGE_ENGINE_HORDE:
+                ++engines;
+                break;
+        }
+    }
+
+    bool CanBuild(Battlefield& field, TeamId team, uint32 volunteers) const
+    {
+        bool const alliance = team == TEAM_ALLIANCE;
+        uint32 const used = field.GetData(alliance ? BATTLEFIELD_WG_DATA_VEHICLE_A : BATTLEFIELD_WG_DATA_VEHICLE_H);
+        uint32 const limit =
+            field.GetData(alliance ? BATTLEFIELD_WG_DATA_MAX_VEHICLE_A : BATTLEFIELD_WG_DATA_MAX_VEHICLE_H);
+        // Keep infantry at the flags and leave the last build slot available to a human.
+        return used + 1 < limit && used < std::min(6u, volunteers / 3) && field.GetTimer() > 90000;
+    }
+
+    uint32 Option(Player* player) const
+    {
+        if (player->HasAura(SPELL_LIEUTENANT))
+        {
+            if (!demolishers)
+                return GOSSIP_ACTION_INFO_DEF + 1;
+            if (!engines)
+                return GOSSIP_ACTION_INFO_DEF + 2;
+            if (catapults)
+                return GOSSIP_ACTION_INFO_DEF + (demolishers <= engines ? 1 : 2);
+        }
+        else if (catapults || !player->HasAura(SPELL_CORPORAL))
+            return 0;
+        return GOSSIP_ACTION_INFO_DEF;
+    }
+};
+
+// Only one volunteer per team can be on the way to an engineer or waiting for a summon.
+// An order expires if combat interrupts the trip or the workshop changes hands.
+bool BuildVehicle(Player* player, Fleet const& fleet, time_t now)
+{
+    TeamId const team = player->GetTeamId();
+    WorkshopOrder& order = war.orders[team];
+    if (order.next > now || (!order.builder.IsEmpty() && order.builder != player->GetGUID()) || player->GetVehicle() ||
+        player->GetTransport() || player->IsInCombat() || player->IsInFlight() || player->IsNonMeleeSpellCast(false) ||
+        player->IsRooted())
+        return false;
+
+    uint32 const action = fleet.Option(player);
+    if (!action)
+        return false;
+
+    constexpr uint32 gnomishEngineer = 30499;
+    constexpr uint32 goblinMechanic = 30400;
+    uint32 const entry = team == TEAM_ALLIANCE ? gnomishEngineer : goblinMechanic;
+    Creature* engineer = order.engineer.IsEmpty() ? player->FindNearestCreature(entry, 80.0f)
+                                                  : player->GetMap()->GetCreature(order.engineer);
+    if (!engineer || !engineer->IsAlive() || !engineer->InSamePhase(player) || !engineer->IsFriendlyTo(player) ||
+        !player->CanSeeOrDetect(engineer))
+        return false;
+
+    if (order.builder.IsEmpty())
+        order = {player->GetGUID(), engineer->GetGUID(), now + 24, now};
+
+    if (!player->IsWithinDistInMap(engineer, INTERACTION_DISTANCE - 1.0f) || !player->IsWithinLOSInMap(engineer))
+    {
+        if (player->isMoving())
+            return true;
+        if (Advance(player, engineer->GetPosition()))
+            return true;
+
+        order = {};
+        order.next = now + 3;
+        return false;
+    }
+
+    if (player->IsMounted())
+    {
+        WorldPacket cancel(CMSG_CANCEL_MOUNT_AURA);
+        player->GetSession()->HandleCancelMountAuraOpcode(cancel);
+        return true;
+    }
+
+    player->GetMotionMaster()->Clear();
+    player->StopMoving();
+    order = {};
+    order.next = now + 12;
+    // The engineer checks the slot count again. Its spell creates the vehicle and assigns the driver.
+    return SelectOption(player, engineer->GetGUID(), action);
+}
+
+void DriveToWorkshop(Player* player, time_t now)
+{
+    Unit* base = player->GetVehicleBase();
+    if (!base || !base->IsAlive() || base->isMoving() || base->IsRooted() ||
+        player->GetVehicle()->GetPassenger(0) != player)
+        return;
+
+    switch (base->GetEntry())
+    {
+        case NPC_WINTERGRASP_CATAPULT:
+        case NPC_WINTERGRASP_DEMOLISHER:
+        case NPC_WINTERGRASP_SIEGE_ENGINE_ALLIANCE:
+        case NPC_WINTERGRASP_SIEGE_ENGINE_HORDE:
+            break;
+        default:
+            return;
+    }
+
+    auto const flag =
+        std::min_element(WorkshopFlags.begin(), WorkshopFlags.end(), [base](Position const& a, Position const& b)
+                         { return base->GetExactDist2d(a) < base->GetExactDist2d(b); });
+    time_t& retry = war.nextMove[player->GetGUID()];
+    if (now >= retry && base->GetExactDist2d(*flag) > 12.0f)
+        retry = now + (Advance(base, *flag) ? 2 : 6);
 }
 
 void Contest(Battlefield& field, Player* player, Position const& flag, time_t now)
@@ -484,12 +632,17 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
     {
         auto const& roster = field->GetPlayersInWarSet(team);
         std::vector<ObjectGuid> volunteers;
+        Fleet fleet;
         volunteers.reserve(roster.size());
         for (ObjectGuid guid : roster)
         {
             Player* player = GetPlayerBot(guid);
             if (war.leaving.contains(guid) || BotWintergrasp::IsVolunteer(player))
+            {
                 volunteers.push_back(guid);
+                if (Ready(player))
+                    fleet.Count(player);
+            }
         }
         counts[team] = uint32(volunteers.size());
 
@@ -508,6 +661,10 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
 
         // Stable assignments survive death and the unordered roster's iteration order.
         std::sort(volunteers.begin(), volunteers.end());
+        WorkshopOrder& order = war.orders[team];
+        bool const production = !waiting && war.leaving.empty() && fleet.CanBuild(*field, team, counts[team]);
+        if (!order.builder.IsEmpty() && (!production || order.deadline <= now || !roster.contains(order.builder)))
+            order = {};
         for (uint32 slot = 0; slot < volunteers.size(); ++slot)
         {
             ObjectGuid const guid = volunteers[slot];
@@ -517,9 +674,21 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
 
             if (player->isDead())
             {
+                if (order.builder == guid)
+                    order = {};
                 ReleaseSpirit(*field, player);
                 continue;
             }
+
+            if (player->GetVehicle())
+            {
+                DriveToWorkshop(player, now);
+                continue;
+            }
+            if (production && BuildVehicle(player, fleet, now))
+                continue;
+            if (order.builder == guid)
+                order = {};
 
             uint32 const index = front.Objective(team, field->GetAttackerTeam() == team, slot);
             Contest(*field, player, WorkshopFlags[index], now);
