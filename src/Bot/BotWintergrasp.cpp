@@ -896,6 +896,78 @@ std::array<TowerRoute, WG_MAX_ATTACKTOWERS> const SouthernTowers = {{
     {GO_WINTERGRASP_FLAMEWATCH_TOWER, 3706, {4461.0f, 1980.0f, 434.63f}, {4463.83f, 2015.18f, 430.30f}},
 }};
 
+// Cross the lake and the steep banks on the roads. Advance still checks each path on the live mesh.
+Position TowerWaypoint(Unit* base, TowerRoute const& tower)
+{
+    if (base->GetExactDist2d(tower.aim) <= 65.0f)
+        return tower.aim;
+
+    float const x = base->GetPositionX();
+    float const y = base->GetPositionY();
+    auto road = [base, &tower](std::initializer_list<Position> points)
+    {
+        auto near = std::min_element(points.begin(), points.end(), [base](Position const& a, Position const& b)
+                                     { return base->GetExactDist2d(a) < base->GetExactDist2d(b); });
+        if (near != points.end() && base->GetExactDist2d(*near) < 30.0f)
+            ++near;
+        return near != points.end() ? *near : tower.approach;
+    };
+    if (tower.entry == GO_WINTERGRASP_WINTER_S_EDGE_TOWER)
+    {
+        if (x > 4700.0f && y < 2900.0f)
+            return road({{4939.0f, 2656.0f, 357.0f},
+                         {4853.0f, 2677.0f, 359.0f},
+                         {4811.0f, 2763.0f, 357.0f},
+                         {4766.0f, 2844.0f, 362.0f},
+                         {4681.0f, 2849.0f, 390.0f}});
+        if (x > 4700.0f)
+            return road({{4989.0f, 2970.0f, 372.0f}, {4920.0f, 2908.0f, 384.0f}, {4832.0f, 2891.0f, 373.0f}});
+        if (y < 2690.0f)
+            return road({{4511.0f, 2145.0f, 383.0f},
+                         {4470.0f, 2315.0f, 366.0f},
+                         {4469.0f, 2470.0f, 358.0f},
+                         {4469.0f, 2620.0f, 363.0f},
+                         {4448.0f, 2741.0f, 390.0f}});
+        if (y > 2960.0f)
+            return road({{4533.0f, 3424.0f, 358.0f},
+                         {4456.0f, 3253.0f, 358.0f},
+                         {4427.0f, 3083.0f, 358.0f},
+                         {4427.0f, 2912.0f, 389.0f}});
+    }
+    else if (tower.entry == GO_WINTERGRASP_FLAMEWATCH_TOWER)
+    {
+        if (x > 4600.0f)
+            return road({{4917.0f, 2571.0f, 360.0f},
+                         {4860.0f, 2503.0f, 359.0f},
+                         {4768.0f, 2464.0f, 357.0f},
+                         {4703.0f, 2402.0f, 367.0f},
+                         {4618.0f, 2381.0f, 378.0f},
+                         {4554.0f, 2322.0f, 373.0f}});
+        return road({{4448.0f, 2741.0f, 390.0f},
+                     {4469.0f, 2620.0f, 363.0f},
+                     {4469.0f, 2470.0f, 358.0f},
+                     {4470.0f, 2315.0f, 366.0f},
+                     {4532.0f, 2229.0f, 359.0f},
+                     {4533.0f, 2144.0f, 379.0f},
+                     {4512.0f, 2059.0f, 409.0f}});
+    }
+    else
+    {
+        if (x > 4640.0f)
+            return road({{4939.0f, 3147.0f, 355.0f},
+                         {4876.0f, 3207.0f, 352.0f},
+                         {4811.0f, 3275.0f, 360.0f},
+                         {4736.0f, 3316.0f, 369.0f},
+                         {4610.0f, 3360.0f, 365.0f}});
+        return road({{4427.0f, 2912.0f, 389.0f},
+                     {4427.0f, 3083.0f, 358.0f},
+                     {4456.0f, 3253.0f, 358.0f},
+                     {4512.0f, 3339.0f, 359.0f},
+                     {4555.0f, 3467.0f, 363.0f}});
+    }
+    return tower.approach;
+}
+
 // Read the map icons only after a tower falls. A vehicle resolves its target in its own grid.
 struct Counterattack
 {
@@ -1053,7 +1125,7 @@ void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObje
     {
         if (base->GetExactDist2d(tower->aim) > 4.0f)
         {
-            Position const& next = base->GetExactDist2d(tower->aim) > 65.0f ? tower->approach : tower->aim;
+            Position const next = TowerWaypoint(base, *tower);
             if (!Advance(base, next))
                 retry = now + 6;
         }
