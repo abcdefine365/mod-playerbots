@@ -205,6 +205,14 @@ bool SafeToLeave(Unit* drake)
     return std::abs(z - floor) < 4.0f;
 }
 
+bool WaitForTankLanding(Player* bot, Player* tank, InstanceScript* instance)
+{
+    // Only followers wait. The tank must be free to dismount even if every other rider is still mounted.
+    uint32 const killed = instance->GetData(Constructs);
+    return killed >= 6 && killed < 10 && tank && tank != bot && tank->IsAlive() && tank->IsInMap(bot) &&
+           DungeonMount::Riding(tank) && tank->GetVehicleBase()->GetExactDist2d(ConstructLandings[killed - 6]) <= 8.0f;
+}
+
 void FlyTo(Unit* drake, Position const& stop)
 {
     Position point = stop;
@@ -427,7 +435,7 @@ bool GuideDrakes(PlayerbotAI* ai, Player* tank, InstanceScript* instance)
 
     if (instance->GetData(Urom) != DONE)
     {
-        if (SafeToLeave(drake))
+        if (SafeToLeave(drake) && !WaitForTankLanding(bot, tank, instance))
             bot->ExitVehicle();
         return true;
     }
@@ -493,7 +501,7 @@ bool DungeonMount::FinishLanding(PlayerbotAI* ai)
 
     if (drake->GetExactDist(stop) > 2.5f)
         FlyTo(drake, stop);
-    else if (SafeToLeave(drake))
+    else if (SafeToLeave(drake) && !WaitForTankLanding(bot, DungeonGuide::Tank(bot), instance))
         bot->ExitVehicle();
 
     return true;
