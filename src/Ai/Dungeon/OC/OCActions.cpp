@@ -103,8 +103,15 @@ bool OccDrakeAttackAction::Execute(Event /*event*/)
         }
     }
 
-    if (!target)
-        return DungeonMount::FinishLanding(botAI);
+    return target ? AttackFlying(target) : DungeonMount::FinishLanding(botAI);
+}
+
+bool OccDrakeAttackAction::AttackFlying(Unit* target)
+{
+    Unit* vehicleBase = bot->GetVehicleBase();
+    if (!vehicleBase || !target || !target->IsInMap(vehicleBase) || !target->IsAlive() || !target->CanFly() ||
+        !target->IsInCombat() || !vehicleBase->IsValidAttackTarget(target) || target->HasAura(SPELL_PLANAR_SHIFT))
+        return false;
 
     if (vehicleBase->GetExactDist(target) > 52.0f)
     {

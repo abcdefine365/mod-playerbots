@@ -50,6 +50,7 @@ class OccDrakeAttackAction : public Action
 public:
     OccDrakeAttackAction(PlayerbotAI* botAI) : Action(botAI, "occ drake attack") {}
     bool Execute(Event event) override;
+    bool AttackFlying(Unit* target);
 
 protected:
     bool CastDrakeSpellAction(Unit* target, uint32 spellId, uint32 cooldown);

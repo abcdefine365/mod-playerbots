@@ -160,6 +160,41 @@ bool FlightReady(PlayerbotAI* ai, Position const& destination, Formation phase)
     return true;
 }
 
+bool DefendFlight(PlayerbotAI* ai)
+{
+    // A patrol can catch a rider who is still climbing while the others cross an open gap.
+    constexpr uint32 ringGuardian = 27638;
+    Unit* drake = ai->GetBot()->GetVehicleBase();
+    Unit* target = nullptr;
+    for (Player* member : ai->GetAllPlayersInGroup())
+    {
+        if (!member || !member->IsInMap(drake) || !member->IsAlive())
+            continue;
+
+        for (Unit* ally : {static_cast<Unit*>(member), member->GetVehicleBase()})
+        {
+            if (!ally)
+                continue;
+
+            for (Unit* enemy : ally->getAttackers())
+            {
+                if (enemy->GetEntry() != ringGuardian || !enemy->IsAlive() || !enemy->CanFly() ||
+                    !drake->IsValidAttackTarget(enemy) || !drake->IsWithinDistInMap(enemy, 150.0f))
+                    continue;
+
+                if (!target || enemy->GetGUID() < target->GetGUID())
+                    target = enemy;
+            }
+        }
+    }
+
+    if (!target)
+        return false;
+
+    OccDrakeAttackAction(ai).AttackFlying(target);
+    return true;
+}
+
 bool SafeToLeave(Unit* drake)
 {
     float z = drake->GetPositionZ();
@@ -310,7 +345,11 @@ bool GuideDrakes(PlayerbotAI* ai, Player* tank, InstanceScript* instance)
         return true;
     }
 
-    if (!DungeonMount::Riding(bot) || drake->IsInCombat())
+    if (!DungeonMount::Riding(bot))
+        return false;
+    if (DefendFlight(ai))
+        return true;
+    if (drake->IsInCombat())
         return false;
 
     if (drake->GetExactDist(stop) > 2.5f)
@@ -375,11 +414,19 @@ bool DungeonMount::FinishLanding(PlayerbotAI* ai)
     if (!instance || instance->GetData(Urom) == DONE)
         return false;
 
+    if (DefendFlight(ai))
+        return true;
+
     // A ground pull can start before the last drake reaches the platform.
     Position stop = NextPlatform(bot, instance);
     Unit* drake = bot->GetVehicleBase();
-    if (drake->GetExactDist2d(stop) > 14.0f || std::abs(drake->GetPositionZ() - stop.GetPositionZ()) > 48.0f)
+    if (drake->GetExactDist2d(stop) > 14.0f || std::abs(drake->GetPositionZ() - stop.GetPositionZ()) > 58.0f)
         return false;
+
+    // Combat alone is not a landing signal. Finish only when the party reached this platform.
+    if (!FlightReady(ai, stop, Formation::Landing) && !SafeToLeave(drake))
+        return false;
+
     if (drake->GetExactDist(stop) > 2.5f)
         FlyTo(drake, stop);
     else if (SafeToLeave(drake))
