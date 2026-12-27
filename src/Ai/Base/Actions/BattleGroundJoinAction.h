@@ -58,6 +58,7 @@ public:
 
     bool Execute(Event event) override;
     bool isUseful() override;
+    static bool FinishBG(PlayerbotAI* botAI);
     static bool LeaveBG(PlayerbotAI* botAI);
 };
 

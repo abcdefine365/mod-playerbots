@@ -13,8 +13,10 @@
 #include <thread>
 
 #include "AllMapScript.h"
+#include "BattleGroundJoinAction.h"
 #include "BattleGroundTactics.h"
 #include "BattlefieldScript.h"
+#include "BattlegroundScoreboard.h"
 #include "BotWintergrasp.h"
 #include "BuiltInConfig.h"
 #include "Channel.h"
@@ -672,6 +674,31 @@ public:
         }
 
         BGTactics::SetBotStrategies(bg->GetInstanceID(), data);
+    }
+
+    void OnBattlegroundUpdate(Battleground* bg, uint32 diff) override
+    {
+        if (bg->isArena() || bg->GetStatus() != STATUS_WAIT_LEAVE || bg->GetPlayers().empty())
+            return;
+
+        auto const departures =
+            BattlegroundScoreboard::Departures(bg->GetPlayers(), bg->GetEndTime(), diff, TIME_TO_AUTOREMOVE);
+
+        // LeaveBG removes the player from the roster. Recheck each GUID after the previous departure.
+        for (ObjectGuid guid : departures)
+        {
+            auto const it = bg->GetPlayers().find(guid);
+            if (it == bg->GetPlayers().end())
+                continue;
+
+            Player* player = it->second;
+            if (!player || !player->IsInWorld() || player->IsBeingTeleported() || player->GetBattleground() != bg ||
+                !player->GetSession() || !player->GetSession()->IsHeadless() || player->GetSession()->IsLoggingOut())
+                continue;
+
+            if (PlayerbotAI* ai = GET_PLAYERBOT_AI(player))
+                BGStatusAction::LeaveBG(ai);
+        }
     }
 
     void OnBattlegroundEnd(Battleground* bg, TeamId /*winnerTeam*/) override

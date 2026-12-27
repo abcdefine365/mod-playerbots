@@ -3238,7 +3238,7 @@ bool BGTactics::Execute(Event /*event*/)
     }
 
     if (bg->GetStatus() == STATUS_WAIT_LEAVE)
-        return BGStatusAction::LeaveBG(botAI);
+        return BGStatusAction::FinishBG(botAI);
 
     if (bg->isArena())
     {
@@ -7043,7 +7043,7 @@ bool ArenaTactics::Execute(Event /*event*/)
         return false;
 
     if (bg->GetStatus() == STATUS_WAIT_LEAVE)
-        return BGStatusAction::LeaveBG(botAI);
+        return BGStatusAction::FinishBG(botAI);
 
     if (bg->GetStatus() != STATUS_IN_PROGRESS)
         return false;

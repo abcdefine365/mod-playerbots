@@ -706,6 +706,21 @@ bool BGLeaveAction::Execute(Event /*event*/)
     return true;
 }
 
+// Let the battleground retire its bots together. Each early departure would delete a row from the live
+// scoreboard, including any refresh a client requests while reading the results.
+bool BGStatusAction::FinishBG(PlayerbotAI* botAI)
+{
+    Player* bot = botAI->GetBot();
+    Battleground* bg = bot->GetBattleground();
+    if (!bg || bg->GetStatus() != STATUS_WAIT_LEAVE)
+        return false;
+    if (bg->isArena())
+        return LeaveBG(botAI);
+
+    botAI->SetNextCheckDelay(IN_MILLISECONDS);
+    return true;
+}
+
 bool BGStatusAction::LeaveBG(PlayerbotAI* botAI)
 {
     Player* bot = botAI->GetBot();
@@ -880,13 +895,13 @@ bool BGStatusAction::Execute(Event event)
 
     //TeamId teamId = bot->GetTeamId(); //not used, line marked for removal.
 
-    if (Time1 == TIME_TO_AUTOREMOVE)  // Battleground is over, bot needs to leave
+    if (statusid == STATUS_IN_PROGRESS && Time1 == TIME_TO_AUTOREMOVE)
     {
         LOG_INFO("playerbots", "Bot {} <{}> ({} {}): Received BG status TIME_TO_AUTOREMOVE for {} {}",
                  bot->GetGUID().ToString().c_str(), bot->GetName(), bot->GetLevel(),
                  bot->GetTeamId() == TEAM_ALLIANCE ? "A" : "H", isArena ? "Arena" : "BG", _bgType);
 
-        if (LeaveBG(botAI))
+        if (FinishBG(botAI))
             return true;
     }
 
