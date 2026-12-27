@@ -20,6 +20,7 @@
 #include "ObjectAccessor.h"
 #include "Playerbots.h"
 #include "SpellHistory.h"
+#include "SpellMgr.h"
 #include "ThreatHelpers.h"
 #include "UPTriggers.h"
 #include "UseItemAction.h"
@@ -150,7 +151,7 @@ bool UseSkadiHarpoonAction::isUseful()
     }
 
     GameObject* target = launcher && InFiringArc(launcher, grauf) ? launcher : drop;
-    if (!target && launcher && bot->GetExactDist(launcher) > 3.0f)
+    if (!target && launcher && !launcher->IsAtInteractDistance(bot, sSpellMgr->GetSpellInfo(LauncherSpell)))
         target = launcher;
 
     if (!target)
@@ -167,11 +168,18 @@ bool UseSkadiHarpoonAction::Execute(Event /*event*/)
     if (!grauf || !Available(target) || !bot->CanUseGameObjectNow() || !IsHarpooner(bot) || !GuidedTank(bot))
         return false;
 
-    if (bot->GetExactDist(target) > 3.0f || !bot->IsWithinLOSInMap(target))
-        return botAI->CanMove() && MoveTo(target, 1.5f, MovementPriority::MOVEMENT_COMBAT);
-
     if (target->GetEntry() == HarpoonDrop)
-        return bot->GetItemCount(Harpoon) < 3 && DungeonKeys::UseObject(bot, target);
+    {
+        if (bot->GetItemCount(Harpoon) >= 3)
+            return false;
+        return DungeonKeys::UseObject(bot, target) ||
+               (botAI->CanMove() && MoveTo(target, 1.5f, MovementPriority::MOVEMENT_COMBAT));
+    }
+
+    // The walkable edge is several yards from the launcher's origin. Use the same
+    // interaction volume as Open Lock and let the item cast validate line of sight.
+    if (!target->IsAtInteractDistance(bot, sSpellMgr->GetSpellInfo(LauncherSpell)))
+        return botAI->CanMove() && MoveTo(target, 1.5f, MovementPriority::MOVEMENT_COMBAT);
 
     if (target->GetEntry() < FirstLauncher || target->GetEntry() > LastLauncher || !InFiringArc(target, grauf) ||
         bot->GetSpellHistory()->HasCooldown(LauncherSpell, Harpoon))
