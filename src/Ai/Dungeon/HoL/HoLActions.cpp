@@ -20,6 +20,34 @@ bool AvoidChargedFlurryAction::Execute(Event /*event*/)
 
 bool BjarngrimTargetAction::Execute(Event /*event*/)
 {
+    if (PlayerbotAI::IsTank(bot))
+    {
+        // The lieutenants can keep the tank occupied while the general runs at a healer.
+        Unit* general = FindThreatTarget(bot, "general bjarngrim");
+        Player* victim =
+            general && general->IsInCombat() && general->GetVictim() ? general->GetVictim()->ToPlayer() : nullptr;
+        if (!victim || victim == bot || !bot->GetGroup() || victim->GetGroup() != bot->GetGroup() ||
+            PlayerbotAI::IsTank(victim) || !bot->IsValidAttackTarget(general) || !bot->IsWithinLOSInMap(general) ||
+            !AI_VALUE(GuidVector, "prioritized targets").empty())
+            return false;
+
+        auto taunt = [this, general](char const* spell)
+        { return botAI->CanCastSpell(spell, general) && botAI->CastSpell(spell, general); };
+        switch (bot->getClass())
+        {
+            case CLASS_WARRIOR:
+                return taunt("taunt");
+            case CLASS_DRUID:
+                return taunt("growl");
+            case CLASS_DEATH_KNIGHT:
+                return taunt("dark command");
+            case CLASS_PALADIN:
+                return taunt("hand of reckoning");
+            default:
+                return false;
+        }
+    }
+
     Unit* target = nullptr;
 
     // Target is not findable from threat table using AI_VALUE2(),

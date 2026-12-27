@@ -14,6 +14,12 @@
 
 bool StormforgedLieutenantTrigger::IsActive()
 {
+    if (PlayerbotAI::IsTank(bot))
+    {
+        Unit* general = FindThreatTarget(bot, "general bjarngrim");
+        return general && general->IsInCombat() && general->GetVictim() && general->GetVictim() != bot;
+    }
+
     if (!PlayerbotAI::IsDps(bot)) { return false; }
 
     GuidVector targets = AI_VALUE(GuidVector, "possible targets");
