@@ -10,6 +10,7 @@
 #include "Event.h"
 #include "GameGraveyard.h"
 #include "Group.h"
+#include "InstanceScript.h"
 #include "Log.h"
 #include "NearestNpcsValue.h"
 #include "ObjectDefines.h"
@@ -154,10 +155,14 @@ bool AutoReleaseSpiritAction::WaitForResurrection()
     constexpr uint32 redemption = 7328;
     constexpr uint32 ancestralSpirit = 2008;
     constexpr uint32 revive = 50769;
+    // The Pit outro moves the living party back across the temporary fire barrier.
+    // Keep the usual deadline while a reviver is still on the other side of the arena.
+    InstanceScript* pit = bot->GetMapId() == MAP_PIT_OF_SARON ? bot->GetInstanceScript() : nullptr;
+    bool const outro = pit && pit->GetData(2) == DONE && bot->GetExactDist(1006.86f, 178.96f, 628.16f) < 55.0f;
     for (GroupReference* ref = bot->GetGroup()->GetFirstMember(); ref; ref = ref->next())
     {
         Player* ally = ref->GetSource();
-        if (ally && ally->IsAlive() && ally->IsWithinDistInMap(bot, 60.0f) &&
+        if (ally && ally->IsAlive() && ally->IsWithinDistInMap(bot, outro ? 145.0f : 60.0f) &&
             (ally->HasSpell(resurrection) || ally->HasSpell(redemption) || ally->HasSpell(ancestralSpirit) ||
              ally->HasSpell(revive)))
             return true;
