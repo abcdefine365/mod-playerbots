@@ -1714,9 +1714,9 @@ void PlayerbotAI::DoNextAction(bool min)
         }
     }
 
-    // The battlefield supplies its own graveyards and raid. Keep ordinary travel out of the war.
+    // The battlefield handles graves and vehicle orders. Combat travel can pull a crew away from the gate.
     if (BotWintergrasp::IsVolunteer(bot) &&
-        (!isBotAlive || (currentEngine != engines[BOT_STATE_COMBAT] && !bot->IsInCombat())))
+        (!isBotAlive || bot->GetVehicle() || (currentEngine != engines[BOT_STATE_COMBAT] && !bot->IsInCombat())))
     {
         SetNextCheckDelay(500);
         return;
