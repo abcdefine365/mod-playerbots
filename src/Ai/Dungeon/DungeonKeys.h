@@ -22,6 +22,7 @@ bool Done(Player* player, uint32 bossEntry);
 
 // The guide calls Update for its ready tank and FollowBridge for its followers.
 bool Update(PlayerbotAI* ai);
+bool RecoverLanding(Player* player);
 bool FollowBridge(PlayerbotAI* ai, Player* tank);
 bool UseObject(Player* player, GameObject* object);
 }  // namespace DungeonKeys

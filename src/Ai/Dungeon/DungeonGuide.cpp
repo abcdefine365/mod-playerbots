@@ -868,6 +868,9 @@ bool Update(PlayerbotAI* ai)
     if (state.Step >= Route(bot).size())
         return false;
 
+    if (state.Control == Mode::Active && DungeonKeys::RecoverLanding(bot))
+        return true;
+
     if (!Available(bot) || !tank->IsAlive() || tank->IsInCombat() || !bot->IsStandState())
         return false;
 

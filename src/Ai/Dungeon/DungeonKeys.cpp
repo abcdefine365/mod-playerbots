@@ -12,11 +12,12 @@
 
 #include "AreaDefines.h"
 #include "Creature.h"
+#include "DungeonNav.h"
 #include "GameObject.h"
 #include "InstanceScript.h"
 #include "Map.h"
 #include "MotionMaster.h"
-#include "MovementActions.h"
+#include "MoveSpline.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -35,13 +36,25 @@ constexpr float BridgeY = 743.60f;
 constexpr float BridgeEntry = 1751.0f;
 constexpr float BridgeExit = 1800.0f;
 
-constexpr std::array<Landmark, 5> NexusRoute(uint32 commander)
+constexpr auto NexusRoute(uint32 commander)
 {
-    return {{{424.55f, 185.96f, -34.94f, commander},
-             {494.73f, 89.13f, -16.04f, 26731},
-             {637.67f, -289.12f, -9.13f, 26763},
-             {264.96f, -225.42f, -9.02f, 26794},
-             {301.45f, -5.46f, -15.48f, 26723}}};
+    // Split the long winding paths into the upper galleries, Anomalus' platforms and the crystal grove.
+    return std::to_array<Landmark>({{424.55f, 185.96f, -34.94f, commander},
+                                    {494.73f, 89.13f, -16.04f, 26731},
+                                    {609.5f, 101.9f, -17.5f},
+                                    {637.9f, -35.7f, -5.9f},
+                                    {608.6f, -123.6f, -28.8f},
+                                    {679.6f, -175.6f, -28.8f},
+                                    {637.67f, -289.12f, -9.13f, 26763},
+                                    {679.6f, -175.6f, -28.8f},
+                                    {543.2f, -202.1f, -20.8f},
+                                    {417.3f, -222.4f, -13.9f},
+                                    {392.2f, -316.1f, -13.9f},
+                                    {264.96f, -225.42f, -9.02f, 26794},
+                                    {392.2f, -316.1f, -13.9f},
+                                    {402.5f, -240.1f, -13.9f},
+                                    {302.5f, -139.9f, -16.0f},
+                                    {301.45f, -5.46f, -15.48f, 26723}});
 }
 
 // Taldaram and Jedoga start in the air. Aim for the floor where each lands.
@@ -59,6 +72,39 @@ constexpr Landmark Svala{296.63f, -346.08f, 90.63f, 26668};
 constexpr Landmark Gortok{320.79f, -453.15f, 104.81f, 26687};
 constexpr Landmark Skadi{343.02f, -507.33f, 104.57f, 26693};
 constexpr Landmark Ymiron{392.84f, -286.81f, 109.28f, 26861};
+
+// Both entrances spiral down over the same floor twice. Keep each path query on the next flight of stairs.
+template <bool Heroic>
+constexpr auto GundrakRoute(bool north)
+{
+    constexpr Landmark northStairs[] = {{1881.9f, 631.3f, 176.8f}, {1831.7f, 639.7f, 161.3f}, {1842.7f, 622.9f, 148.3f},
+                                        {1851.9f, 642.0f, 136.3f}, {1812.9f, 634.5f, 129.3f}, SladRan};
+    constexpr Landmark southStairs[] = {{1880.9f, 852.0f, 176.8f}, {1831.4f, 842.2f, 162.1f}, {1828.3f, 861.0f, 152.4f},
+                                        {1849.1f, 860.0f, 145.1f}, {1825.6f, 843.7f, 129.3f}, Moorabi};
+    constexpr Landmark northWing[] = {
+        {1742.9f, 632.9f, 129.2f}, {1694.5f, 628.7f, 126.6f}, {1653.0f, 652.6f, 125.6f}, {1627.0f, 702.8f, 142.9f}};
+    constexpr Landmark southWing[] = {
+        {1742.6f, 864.1f, 129.3f}, {1692.1f, 890.5f, 132.9f}, {1588.3f, 865.8f, 154.3f}, {1609.4f, 800.8f, 145.4f}};
+    static_assert(std::size(northStairs) == std::size(southStairs) && std::size(northWing) == std::size(southWing));
+    constexpr size_t count = std::size(northStairs) + std::size(northWing) * 2 + 3 + (Heroic ? 2 : 0);
+    std::array<Landmark, count> path{};
+    size_t i = 0;
+    for (auto const& step : north ? northStairs : southStairs)
+        path[i++] = step;
+    for (auto const& step : north ? northWing : southWing)
+        path[i++] = step;
+    path[i++] = Colossus;
+    for (size_t remaining = std::size(northWing); remaining; --remaining)
+        path[i++] = (north ? southWing : northWing)[remaining - 1];
+    path[i++] = north ? Moorabi : SladRan;
+    if constexpr (Heroic)
+    {
+        path[i++] = {1708.0f, 935.0f, 116.0f};
+        path[i++] = Eck;
+    }
+    path[i] = GalDarah;
+    return path;
+}
 
 bool BridgeOpen(Player* player)
 {
@@ -110,15 +156,15 @@ struct Device
     Position Location;
 };
 
-class KeyRoute final : public MovementAction
+class KeyRoute final
 {
 public:
-    explicit KeyRoute(PlayerbotAI* ai) : MovementAction(ai, "dungeon keys") {}
+    explicit KeyRoute(PlayerbotAI* ai) : botAI(ai), bot(ai->GetBot()) {}
 
     bool Nexus(InstanceScript& instance)
     {
         if (instance.GetBossState(3) == DONE || instance.GetBossState(0) != DONE || instance.GetBossState(1) != DONE ||
-            instance.GetBossState(2) != DONE)
+            instance.GetBossState(2) != DONE || bot->GetExactDist2d(301.45f, -5.46f) > 100.0f)
             return false;
 
         static std::array<Device, 3> const spheres = {{{188526, {281.92f, -25.45f, -16.94f}},
@@ -217,11 +263,13 @@ public:
     }
 
 private:
+    PlayerbotAI* const botAI;
+    Player* const bot;
+
     void Approach(Position const& point, float radius = 2.5f)
     {
         if (!bot->isMoving() && botAI->CanMove() && bot->GetExactDist(point) > radius)
-            MoveTo(bot->GetMapId(), point.GetPositionX(), point.GetPositionY(), point.GetPositionZ(), false, false,
-                   true);
+            DungeonGuide::WalkStep(bot, point);
     }
 
     bool Activate(Device const& device)
@@ -263,8 +311,10 @@ std::span<Landmark const> Route(Player* player)
     static constexpr auto horde = NexusRoute(Stoutbeard);
     static constexpr Landmark kingdom[] = {Nadox, Taldaram, Jedoga, Volazj};
     static constexpr Landmark heroicKingdom[] = {Nadox, Taldaram, Amanitar, Jedoga, Volazj};
-    static constexpr Landmark gundrak[] = {SladRan, Colossus, Moorabi, GalDarah};
-    static constexpr Landmark heroicGundrak[] = {SladRan, Colossus, Moorabi, {1708.0f, 935.0f, 116.0f}, Eck, GalDarah};
+    static constexpr auto northGundrak = GundrakRoute<false>(true);
+    static constexpr auto southGundrak = GundrakRoute<false>(false);
+    static constexpr auto heroicNorth = GundrakRoute<true>(true);
+    static constexpr auto heroicSouth = GundrakRoute<true>(false);
     static constexpr Landmark pinnacle[] = {Svala, Gortok, Skadi, Ymiron};
     switch (player->GetMapId())
     {
@@ -282,10 +332,16 @@ std::span<Landmark const> Route(Player* player)
 
             return kingdom;
         case MAP_GUNDRAK:
+        {
+            // Keep the entry side stable when the party crosses the center after the first boss.
+            InstanceScript* instance = player->GetInstanceScript();
+            bool const north =
+                instance && !instance->IsBossDone(1) && (instance->IsBossDone(0) || player->GetPositionY() < BridgeY);
             if (player->GetMap()->IsHeroic())
-                return heroicGundrak;
+                return north ? heroicNorth : heroicSouth;
 
-            return gundrak;
+            return north ? northGundrak : southGundrak;
+        }
         case MAP_UTGARDE_PINNACLE:
             return pinnacle;
         default:
@@ -360,6 +416,44 @@ bool Update(PlayerbotAI* ai)
         default:
             return false;
     }
+}
+
+bool RecoverLanding(Player* player)
+{
+    // Gravity Well's final jump can end above Telestra's floor. A bot has no client to start the descent.
+    if (!player || !player->IsInWorld() || player->GetMapId() != MAP_THE_NEXUS || player->IsBeingTeleported() ||
+        !player->IsAlive() || player->IsInCombat() || IsRealPlayer(player) || IsSelfBot(player) ||
+        player->GetExactDist2d(494.73f, 89.13f) > 40.0f || player->GetVehicle() || player->GetTransport() ||
+        player->IsFlying() || player->IsGravityDisabled() || player->IsHovering() || player->IsInWater() ||
+        player->IsCrowdControlled() || player->IsRooted() || player->HasUnitState(UNIT_STATE_IN_FLIGHT) ||
+        !player->movespline->Finalized() || !Done(player, 26731))
+        return false;
+
+    float const z = player->GetPositionZ();
+    float const floor = player->GetMapHeight(player->GetPositionX(), player->GetPositionY(), z, true, 20.0f);
+    if (!std::isfinite(floor) || std::abs(floor + 16.04f) > 2.0f)
+        return false;
+
+    // Complete only a finished falling spline on the floor. Keep the normal damage calculation.
+    if (player->HasUnitMovementFlag(MOVEMENTFLAG_FALLING) && player->movespline->isFalling() &&
+        std::abs(z - floor) < 0.5f)
+    {
+        MovementInfo landing = player->m_movementInfo;
+        landing.pos.Relocate(player->GetPosition());
+        player->HandleFall(landing);
+        player->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_LANDING);
+        player->RemoveUnitMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR);
+        player->m_movementInfo.SetFallTime(0);
+        player->SetFallInformation(0, z);
+        return true;
+    }
+
+    if (player->isMoving() || player->Unit::IsFalling() || player->IsNonMeleeSpellCast(false) || z - floor < 3.0f ||
+        z - floor > 18.0f || !player->IsWithinLOS(player->GetPositionX(), player->GetPositionY(), floor + 1.0f))
+        return false;
+
+    player->GetMotionMaster()->MoveFall();
+    return true;
 }
 
 bool FollowBridge(PlayerbotAI* ai, Player* tank)
