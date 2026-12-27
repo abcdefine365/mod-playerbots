@@ -1249,15 +1249,14 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
         float const y = player->GetPositionY();
         bool const gate = x < 5397.0f && y > 2771.0f && y < 2909.0f &&
                           (x >= 5165.0f || (x > 5146.0f && player->GetPositionZ() > 415.0f));
-        // The keep graveyard is on a ridge. The western descent ends above the outer wall.
         bool const defending = field.GetDefenderTeam() == player->GetTeamId();
         Position road;
         if (defending && !guard && flag.GetPositionX() > 4800.0f && LeaveWesternBank(player, road))
             retry = now + (Advance(player, road) ? 2 : 6);
-        else if (defending && x > 5500.0f && y > 2780.0f && player->GetPositionZ() > 500.0f)
-            retry = now + (Advance(player, Position(5526.0f, 2747.0f, 511.0f)) ? 2 : 6);
-        else if (defending && x > 5410.0f && y < 2780.0f && player->GetPositionZ() > 410.0f)
-            retry = now + (Advance(player, Position(5342.0f, 2759.0f, 409.3f)) ? 2 : 6);
+        // Follow the east workshop road from the high graveyard, even for a westbound volunteer.
+        // The direct descent into the courtyard ends against the back of the workshop.
+        else if (defending && x > 5410.0f && y < 2960.0f && player->GetPositionZ() > 410.0f)
+            retry = now + (Advance(player, WorkshopFlags[0]) ? 2 : 6);
         else if (duty == Duty::Guard && player->GetPositionZ() > 410.0f && x > 5144.0f && x < 5175.0f && y > 2815.0f &&
                  y < 2835.0f)
             retry = now + (ExitKeep(player, false, true) ? 2 : 6);
