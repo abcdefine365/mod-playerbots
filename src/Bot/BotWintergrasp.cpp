@@ -101,6 +101,7 @@ struct War
     std::map<ObjectGuid, time_t> leaving;
     std::map<ObjectGuid, time_t> nextMove;
     std::map<ObjectGuid, time_t> buildRetry;
+    std::map<ObjectGuid, time_t> lastDeath;
     std::array<WorkshopOrder, PVP_TEAMS_COUNT> orders{};
     std::array<std::map<ObjectGuid, time_t>, PVP_TEAMS_COUNT> vehicles;
     std::array<ObjectGuid, 2> doors{};
@@ -1827,6 +1828,8 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
 
             if (player->isDead())
             {
+                if (!defending)
+                    war.lastDeath[guid] = now;
                 if (order.builder == guid)
                     order = {};
                 ReleaseSpirit(*field, player);
@@ -1858,10 +1861,11 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
                 continue;
             }
             // A point path can outlive combat and take an escort far off the road. Orders use spline paths.
-            // Combat can persist through a resurrection. Do not follow the old target off the graveyard ledge.
-            bool const leavingGraveyard = !defending && player->GetPositionX() > 4330.0f &&
-                                          player->GetPositionX() < 4355.0f && player->GetPositionY() > 3217.0f &&
-                                          player->GetPositionY() < 3240.0f && player->GetPositionZ() > 383.0f;
+            // Combat flags can linger through resurrection at either graveyard.
+            auto const death = war.lastDeath.find(guid);
+            bool const leavingGraveyard = death != war.lastDeath.end() && now < death->second + 15;
+            if (!leavingGraveyard && death != war.lastDeath.end())
+                war.lastDeath.erase(death);
             bool const stalePursuit =
                 !defending && (!player->IsInCombat() || leavingGraveyard) && !player->movespline->Finalized() &&
                 !player->HasUnitMovementFlag(MOVEMENTFLAG_FALLING) &&
