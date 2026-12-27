@@ -5,7 +5,9 @@
  */
 
 #include "ANActions.h"
+
 #include "ANTriggers.h"
+#include "Map.h"
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
 
@@ -73,7 +75,59 @@ bool AttackWebWrapAction::Execute(Event /*event*/)
     return Attack(webWrap);
 }
 
-bool WatchersTargetAction::isUseful() { return Krikthir::InRoom(bot) && !PlayerbotAI::IsTank(bot); }
+namespace
+{
+bool CounterWatcherPack(PlayerbotAI* ai, Unit* skirmisher, Unit* caster, Unit* watcher)
+{
+    Player* player = ai->GetBot();
+    if (player->IsNonMeleeSpellCast(false) || player->IsCrowdControlled())
+        return false;
+
+    auto cast = [ai](char const* spell, Unit* target)
+    { return ai->CanCastSpell(spell, target) && ai->CastSpell(spell, target); };
+    auto interrupt = [ai, caster, &cast](char const* spell)
+    {
+        return caster && caster->IsNonMeleeSpellCast(true) && ai->IsInterruptableSpellCasting(caster, spell) &&
+               cast(spell, caster);
+    };
+
+    // Fixate ignores threat. Stun the skirmisher and save taunts for the stun-immune watcher.
+    bool const stun = skirmisher && !skirmisher->IsCrowdControlled();
+    bool const tank = PlayerbotAI::IsTank(player);
+    bool const taunt = tank && watcher && watcher->GetVictim() && watcher->GetVictim() != player;
+    switch (player->getClass())
+    {
+        case CLASS_SHAMAN:
+            return !PlayerbotAI::IsHeal(player) && interrupt("wind shear");
+        case CLASS_MAGE:
+            return interrupt("counterspell");
+        case CLASS_ROGUE:
+            return interrupt("kick") ||
+                   (stun && player->GetComboPoints(skirmisher) >= 2 && cast("kidney shot", skirmisher)) ||
+                   (stun && skirmisher->GetVictim() == player && cast("evasion", player));
+        case CLASS_DEATH_KNIGHT:
+            return interrupt("mind freeze") || (taunt && cast("dark command", watcher));
+        case CLASS_WARRIOR:
+            return interrupt("shield bash") || (taunt && cast("taunt", watcher)) ||
+                   (stun && cast("concussion blow", skirmisher));
+        case CLASS_PALADIN:
+            return (taunt && cast("hand of reckoning", watcher)) ||
+                   (stun && !PlayerbotAI::IsHeal(player) && cast("hammer of justice", skirmisher));
+        case CLASS_DRUID:
+            return (taunt && cast("growl", watcher)) ||
+                   (watcher && (skirmisher || caster) && (tank || !player->getAttackers().empty()) &&
+                    cast("barkskin", player)) ||
+                   (tank && stun && cast("bash", skirmisher));
+        default:
+            return false;
+    }
+}
+}  // namespace
+
+bool WatchersTargetAction::isUseful()
+{
+    return Krikthir::InRoom(bot) && (bot->GetMap()->IsHeroic() || !PlayerbotAI::IsTank(bot));
+}
 
 bool WatchersTargetAction::Execute(Event /*event*/)
 {
@@ -89,10 +143,14 @@ bool WatchersTargetAction::Execute(Event /*event*/)
         !bot->IsNonMeleeSpellCast(false) && !bot->IsCrowdControlled() && !bot->IsRooted())
         return MoveTo(tank, 2.0f, MovementPriority::MOVEMENT_COMBAT);
 
-    if (!PlayerbotAI::IsDps(bot))
+    bool const heroic = bot->GetMap()->IsHeroic();
+    if (!heroic && !PlayerbotAI::IsDps(bot))
         return false;
 
     Unit* focus = nullptr;
+    Unit* skirmisher = nullptr;
+    Unit* caster = nullptr;
+    Unit* watcher = nullptr;
     uint32 best = 0;
     for (ObjectGuid const guid : AI_VALUE(GuidVector, "attackers"))
     {
@@ -104,6 +162,13 @@ bool WatchersTargetAction::Execute(Event /*event*/)
         if (!priority || npc->HasBreakableByDamageCrowdControlAura() || !bot->IsValidAttackTarget(npc) ||
             !bot->IsWithinLOSInMap(npc))
             continue;
+
+        if (npc->GetEntry() == NPC_WATCHER_SKIRMISHER)
+            skirmisher = npc;
+        else if (npc->GetEntry() == NPC_WATCHER_SHADOWCASTER)
+            caster = npc;
+        else if (npc->EntryEquals(NPC_WATCHER_GASHRA, NPC_WATCHER_NARJIL, NPC_WATCHER_SILTHIK))
+            watcher = npc;
 
         // Protect the healer first, even when the other pack still has a skirmisher.
         Unit* victim = npc->GetVictim();
@@ -118,7 +183,10 @@ bool WatchersTargetAction::Execute(Event /*event*/)
         }
     }
 
-    return focus && focus != current && Attack(focus);
+    if (heroic && (watcher || skirmisher || caster) && CounterWatcherPack(botAI, skirmisher, caster, watcher))
+        return true;
+
+    return PlayerbotAI::IsDps(bot) && focus && focus != current && Attack(focus);
 }
 
 bool AnubarakDodgePoundAction::isUseful() { return !AI_VALUE2(bool, "behind", "current target"); }

@@ -9,9 +9,12 @@
 #include "ANTriggers.h"
 #include "ChooseTargetActions.h"
 #include "Creature.h"
+#include "DruidBearActions.h"
 #include "InstanceScript.h"
 #include "MageActions.h"
+#include "Map.h"
 #include "Playerbots.h"
+#include "RogueActions.h"
 
 float KrikthirMultiplier::GetValue(Action* action)
 {
@@ -23,7 +26,10 @@ float KrikthirMultiplier::GetValue(Action* action)
 
     bool const assist = dynamic_cast<DpsAssistAction*>(action) != nullptr;
     bool const area = action->getThreatType() == Action::ActionThreatType::Aoe;
-    if ((!assist && !area) || !Krikthir::InRoom(bot) || !PlayerbotAI::IsDps(bot))
+    bool const leap =
+        (dynamic_cast<CastFeralChargeBearAction*>(action) || dynamic_cast<CastKillingSpreeAction*>(action)) &&
+        bot->GetMap()->IsHeroic();
+    if ((!assist && !area && !leap) || !Krikthir::InRoom(bot) || (!leap && !PlayerbotAI::IsDps(bot)))
         return 1.0f;
 
     // Let the party assist the tank on the approach. Only preserve a live watcher or web focus.
@@ -36,14 +42,15 @@ float KrikthirMultiplier::GetValue(Action* action)
             return 0.0f;
     }
 
-    if (area)
+    if (area || leap)
     {
         // Instance slots 4, 5 and 6 are Gashra, Narjil and Silthik.
         InstanceScript* instance = bot->GetInstanceScript();
         for (uint32 const slot : {4u, 5u, 6u})
         {
             Creature* watcher = instance->GetCreature(slot);
-            if (watcher && watcher->IsAlive() && !watcher->IsInCombat())
+            if (watcher && watcher->IsAlive() && !watcher->IsInCombat() &&
+                (area || watcher->GetExactDist2d(bot) < 35.0f))
                 return 0.0f;
         }
     }

@@ -62,6 +62,14 @@ bool Update(PlayerbotAI* ai)
         return false;
 
     InstanceScript* instance = bot->GetInstanceScript();
+    // The guide controls travel between packs. Enter bear form before pulling Silthik on heroic.
+    if (instance && bot->GetMap()->IsHeroic() && !instance->IsBossDone(0) && bot->getClass() == CLASS_DRUID &&
+        bot->GetPositionZ() > 770.0f && bot->GetPositionY() > 680.0f && bot->GetPositionY() < 735.0f &&
+        !bot->IsInCombat() && !bot->IsNonMeleeSpellCast(false) && bot->IsStandState() && PlayerbotAI::IsTank(bot) &&
+        bot->GetShapeshiftForm() != FORM_DIREBEAR && bot->GetShapeshiftForm() != FORM_BEAR &&
+        ai->CanCastSpell("dire bear form", bot) && ai->CastSpell("dire bear form", bot))
+        return true;
+
     if (!instance || instance->GetBossState(Hadronox) != DONE || instance->GetBossState(Anubarak) == DONE)
         return false;
     if (bot->Unit::IsFalling())

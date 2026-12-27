@@ -8,6 +8,7 @@
 
 #include "Creature.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
 
@@ -75,7 +76,10 @@ bool KrikthirWebWrapTrigger::IsActive()
     return false;
 }
 
-bool KrikthirWatchersTrigger::IsActive() { return Krikthir::InRoom(bot) && !PlayerbotAI::IsTank(bot); }
+bool KrikthirWatchersTrigger::IsActive()
+{
+    return Krikthir::InRoom(bot) && (bot->GetMap()->IsHeroic() || !PlayerbotAI::IsTank(bot));
+}
 
 bool AnubarakPoundTrigger::IsActive()
 {

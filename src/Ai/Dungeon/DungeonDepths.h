@@ -59,17 +59,19 @@ inline bool RejoinBridge(Player* bot, Player* tank)
 inline bool PullAtRange(PlayerbotAI* ai, Unit* target)
 {
     Player* tank = ai ? ai->GetBot() : nullptr;
-    if (!tank || tank->GetMapId() != 600 || !tank->GetMap()->IsHeroic() || tank->IsInCombat() ||
-        tank->GetPositionX() < -355.0f || tank->GetPositionX() > -295.0f || tank->GetPositionY() > -620.0f ||
-        tank->GetPositionY() < -655.0f || tank->GetPositionZ() > 15.0f || !target || !target->IsInMap(tank) ||
-        !target->IsAlive() || target->IsInCombat() || !tank->IsValidAttackTarget(target) ||
-        target->HasBreakableByDamageCrowdControlAura() || tank->GetDistance(target) < 8.0f ||
-        !tank->IsWithinLOSInMap(target))
+    if (!tank || !target || !tank->GetMap()->IsHeroic() || tank->IsInCombat())
         return false;
 
-    // The two ghoul packs in front of Trollgore overlap when the tank closes for melee.
-    // Use a single-target opener from the ramp and leave the normal pull strategy as a fallback.
-    if (!target->EntryEquals(26621, 26624, 26635, 26636, 27871))
+    // Pull one formation back to the entrance side instead of charging between adjacent packs.
+    bool const ghouls = tank->GetMapId() == 600 && tank->GetPositionX() >= -355.0f && tank->GetPositionX() <= -295.0f &&
+                        tank->GetPositionY() <= -620.0f && tank->GetPositionY() >= -655.0f &&
+                        tank->GetPositionZ() <= 15.0f && target->EntryEquals(26621, 26624, 26635, 26636, 27871);
+    bool const watchers = tank->GetMapId() == 601 && tank->GetPositionY() >= 680.0f && tank->GetPositionY() <= 706.0f &&
+                          tank->GetPositionZ() > 770.0f && target->GetPositionY() < 675.0f &&
+                          target->EntryEquals(28729, 28730, 28731, 28732, 28733, 28734);
+    if ((!ghouls && !watchers) || !target->IsInMap(tank) || !target->IsAlive() || target->IsInCombat() ||
+        !tank->IsValidAttackTarget(target) || target->HasBreakableByDamageCrowdControlAura() ||
+        tank->GetDistance(target) < 8.0f || !tank->IsWithinLOSInMap(target))
         return false;
 
     auto cast = [ai, target](char const* spell)
