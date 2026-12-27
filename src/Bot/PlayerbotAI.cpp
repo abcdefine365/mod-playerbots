@@ -1728,7 +1728,8 @@ void PlayerbotAI::DoNextAction(bool min)
 
     if (minimal)
     {
-        if (!bot->isAFK() && !bot->InBattleground() && !HasGameClientMaster())
+        // Wintergrasp is an outdoor battlefield. A passive AI tick must not trigger its AFK kick.
+        if (!bot->isAFK() && !bot->InBattleground() && !HasGameClientMaster() && !bot->InBattlefield())
             bot->ToggleAFK();
 
         SetNextCheckDelay(sPlayerbotAIConfig.PassiveDelay);
