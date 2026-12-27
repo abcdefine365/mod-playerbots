@@ -40,7 +40,11 @@ bool WalkBalcony(Player* ghost, uint32 portal)
         {5688.0f, 2130.0f, 798.05f}, {5685.0f, 2098.0f, 798.05f}, {5655.0f, 2099.0f, 798.05f},
         {5637.0f, 2082.0f, 798.05f}, {5636.0f, 2053.0f, 798.05f}, {5634.0f, 2032.0f, 798.27f}};
     static Position const forge[] = {{5653.0f, 2023.0f, 798.04f}, {5667.0f, 2007.0f, 798.04f}};
-    static Position const pit[] = {{5615.0f, 2027.0f, 798.04f}, {5596.0f, 2013.0f, 798.04f}};
+    // Follow the north edge around the portal frame into the rotated Pit trigger.
+    static Position const pit[] = {{5615.0f, 2027.0f, 798.04f},
+                                   {5596.0f, 2013.0f, 798.04f},
+                                   {5588.0f, 2010.0f, 798.18f},
+                                   {5584.9f, 2008.7f, 798.04f}};
     static Position const halls[] = {{5630.0f, 2005.0f, 798.05f}, {5629.0f, 1978.0f, 802.38f}};
 
     PlayerbotAI* ai = GET_PLAYERBOT_AI(ghost);
@@ -56,7 +60,8 @@ bool WalkBalcony(Player* ghost, uint32 portal)
     {
         Position const& next = route.Approach < std::size(corridor) ? corridor[route.Approach]
                                                                     : branch[route.Approach - std::size(corridor)];
-        if (ghost->GetExactDist(next) > 3.0f)
+        float const tolerance = route.Approach + 1 == std::size(corridor) + branch.size() ? 1.0f : 3.0f;
+        if (ghost->GetExactDist(next) > tolerance)
             return WalkGhostStep(ghost, next);
         ++route.Approach;
     }
