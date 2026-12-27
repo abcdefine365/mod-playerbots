@@ -6,6 +6,10 @@
 
 #include "OCActions.h"
 
+#include <algorithm>
+#include <cmath>
+#include <list>
+
 #include "DungeonMount.h"
 #include "LastSpellCastValue.h"
 #include "OCTriggers.h"
@@ -14,31 +18,48 @@
 
 bool AvoidUnstableSphereAction::Execute(Event /*event*/)
 {
-    if (!FindThreatTarget(bot, "drakos the interrogator"))
-    {
+    if (!botAI->CanMove() || bot->GetVehicle() || bot->IsFalling())
         return false;
-    }
 
-    float radius = 12.0f;
-    float extraDistance = 1.0f;
-    Unit* closestSphere = nullptr;
-
-    GuidVector npcs = AI_VALUE(GuidVector, "nearest hostile npcs");
-    for (auto& npc : npcs)
-    {
-        Unit* unit = botAI->GetUnit(npc);
-        if (unit && unit->GetEntry() == NPC_UNSTABLE_SPHERE && !unit->isMoving())
+    // Spheres wander for ten seconds. Their timer then warns of a twelve-yard blast at eighteen seconds.
+    constexpr float clearance = 13.5f;
+    std::list<Creature*> spheres;
+    bot->GetCreatureListWithEntryInGrid(spheres, NPC_UNSTABLE_SPHERE, 29.0f);
+    spheres.remove_if(
+        [](Creature* sphere)
         {
-            if (!closestSphere || bot->GetExactDist2d(unit) < bot->GetExactDist2d(closestSphere))
-            {
-                closestSphere = unit;
-            }
-        }
-    }
+            Aura* timer = sphere->GetAura(SPELL_UNSTABLE_SPHERE_TIMER);
+            return !sphere->IsAlive() || !timer || timer->GetDuration() > 4500;
+        });
+    if (spheres.empty())
+        return false;
 
-    if (closestSphere && bot->GetExactDist2d(closestSphere) < radius + extraDistance)
+    auto distance = [this](Creature* sphere) { return bot->GetExactDist2d(sphere); };
+    Creature* nearest = *std::min_element(spheres.begin(), spheres.end(),
+                                          [distance](Creature* a, Creature* b) { return distance(a) < distance(b); });
+    if (distance(nearest) >= clearance)
+        return false;
+
+    // Choose a short way out of overlapping blasts. A negative MoveAway distance moves toward the sphere.
+    float const away = nearest->GetAngle(bot);
+    float const z = bot->GetPositionZ();
+    for (float step : {5.0f, 9.5f, 14.0f})
     {
-        return MoveAway(closestSphere, fmin(3.0f, bot->GetExactDist2d(closestSphere) - radius + extraDistance));
+        for (int side : {0, 1, -1, 2, -2, 3, -3, 4})
+        {
+            float const angle = away + side * static_cast<float>(M_PI_4);
+            float const x = bot->GetPositionX() + step * std::cos(angle);
+            float const y = bot->GetPositionY() + step * std::sin(angle);
+            if (std::any_of(spheres.begin(), spheres.end(),
+                            [x, y](Creature* sphere) { return sphere->GetExactDist2d(x, y) < clearance; }))
+                continue;
+
+            float const floor = bot->GetMapHeight(x, y, z + 2.0f, true, 5.0f);
+            if (!std::isfinite(floor) || std::abs(z - floor) > 2.0f || !bot->IsWithinLOS(x, y, floor + 1.0f))
+                continue;
+
+            return MoveTo(bot->GetMapId(), x, y, floor, false, false, true, false, MovementPriority::MOVEMENT_FORCED);
+        }
     }
 
     return false;

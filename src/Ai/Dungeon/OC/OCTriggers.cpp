@@ -12,23 +12,9 @@
 
 bool DrakosUnstableSphereTrigger::IsActive()
 {
-    // Doesn't seem to be much point trying to get melee to dodge this,
-    // they get hit anyway and it just causes a lot of running around and chaos
-    if (PlayerbotAI::IsTank(bot))
-    {
-        return false;
-    }
-
-    GuidVector targets = AI_VALUE(GuidVector, "nearest hostile npcs");
-    for (auto& target : targets)
-    {
-        Unit* unit = botAI->GetUnit(target);
-        if (unit && unit->GetEntry() == NPC_UNSTABLE_SPHERE)
-        {
-            return true;
-        }
-    }
-    return false;
+    // Spheres are passive hazards and can be absent from the attackable target list.
+    return bot->GetMapId() == OCULUS_MAP_ID && bot->IsInCombat() && !bot->GetVehicle() && !PlayerbotAI::IsTank(bot) &&
+           bot->FindNearestCreature(NPC_UNSTABLE_SPHERE, 14.0f);
 }
 
 bool DrakeMountTrigger::IsActive()

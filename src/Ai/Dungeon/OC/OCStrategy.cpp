@@ -11,7 +11,7 @@
 void WotlkDungeonOccStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
     // Drakos the Interrogator
-    triggers.push_back(new TriggerNode("unstable sphere", {NextAction("avoid unstable sphere", ACTION_MOVE + 5)}));
+    triggers.push_back(new TriggerNode("unstable sphere", {NextAction("avoid unstable sphere", ACTION_RAID + 2)}));
 
     // DRAKES
     triggers.push_back(new TriggerNode("drake mount", {NextAction("mount drake", ACTION_RAID + 5)}));
