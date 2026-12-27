@@ -1,0 +1,28 @@
+/*
+ * This file is part of the mod-playerbots module for AzerothCore. See AUTHORS file for Copyright
+ * information; released under GNU GPL v2 license, redistribute/modify under version 2 of the License,
+ * or (at your option) any later version.
+ */
+
+#ifndef PLAYERBOTS_DUNGEON_KEYS_H
+#define PLAYERBOTS_DUNGEON_KEYS_H
+
+#include "DungeonRoute.h"
+#include <span>
+
+class GameObject;
+class Player;
+class PlayerbotAI;
+
+namespace DungeonKeys
+{
+std::span<Landmark const> Route(Player* player);
+bool Done(Player* player, uint32 bossEntry);
+
+// The guide calls Update for its ready tank and FollowBridge for its followers.
+bool Update(PlayerbotAI* ai);
+bool FollowBridge(PlayerbotAI* ai, Player* tank);
+bool UseObject(Player* player, GameObject* object);
+}  // namespace DungeonKeys
+
+#endif

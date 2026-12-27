@@ -18,6 +18,7 @@
 #include "Creature.h"
 #include "DungeonDepths.h"
 #include "DungeonDescent.h"
+#include "DungeonKeys.h"
 #include "DungeonRoute.h"
 #include "Event.h"
 #include "GameTime.h"
@@ -66,6 +67,9 @@ std::span<Landmark const> Route(Player* player)
 {
     if (player->GetMapId() == Keep)
         return KeepRoute;
+
+    if (auto keys = DungeonKeys::Route(player); !keys.empty())
+        return keys;
 
     return DungeonDepths::Route(player->GetMapId());
 }
@@ -263,6 +267,9 @@ bool Done(Player* tank, Landmark const& point)
         uint32 const id = point.Boss == 23953 ? 0 : point.Boss == 24201 ? 1 : 2;
         return instance->GetData(id) == DONE;
     }
+    if (!DungeonKeys::Route(tank).empty())
+        return DungeonKeys::Done(tank, point.Boss);
+
     // Boss keys follow the instance script and can differ from the encounter mask.
     static constexpr std::pair<uint32, uint32> bosses[] = {{28586, 0}, {28587, 3}, {28546, 1}, {28923, 2}, {36497, 0},
                                                            {36502, 1}, {28684, 0}, {28921, 1}, {29120, 2}, {26630, 0},
@@ -330,6 +337,9 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
             return;
         }
     }
+
+    if (!target && DungeonKeys::Update(ai))
+        return;
 
     if (!target && tank->GetExactDist(next) > Arrival && Walk(tank, next))
     {
@@ -442,6 +452,9 @@ bool Update(PlayerbotAI* ai)
 
     if (bot != tank)
     {
+        if (state.Control == Mode::Active && bot->GetMapId() == 604 && DungeonKeys::FollowBridge(ai, tank))
+            return true;
+
         if (bot->GetExactDist(tank) > 4.0f && !bot->GetVehicle())
             Walk(bot, tank->GetPosition());
         else if ((bot == party.Healer && bot->GetPowerPct(POWER_MANA) < MinMana) || bot->GetHealthPct() < 65.0f)
