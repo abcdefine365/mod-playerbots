@@ -8,12 +8,17 @@
 #define PLAYERBOTS_COSACTIONS_H
 
 #include "MovementActions.h"
+#include "ObjectGuid.h"
 
 class ExplodeGhoulSpreadAction : public MovementAction
 {
 public:
     ExplodeGhoulSpreadAction(PlayerbotAI* botAI) : MovementAction(botAI, "explode ghoul spread") {}
+    bool isUseful() override;
     bool Execute(Event event) override;
+
+private:
+    ObjectGuid _ghoul;
 };
 
 class EpochStackAction : public MovementAction

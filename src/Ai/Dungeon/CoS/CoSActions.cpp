@@ -5,30 +5,70 @@
  */
 
 #include "CoSActions.h"
+
 #include "CoSTriggers.h"
+#include "Creature.h"
 #include "Playerbots.h"
+#include "Spell.h"
 #include "ThreatHelpers.h"
+
+namespace
+{
+constexpr float GhoulClearance = 12.0f;
+constexpr uint32 ExplodeGhoul = 52480;
+constexpr uint32 HeroicExplodeGhoul = 58825;
+
+bool IsDangerousGhoul(Player* player, Creature* ghoul, Unit* boss)
+{
+    return ghoul && boss && ghoul->IsInWorld() && ghoul->IsAlive() && ghoul->GetEntry() == NPC_GHOUL_MINION &&
+           ghoul->IsSummon() && ghoul->GetSummonerGUID() == boss->GetGUID() &&
+           player->IsWithinDistInMap(ghoul, GhoulClearance);
+}
+}  // namespace
+
+bool ExplodeGhoulSpreadAction::isUseful()
+{
+    _ghoul.Clear();
+    Unit* boss = FindThreatTarget(bot, "salramm the fleshcrafter");
+    if (!boss || !botAI->CanMove())
+        return false;
+
+    if (Spell* cast = boss->FindCurrentSpellBySpellId(DUNGEON_MODE(bot, ExplodeGhoul, HeroicExplodeGhoul)))
+    {
+        Creature* ghoul = botAI->GetCreature(cast->m_targets.GetUnitTargetGUID());
+        if (!IsDangerousGhoul(bot, ghoul, boss))
+            return false;
+
+        _ghoul = ghoul->GetGUID();
+        return true;
+    }
+
+    // The explosion is instant. Keep ranged players clear of live summons without dragging the boss away.
+    if (PlayerbotAI::IsTank(bot) || PlayerbotAI::IsMelee(bot))
+        return false;
+
+    float closest = GhoulClearance;
+    GuidVector const targets = AI_VALUE(GuidVector, "possible targets");
+    for (ObjectGuid guid : targets)
+    {
+        Creature* ghoul = botAI->GetCreature(guid);
+        if (IsDangerousGhoul(bot, ghoul, boss) && bot->GetExactDist(ghoul) < closest)
+        {
+            closest = bot->GetExactDist(ghoul);
+            _ghoul = guid;
+        }
+    }
+    return !_ghoul.IsEmpty();
+}
 
 bool ExplodeGhoulSpreadAction::Execute(Event /*event*/)
 {
-    if (!FindThreatTarget(bot, "salramm the fleshcrafter")) { return false; }
+    Creature* ghoul = botAI->GetCreature(_ghoul);
+    if (!IsDangerousGhoul(bot, ghoul, FindThreatTarget(bot, "salramm the fleshcrafter")))
+        return false;
 
-    float distance = 10.0f;
-    float distanceExtra = 2.0f;
-    GuidVector corpses = AI_VALUE(GuidVector, "nearest corpses");
-    for (auto i = corpses.begin(); i != corpses.end(); ++i)
-    {
-        Unit* unit = botAI->GetUnit(*i);
-        if (unit && unit->GetEntry() == NPC_GHOUL_MINION)
-        {
-            float currentDistance = bot->GetExactDist2d(unit);
-            if (currentDistance < distance + distanceExtra)
-            {
-                return MoveAway(unit, distance + distanceExtra - currentDistance);
-            }
-        }
-    }
-    return false;
+    float const distance = GhoulClearance - bot->GetExactDist2d(ghoul);
+    return distance > 0.0f && MoveAway(ghoul, distance);
 }
 
 bool EpochStackAction::isUseful()
@@ -42,7 +82,10 @@ bool EpochStackAction::isUseful()
 bool EpochStackAction::Execute(Event /*event*/)
 {
     Unit* boss = FindThreatTarget(bot, "chrono-lord epoch");
-    if (!boss) { return false; }
+    if (!boss)
+    {
+        return false;
+    }
 
     float maxMovement = 10.0f;
     return Move(bot->GetAngle(boss), fmin(bot->GetExactDist2d(boss), maxMovement));

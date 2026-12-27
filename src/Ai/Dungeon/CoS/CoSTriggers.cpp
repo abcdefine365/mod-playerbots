@@ -5,31 +5,18 @@
  */
 
 #include "CoSTriggers.h"
+
+#include "AreaDefines.h"
+#include "InstanceScript.h"
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
 
 bool ExplodeGhoulTrigger::IsActive()
 {
-    if (!FindThreatTarget(bot, "salramm the fleshcrafter")) { return false; }
-
-    float distance = 10.0f;
-    float distanceExtra = 2.0f;
-    GuidVector corpses = AI_VALUE(GuidVector, "nearest corpses");
-    for (auto i = corpses.begin(); i != corpses.end(); ++i)
-    {
-        Unit* unit = botAI->GetUnit(*i);
-        if (unit && unit->GetEntry() == NPC_RISEN_GHOUL)
-        {
-            if (bot->GetExactDist2d(unit) < distance + distanceExtra)
-            {
-                return true;
-            }
-        }
-    }
-    return false;
+    constexpr uint32 salramm = 1;
+    InstanceScript* instance = bot->GetInstanceScript();
+    return bot->IsInCombat() && bot->GetMapId() == MAP_THE_CULLING_OF_STRATHOLME && instance &&
+           instance->GetBossState(salramm) == IN_PROGRESS;
 }
 
-bool EpochRangedTrigger::IsActive()
-{
-    return !PlayerbotAI::IsMelee(bot) && FindThreatTarget(bot, "chrono-lord epoch");
-}
+bool EpochRangedTrigger::IsActive() { return !PlayerbotAI::IsMelee(bot) && FindThreatTarget(bot, "chrono-lord epoch"); }
