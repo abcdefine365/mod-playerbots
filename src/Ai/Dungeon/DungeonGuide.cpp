@@ -973,8 +973,12 @@ bool Update(PlayerbotAI* ai)
         if (victim)
         {
             PlayerbotAI* driver = GET_PLAYERBOT_AI(quiet.Leader);
+            // A healer below the Pinnacle stairs can still see an idle mob but not the tank above.
+            bool const separatedHealer = bot == quiet.Healer && bot->GetMapId() == MAP_UTGARDE_PINNACLE &&
+                                         bot->GetExactDist(quiet.Leader) > 20.0f &&
+                                         !bot->IsWithinLOSInMap(quiet.Leader);
             if (!driver || bot == quiet.Leader || !Current(Progress(driver), quiet) || Progress(driver).Request ||
-                (bot->IsWithinLOSInMap(victim) &&
+                (!separatedHealer && bot->IsWithinLOSInMap(victim) &&
                  (bot->GetExactDist(quiet.Leader) <= 35.0f || bot->IsWithinLOSInMap(quiet.Leader))) ||
                 Progress(driver).Control != Mode::Active)
                 return false;
