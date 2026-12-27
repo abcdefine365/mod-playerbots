@@ -30,6 +30,7 @@
 #include "Map.h"
 #include "MapMgr.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "Opcodes.h"
 #include "PathGenerator.h"
@@ -1233,12 +1234,38 @@ public:
     using AttackEnemyPlayerAction::AttackEnemyPlayerAction;
 };
 
+// Combat at the closed gate can leave an infantry path around the west wall and out of the zone.
+// Check only a moving defender on that approach, after combat and forced movement have ended.
+bool LeavesWestWall(Player* player)
+{
+    float const x = player->GetPositionX();
+    float const y = player->GetPositionY();
+    if (x < 5140.0f || x > 5420.0f || y < 2870.0f || y > 3180.0f || player->GetPositionZ() > 425.0f ||
+        player->movespline->Finalized() || player->HasUnitMovementFlag(MOVEMENTFLAG_FALLING))
+        return false;
+
+    for (auto const& point : player->movespline->getPath())
+        if (point.x > 5400.0f && point.y > 3150.0f &&
+            player->GetMap()->GetZoneId(player->GetPhaseMask(), point.x, point.y, point.z) != WintergraspZone)
+            return true;
+    return false;
+}
+
 void Contest(Battlefield& field, Player* player, Position const& flag, time_t now, Duty duty = Duty::Workshop)
 {
     PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
     if (player->IsInCombat() || player->GetVehicle() || player->GetTransport() || player->IsInFlight() ||
         player->IsNonMeleeSpellCast(false) || ai->GetState() != BOT_STATE_NON_COMBAT || !ai->CanMove())
         return;
+
+    bool const defending = field.GetDefenderTeam() == player->GetTeamId();
+    if (defending && player->isMoving() && LeavesWestWall(player))
+    {
+        LOG_DEBUG("playerbots", "Wintergrasp: cancel west wall detour for {}", player->GetGUID().ToString());
+        player->GetMotionMaster()->Clear();
+        player->StopMoving();
+        war.nextMove.erase(player->GetGUID());
+    }
 
     // The normal AI cache already restricts candidates to the local grid. Never scan the opposing roster.
     GuardAttack engage(ai);
@@ -1267,7 +1294,6 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
         float const y = player->GetPositionY();
         bool const gate = x < 5397.0f && y > 2771.0f && y < 2909.0f &&
                           (x >= 5165.0f || (x > 5146.0f && player->GetPositionZ() > 415.0f));
-        bool const defending = field.GetDefenderTeam() == player->GetTeamId();
         Position road;
         if (defending && !guard && flag.GetPositionX() > 4800.0f && LeaveWesternBank(player, road))
             retry = now + (Advance(player, road) ? 2 : 6);
