@@ -273,6 +273,10 @@ struct Front
     {
         // Protect the closer workshop with a majority. Reinforce the other flank once the main flag is secure.
         uint32 const other = 1 - main;
+        // If both northern graveyards are lost, recover the one farther from the attacking camp first.
+        // Leave a screen on the main road and restore the normal split as soon as either flag returns.
+        if (!attacking && owners[main] != team && owners[other] != team)
+            return slot % 5 < 2 ? main : other;
         if (slot % 5 < 3)
             return main;
         if (slot % 5 == 3 && owners[main] != team)
