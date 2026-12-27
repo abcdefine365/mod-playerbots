@@ -7,10 +7,13 @@
 #include "DungeonFlight.h"
 
 #include <cmath>
+#include <span>
 
+#include "DungeonGuide.h"
 #include "MotionMaster.h"
 #include "MoveSplineInit.h"
 #include "Player.h"
+#include "Playerbots.h"
 #include "WorldSession.h"
 
 namespace DungeonGuide
@@ -26,6 +29,38 @@ bool MatchesPortal(uint32 portal, uint32 dungeon)
 {
     return (portal == 5635 && dungeon == 632) || (portal == 5637 && dungeon == 658) ||
            (portal == 5636 && dungeon == 668);
+}
+
+bool WalkBalcony(Player* ghost, uint32 portal)
+{
+    // Cross the balcony before turning south. The direct path runs along the raised outer wall.
+    static Position const corridor[] = {
+        {5720.0f, 2293.0f, 798.13f}, {5696.0f, 2280.0f, 798.13f}, {5696.0f, 2250.0f, 798.13f},
+        {5696.0f, 2220.0f, 798.13f}, {5696.0f, 2190.0f, 798.13f}, {5693.0f, 2160.0f, 798.13f},
+        {5688.0f, 2130.0f, 798.05f}, {5685.0f, 2098.0f, 798.05f}, {5655.0f, 2099.0f, 798.05f},
+        {5637.0f, 2082.0f, 798.05f}, {5636.0f, 2053.0f, 798.05f}, {5634.0f, 2032.0f, 798.27f}};
+    static Position const forge[] = {{5653.0f, 2023.0f, 798.04f}, {5667.0f, 2007.0f, 798.04f}};
+    static Position const pit[] = {{5615.0f, 2027.0f, 798.04f}, {5596.0f, 2013.0f, 798.04f}};
+    static Position const halls[] = {{5630.0f, 2005.0f, 798.05f}, {5629.0f, 1978.0f, 802.38f}};
+
+    PlayerbotAI* ai = GET_PLAYERBOT_AI(ghost);
+    if (!ai)
+        return false;
+
+    ReturnRoute& route = ai->GetAiObjectContext()->GetValue<State>("dungeon guide")->RefGet().Return;
+    if (route.Portal != portal)
+        return false;
+
+    std::span<Position const> branch = portal == 5635 ? forge : portal == 5637 ? pit : halls;
+    while (route.Approach < std::size(corridor) + branch.size())
+    {
+        Position const& next = route.Approach < std::size(corridor) ? corridor[route.Approach]
+                                                                    : branch[route.Approach - std::size(corridor)];
+        if (ghost->GetExactDist(next) > 3.0f)
+            return WalkGhostStep(ghost, next);
+        ++route.Approach;
+    }
+    return false;
 }
 
 bool HasGhostFlight(Player* player)
@@ -48,19 +83,20 @@ bool FlyToFrozenHalls(Player* ghost, uint32 portal, Position const& goal)
         !ghost->GetSession()->IsHeadless() || ghost->IsAlive() || !ghost->HasPlayerFlag(PLAYER_FLAGS_GHOST) ||
         !ghost->HasCorpse() || !MatchesPortal(portal, ghost->GetCorpseLocation().GetMapId()) ||
         ghost->IsBeingTeleported() || ghost->IsInFlight() || ghost->GetVehicle() || ghost->GetTransport() ||
-        ghost->IsRooted() || ghost->IsFalling() || !HasGhostFlight(ghost))
+        ghost->IsRooted() || ghost->IsFalling())
         return false;
 
     // Icecrown graveyard 1682 is below the citadel walls. Approach from the open side of the balcony.
     float const x = ghost->GetPositionX();
     float const y = ghost->GetPositionY();
     float const z = ghost->GetPositionZ();
-    if (x < 5745.0f || x > 6500.0f || y < 1990.0f || y > 2360.0f || ghost->GetExactDist(goal) > 1100.0f)
+    if (x >= 5570.0f && x < 5755.0f && y >= 1950.0f && y <= 2320.0f && z >= 795.0f && z < 805.0f)
+        return WalkBalcony(ghost, portal);
+    if (x < 5745.0f || x > 6500.0f || y < 1990.0f || y > 2360.0f || ghost->GetExactDist(goal) > 1100.0f ||
+        !HasGhostFlight(ghost))
         return false;
 
     Position const landing(5750.5f, 2293.2f, 798.2f);
-    if (ghost->GetExactDist(landing) < 2.0f || (x < 5755.0f && std::abs(z - landing.GetPositionZ()) < 2.0f))
-        return false;
     if (ghost->isMoving())
         return true;
 

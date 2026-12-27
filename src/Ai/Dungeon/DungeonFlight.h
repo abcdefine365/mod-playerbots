@@ -14,7 +14,8 @@ struct Position;
 
 namespace DungeonGuide
 {
-// Yield to normal pathfinding once the ghost reaches the Frozen Halls landing.
+// Fly to the balcony, then use the normal mesh walker through the central hallway.
+bool WalkGhostStep(Player* ghost, Position const& goal);
 bool FlyToFrozenHalls(Player* ghost, uint32 portal, Position const& goal);
 }  // namespace DungeonGuide
 

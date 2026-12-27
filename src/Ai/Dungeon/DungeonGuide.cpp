@@ -643,6 +643,11 @@ bool WalkStep(Player* player, Position const& goal)
            !player->GetVehicle() && Available(player) && Walk(player, goal);
 }
 
+bool WalkGhostStep(Player* ghost, Position const& goal)
+{
+    return ghost && ghost->HasPlayerFlag(PLAYER_FLAGS_GHOST) && Walk(ghost, goal);
+}
+
 Player* Tank(Player* member)
 {
     Party party;
