@@ -75,7 +75,12 @@ bool IsHarpooner(Player* bot)
         if (!dps || PlayerbotAI::IsTank(member) || PlayerbotAI::IsHeal(member))
             continue;
 
-        int const score = (member->HasItemCount(Harpoon) ? 2 : 0) + (PlayerbotAI::IsRanged(member) ? 1 : 0);
+        bool const carrier = member->HasItemCount(Harpoon);
+        ItemPosCountVec space;
+        if (!carrier && member->CanStoreNewItem(NULL_BAG, NULL_SLOT, space, Harpoon, 1) != EQUIP_ERR_OK)
+            continue;
+
+        int const score = (carrier ? 2 : 0) + (PlayerbotAI::IsRanged(member) ? 1 : 0);
         if (!best || score > bestScore || (score == bestScore && member->GetGUID() < best->GetGUID()))
         {
             best = member;
