@@ -1061,7 +1061,8 @@ bool Update(PlayerbotAI* ai)
             DungeonKeys::RejoinPinnacle(ai, tank))
             return true;
 
-        if (state.Control == Mode::Active && bot->GetMapId() == 604 && DungeonKeys::FollowBridge(ai, tank))
+        if (state.Control == Mode::Active && (bot->GetMapId() == 604 || bot->GetMapId() == 619) &&
+            DungeonKeys::FollowBridge(ai, tank))
             return true;
 
         if (!bot->GetVehicle() && (bot->GetExactDist(tank) > 4.0f || !bot->IsWithinLOSInMap(tank)))

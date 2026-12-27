@@ -35,6 +35,7 @@ constexpr uint32 BridgeCollision = 192633;
 constexpr float BridgeY = 743.60f;
 constexpr float BridgeEntry = 1751.0f;
 constexpr float BridgeExit = 1800.0f;
+constexpr float TempleRampEnd = -682.0f;
 
 constexpr auto NexusRoute(uint32 commander)
 {
@@ -121,48 +122,71 @@ bool BridgeOpen(Player* player)
     return collision && collision->GetGoState() == GO_STATE_ACTIVE_ALTERNATIVE;
 }
 
-// The static mesh stops on each bank. Check the live bridge floor and line of sight along every step.
-bool CrossBridge(Player* player, float limit)
+// Use the live floor where the static mesh has a gap. Check every yard of the proposed step.
+bool SurfaceStep(Player* player, float endX, float endY)
 {
     float const x = player->GetPositionX();
     float const y = player->GetPositionY();
     float const z = player->GetPositionZ();
-    if (!OnBridge(player) || x >= limit - 0.5f)
-        return false;
-
-    if (player->isMoving())
+    if (player->isMoving() || player->GetExactDist2d(endX, endY) < 0.5f)
         return true;
 
-    if (!BridgeOpen(player))
-        return false;
-
     Map* map = player->GetMap();
-    float const end = std::min({x + 6.0f, limit, BridgeExit});
     float floor = z;
     // MovePoint and two-point splines ask the static mesh to recalculate the route through the water.
     // Send the actual validated deck points so a follower taking a shorter step stays on the bridge.
-    int const samples = std::max(2, int(std::ceil(std::hypot(end - x, BridgeY - y))));
+    int const samples = std::max(2, int(std::ceil(std::hypot(endX - x, endY - y))));
     Movement::PointsArray path;
     path.reserve(samples + 1);
     path.emplace_back(x, y, z);
     for (int i = 1; i <= samples; ++i)
     {
         float const fraction = float(i) / float(samples);
-        float const sampleX = x + fraction * (end - x);
-        float const sampleY = y + fraction * (BridgeY - y);
+        float const sampleX = x + fraction * (endX - x);
+        float const sampleY = y + fraction * (endY - y);
         float const height = map->GetHeight(player->GetPhaseMask(), sampleX, sampleY, floor + 2.0f, true, 4.0f);
-        if (!std::isfinite(height) || std::abs(height - floor) > 1.0f)
+        if (!std::isfinite(height) || std::abs(height - floor) > 1.0f ||
+            !map->isInLineOfSight(path.back().x, path.back().y, floor + 1.5f, sampleX, sampleY, height + 1.5f,
+                                  player->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
             return false;
 
         floor = height;
         path.emplace_back(sampleX, sampleY, floor);
     }
 
-    if (!player->IsWithinLOS(end, BridgeY, floor + 1.5f))
+    if (!player->IsWithinLOS(endX, endY, floor + 1.5f))
         return false;
 
     player->GetMotionMaster()->MoveSplinePath(&path, FORCED_MOVEMENT_RUN);
     return true;
+}
+
+bool CrossBridge(Player* player, float limit)
+{
+    float const x = player->GetPositionX();
+    return OnBridge(player) && x < limit - 0.5f && BridgeOpen(player) &&
+           SurfaceStep(player, std::min({x + 6.0f, limit, BridgeExit}), BridgeY);
+}
+
+// The lower ramp to Volazj overlaps two disconnected navmesh layers at the tile boundary.
+// Line up on the stone landing, climb the visible slope, then give the route back to normal pathfinding.
+bool ClimbTempleRamp(Player* player, float limit)
+{
+    float const x = player->GetPositionX();
+    float const y = player->GetPositionY();
+    float const z = player->GetPositionZ();
+    if (limit < -739.0f || y >= TempleRampEnd - 0.5f || z < -33.0f || z > -4.0f)
+        return false;
+
+    if (x < 520.0f || x > 543.0f || y < -739.0f)
+    {
+        Position const landing{529.0f, -735.0f, -30.65f};
+        return player->GetExactDist(landing) < 38.0f && DungeonGuide::WalkStep(player, landing);
+    }
+
+    float const endX = std::clamp(529.0f, x - 4.0f, x + 4.0f);
+    float const endY = std::max(y, std::min({y + 6.0f, limit, TempleRampEnd}));
+    return SurfaceStep(player, endX, endY);
 }
 
 // Re-entering players must take the balcony and descend the stairs. The mesh treats the shortcut
@@ -228,6 +252,9 @@ public:
 
     bool OldKingdom(InstanceScript& instance)
     {
+        if (instance.IsBossDone(2) && !instance.IsBossDone(3))
+            return ClimbTempleRamp(bot, TempleRampEnd);
+
         if (instance.GetBossState(0) != DONE || instance.GetBossState(1) == DONE)
             return false;
 
@@ -548,10 +575,15 @@ bool RejoinPinnacle(PlayerbotAI* ai, Player* tank)
 bool FollowBridge(PlayerbotAI* ai, Player* tank)
 {
     Player* bot = ai ? ai->GetBot() : nullptr;
-    if (!bot || !tank || bot->GetMapId() != MAP_GUNDRAK || !bot->IsInMap(tank) || !bot->GetGroup() ||
-        bot->GetGroup() != tank->GetGroup() || bot->IsInCombat() || !ai->CanMove() ||
-        tank->GetPositionX() < BridgeEntry || !Done(bot, SladRan.Boss) || !Done(bot, Moorabi.Boss) ||
-        !Done(bot, Colossus.Boss))
+    if (!bot || !tank || !bot->IsInMap(tank) || !bot->GetGroup() || bot->GetGroup() != tank->GetGroup() ||
+        bot->IsInCombat() || !ai->CanMove())
+        return false;
+
+    if (bot->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM)
+        return Done(bot, Jedoga.Boss) && !Done(bot, Volazj.Boss) && ClimbTempleRamp(bot, tank->GetPositionY());
+
+    if (bot->GetMapId() != MAP_GUNDRAK || tank->GetPositionX() < BridgeEntry || !Done(bot, SladRan.Boss) ||
+        !Done(bot, Moorabi.Boss) || !Done(bot, Colossus.Boss))
         return false;
 
     // Catch up via the west bank before targeting a leader already over the water.
