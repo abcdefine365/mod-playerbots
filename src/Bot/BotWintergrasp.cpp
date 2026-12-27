@@ -1434,6 +1434,32 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
     }
 }
 
+// One intact tower preserves ten minutes. Hold the middle road, then protect the surviving flank.
+TowerRoute const* RallyTower(Front const& front)
+{
+    for (uint32 index : {1u, front.main * 2, (1u - front.main) * 2})
+        if (!war.lost[index])
+            return &SouthernTowers[index];
+    return nullptr;
+}
+
+void ProtectTower(Battlefield& field, Player* player, TowerRoute const& tower, time_t now)
+{
+    Position next;
+    float const x = player->GetPositionX();
+    float const y = player->GetPositionY();
+    // Clear the steep banks above the two camps before the turn to the lake.
+    if (x > 4870.0f && (y < 2540.0f || y > 3150.0f))
+    {
+        if (!GetSiegeApproach(player, next))
+            return;
+    }
+    else
+        next = TowerWaypoint(player, tower);
+    if (next.GetPositionZ() > INVALID_HEIGHT)
+        Contest(field, player, next, now, Duty::Bridge);
+}
+
 // Screen the lead vehicle on the road. Hold the bridge for the next crew after a loss.
 void EscortSiege(Battlefield& field, Player* player, Fleet const& fleet, time_t now)
 {
@@ -1682,6 +1708,8 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
         bool const unlocked = objective && objective->GetEntry() == GO_WINTERGRASP_TITAN_S_RELIC;
         GameObject* door = unlocked ? nullptr : objective;
         bool const assault = door && door->GetEntry() == SouthGate;
+        TowerRoute const* rally = assault && volunteers.size() >= 12 ? RallyTower(front) : nullptr;
+        uint32 const guards = std::min(10u, uint32(volunteers.size() + 7) / 8);
         if (assault && (fleet.engines || fleet.demolishers))
             war.escortUntil = now + 30;
         Counterattack counter;
@@ -1772,6 +1800,11 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
             if (order.builder == guid)
                 order = {};
 
+            if (rally && slot % 5 == 0 && slot / 5 < guards)
+            {
+                ProtectTower(*field, player, *rally, now);
+                continue;
+            }
             if (assault && now < war.escortUntil && (slot % 5 == 1 || slot % 5 == 4))
             {
                 EscortSiege(*field, player, fleet, now);
