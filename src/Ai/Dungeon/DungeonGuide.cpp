@@ -61,19 +61,20 @@ constexpr float SearchRange = 23.0f;
 constexpr float StepSize = 11.0f;
 constexpr float Arrival = 5.0f;
 constexpr Landmark KeepRoute[] = {
-    {208.0f, -67.0f, 24.0f},        {262.0f, -59.0f, 24.0f},         {348.0f, -56.0f, 23.0f},
-    {349.0f, -39.0f, 24.0f},        {385.0f, -16.0f, 24.0f},         {347.0f, 4.0f, 24.0f},
-    {373.0f, 48.0f, 25.0f},         {362.0f, 102.0f, 30.0f},         {345.0f, 155.0f, 30.0f},
-    {338.0f, 210.0f, 30.0f},        {326.0f, 251.0f, 30.0f},         {217.0f, 203.0f, 40.0f},
-    {193.0f, 197.0f, 40.0f, 23953}, {150.0f, 278.0f, 42.0f},         {95.0f, 265.0f, 42.0f},
-    {70.0f, 216.0f, 49.0f},         {101.0f, 189.0f, 49.0f},         {108.0f, 88.0f, 65.0f},
-    {110.0f, 50.0f, 65.0f},         {90.0f, 98.0f, 87.0f},           {108.0f, 56.0f, 109.0f},
-    {33.0f, 24.0f, 115.0f},         {42.0f, -34.0f, 118.0f},         {112.0f, -40.0f, 118.0f, 24201},
-    {169.0f, -22.0f, 134.0f},       {239.0f, 18.0f, 135.0f},         {161.0f, -6.0f, 156.0f},
-    {232.0f, -8.0f, 178.0f},        {265.0f, -102.0f, 190.0f},       {262.1f, -145.9f, 190.2f},
-    {238.9f, -160.1f, 190.5f},      {203.5f, -155.3f, 190.6f},       {178.4f, -172.7f, 182.9f},
-    {161.1f, -195.4f, 180.6f},      {193.3f, -232.4f, 180.6f},       {207.7f, -268.5f, 180.5f},
-    {239.5f, -275.7f, 180.5f},      {242.0f, -333.0f, 180.0f, 23954}};
+    {208.0f, -67.0f, 24.0f},         {262.0f, -59.0f, 24.0f},   {348.0f, -56.0f, 23.0f},
+    {349.0f, -39.0f, 24.0f},         {385.0f, -16.0f, 24.0f},   {347.0f, 4.0f, 24.0f},
+    {373.0f, 48.0f, 25.0f},          {362.0f, 102.0f, 30.0f},   {345.0f, 155.0f, 30.0f},
+    {338.0f, 210.0f, 30.0f},         {326.0f, 251.0f, 30.0f},   {217.0f, 203.0f, 40.0f},
+    {193.0f, 197.0f, 40.0f, 23953},  {150.0f, 278.0f, 42.0f},   {95.0f, 265.0f, 42.0f},
+    {70.0f, 216.0f, 49.0f},          {101.0f, 189.0f, 49.0f},   {108.0f, 88.0f, 65.0f},
+    {110.0f, 50.0f, 65.0f},          {90.0f, 98.0f, 87.0f},     {108.0f, 56.0f, 109.0f},
+    {33.0f, 24.0f, 115.0f},          {42.0f, -34.0f, 118.0f},   {112.0f, -40.0f, 118.0f, 24201},
+    {169.0f, -22.0f, 134.0f},        {239.0f, 18.0f, 135.0f},   {161.0f, -6.0f, 156.0f},
+    {211.0f, 2.0f, 177.0f},          {218.0f, -11.0f, 178.0f},  {232.0f, -8.0f, 178.0f},
+    {265.0f, -102.0f, 190.0f},       {262.1f, -145.9f, 190.2f}, {238.9f, -160.1f, 190.5f},
+    {203.5f, -155.3f, 190.6f},       {178.4f, -172.7f, 182.9f}, {161.1f, -195.4f, 180.6f},
+    {193.3f, -232.4f, 180.6f},       {207.7f, -268.5f, 180.5f}, {239.5f, -275.7f, 180.5f},
+    {242.0f, -333.0f, 180.0f, 23954}};
 
 std::span<Landmark const> Route(Player* player)
 {
@@ -594,6 +595,19 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
 
     Landmark const& point = route[state.Step];
     Position const next(point.X, point.Y, point.Z);
+    // Bjarngrim and his two lieutenants can overlap the stationary pack. Let the patrol leave the corner.
+    if (point.Boss == 28586 && tank->GetExactDist(next) < 50.0f && tank->GetExactDist(next) > 22.0f)
+    {
+        Creature* general = tank->FindNearestCreature(28586, 55.0f, true);
+        if (general && !general->IsInCombat() && general->GetExactDist(next) < 24.0f &&
+            tank->FindNearestCreature(28578, 55.0f, true) && state.PatrolWait < 90)
+        {
+            if (tank->isMoving())
+                tank->StopMoving();
+            ++state.PatrolWait;
+            return;
+        }
+    }
     Unit* target = Target(tank, next);
     if (target && IssuePull(ai, state, target, now))
         return;

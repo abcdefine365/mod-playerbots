@@ -49,6 +49,7 @@ struct State
     uint32 NextCheck = 0;
     uint32 Attempts = 0;
     uint32 ReadyStep = 0;
+    uint32 PatrolWait = 0;
     uint32 LastPull = 0;
     Mode Control = Mode::Waiting;
     bool Human = false;
