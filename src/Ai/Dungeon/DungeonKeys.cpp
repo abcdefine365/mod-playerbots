@@ -156,6 +156,22 @@ struct Device
     Position Location;
 };
 
+bool InReach(Player* player, GameObject* object)
+{
+    if (!object->IsWithinDistInMap(player, object->GetInteractionDistance()))
+        return false;
+
+    if (player->IsWithinLOSInMap(object))
+        return true;
+
+    // A solid altar or sphere can hide its own base. Check the control at eye level from next to it,
+    // keeping the map and structural collision checks. The session validates the click and the object's state.
+    constexpr auto checks = LineOfSightChecks(LINEOFSIGHT_CHECK_VMAP | LINEOFSIGHT_CHECK_GOBJECT_WMO);
+    return player->GetExactDist(object) < 4.0f &&
+           player->IsWithinLOS(object->GetPositionX(), object->GetPositionY(), object->GetPositionZ(),
+                               VMAP::ModelIgnoreFlags::Nothing, checks);
+}
+
 class KeyRoute final
 {
 public:
@@ -277,7 +293,7 @@ private:
         GameObject* object = bot->FindNearestGameObject(device.Entry, 45.0f, true);
         if (!object)
             Approach(device.Location);
-        else if (!object->IsWithinDistInMap(bot, object->GetInteractionDistance()) || !bot->IsWithinLOSInMap(object))
+        else if (!InReach(bot, object))
             Approach(*object, 1.5f);
         else if (object->GetGoState() == GO_STATE_READY)
             UseObject(bot, object);
@@ -470,8 +486,7 @@ bool FollowBridge(PlayerbotAI* ai, Player* tank)
 bool UseObject(Player* player, GameObject* object)
 {
     if (!player || !object || !player->GetSession() || !player->CanUseGameObjectNow() || !object->isSpawned() ||
-        !object->IsWithinDistInMap(player, object->GetInteractionDistance()) || !player->IsWithinLOSInMap(object) ||
-        !object->CanBeUsedDirectlyBy(player))
+        !InReach(player, object) || !object->CanBeUsedDirectlyBy(player))
         return false;
 
     WorldPacket use(CMSG_GAMEOBJ_USE);
