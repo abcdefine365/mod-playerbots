@@ -12,6 +12,7 @@
 #include <span>
 
 #include "AiObjectContext.h"
+#include "AreaDefines.h"
 #include "AttackAction.h"
 #include "AttackersValue.h"
 #include "CellImpl.h"
@@ -449,7 +450,7 @@ uint32 EventKey(Player* tank)
     constexpr uint32 event = 0x80000000u;
     switch (tank->GetMapId())
     {
-        case 575:
+        case MAP_UTGARDE_PINNACLE:
             if (instance->GetData(0) == NOT_STARTED)
                 return event + 1;
             if (instance->GetData(0) == DONE && instance->GetData(1) == NOT_STARTED)
@@ -457,51 +458,52 @@ uint32 EventKey(Player* tank)
             if (instance->GetData(1) == DONE && instance->GetData(2) == NOT_STARTED)
                 return event + 3;
             break;
-        case 576:
+        case MAP_THE_NEXUS:
             if (instance->IsBossDone(0) && instance->IsBossDone(1) && instance->IsBossDone(2) &&
-                !instance->IsBossDone(7))
+                (!instance->IsBossDone(5) || !instance->IsBossDone(6) || !instance->IsBossDone(7)))
                 return event + 1;
             break;
-        case 578:
+        case MAP_THE_OCULUS:
             if (instance->GetData(2) == DONE && instance->GetData(3) == NOT_STARTED)
                 return event + 1;
             break;
-        case 595:
+        case MAP_THE_CULLING_OF_STRATHOLME:
         {
             uint32 const stage = instance->GetData(0);
             if (stage == 1 || stage == 3 || (stage >= 7 && stage <= 10))
                 return event + stage;
             break;
         }
-        case 599:
+        case MAP_HALLS_OF_STONE:
             if (instance->GetData(0) == DONE && instance->GetData(1) == DONE &&
                 instance->GetBossState(2) == NOT_STARTED)
                 return event + (instance->IsBossDone(4) ? 2 : 1);
             break;
-        case 601:
+        case MAP_AZJOL_NERUB:
             if (instance->IsBossDone(1) && !instance->IsBossDone(2) && tank->GetPositionZ() > 600.0f)
                 return event + 1;
             break;
-        case 608:
+        case MAP_VIOLET_HOLD:
             if (instance->GetData(30) == NOT_STARTED)
                 return event + 1;
             break;
-        case 619:
-            if (instance->IsBossDone(0) && !instance->IsBossDone(1) && instance->GetPersistentData(0) != DONE)
+        case MAP_AHN_KAHET_THE_OLD_KINGDOM:
+            if (instance->IsBossDone(0) && !instance->IsBossDone(1) &&
+                (instance->GetPersistentData(0) != DONE || instance->GetPersistentData(1) != DONE))
                 return event + 1;
             break;
-        case 650:
+        case MAP_TRIAL_OF_THE_CHAMPION:
         {
             uint32 const stage = instance->GetData(4);
             if (stage <= 4 || stage == 6 || stage == 8)
                 return event + (stage <= 4 ? 1 : stage);
             break;
         }
-        case 658:
+        case MAP_PIT_OF_SARON:
             if (instance->GetData(0) == DONE && instance->GetData(1) == DONE && instance->GetData(4) < 6)
                 return event + (instance->GetData(4) < 5 ? 1 : 2);
             break;
-        case 668:
+        case MAP_HALLS_OF_REFLECTION:
             if (!instance->IsBossDone(1))
                 return event + 1;
             if (instance->GetPersistentData(1) && instance->GetBossState(2) == NOT_STARTED)
@@ -538,6 +540,21 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
 {
     Player* tank = party.Leader;
     auto route = Route(tank);
+    if (!state.Step)
+    {
+        // On re-entry skip only the contiguous set of encounters the instance still reports as done.
+        for (size_t i = 0; i < route.size(); ++i)
+        {
+            if (!route[i].Boss)
+                continue;
+
+            if (!Done(tank, route[i]))
+                break;
+
+            state.Step = uint32(i + 1);
+        }
+    }
+
     while (state.Step < route.size())
     {
         Landmark const& point = route[state.Step];
@@ -674,6 +691,7 @@ bool Update(PlayerbotAI* ai)
         if (state.Group)
         {
             CancelOrder(ai, state);
+            state.Step = 0;
             if (state.Human && state.Control == Mode::Active)
             {
                 state.Control = Mode::Waiting;
@@ -699,6 +717,9 @@ bool Update(PlayerbotAI* ai)
     }
 
     Player* tank = party.Leader;
+    if (bot != tank && Progress(ai).Group)
+        Progress(ai) = {};
+
     PlayerbotAI* driver = GET_PLAYERBOT_AI(tank);
     if (!driver || IsSelfBot(tank) || !PlayerbotAI::IsTank(tank) || !PlayerbotAI::IsHeal(party.Healer))
         return false;
@@ -721,7 +742,7 @@ bool Update(PlayerbotAI* ai)
         if (bot == tank)
             CancelOrder(ai, state);
 
-        return bot == tank && state.Control == Mode::Active;
+        return bot == tank && state.Control == Mode::Active && party.Healer->IsAlive();
     }
 
     if (bot == tank && state.LastPull)
@@ -734,7 +755,11 @@ bool Update(PlayerbotAI* ai)
 
         Unit* target = ai->GetUnit(state.Request);
         if (!Ready(party) || !Eligible(tank, target) || !IssuePull(ai, state, target, getMSTime()))
+        {
             CancelOrder(ai, state);
+            if (state.Control == Mode::Active)
+                state.Control = Mode::Paused;
+        }
 
         return true;
     }
@@ -751,6 +776,10 @@ bool Update(PlayerbotAI* ai)
 
     if (state.Control == Mode::Paused || state.Control == Mode::Blocked || state.BossWait)
         return bot == tank;
+
+    if (bot == party.Healer && std::any_of(party.Members.begin(), party.Members.end(),
+                                           [](Player* member) { return member->GetHealthPct() < 65.0f; }))
+        return false;
 
     if (state.Human && (bot->GetMapId() == 578 || bot->GetMapId() == 601 || bot->GetMapId() == 650))
     {
