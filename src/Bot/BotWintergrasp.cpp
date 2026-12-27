@@ -380,7 +380,7 @@ bool ExitKeep(Player* player, bool coverBridge, bool withdraw = false)
             return Advance(player, Position(5342.0f, east ? 2759.0f : 2921.0f, 409.3f));
         return Advance(player, Position(5342.0f, east ? 2794.0f : 2887.0f, 409.3f));
     }
-    if (x >= 5290.0f && std::abs(y - 2841.0f) > 6.0f)
+    if (x >= 5286.0f && std::abs(y - 2841.0f) > 6.0f)
         return Advance(player, Position(5325.0f, 2841.0f, 409.3f));
     if (x >= 5265.0f)
         return Advance(player, arch);
@@ -1039,7 +1039,7 @@ Position GuardPoint(Unit* unit, Alarm alarm)
         return approach;
     float const x = unit->GetPositionX();
     if (alarm == Alarm::Bridge)
-        return Position(x < 5166.0f ? 5128.0f : 5181.0f, 2841.0f, x < 5166.0f ? 407.0f : 409.2f);
+        return Position(5128.0f, 2841.0f, 407.0f);
     if (x < 5252.0f)
         return Position(5262.0f, 2841.0f, 409.2f);
     if (x < 5286.0f && std::abs(unit->GetPositionY() - 2841.0f) > 2.0f)
@@ -1182,6 +1182,7 @@ enum class Duty
 {
     Workshop,
     Cannon,
+    Bridge,
     Guard
 };
 
@@ -1202,7 +1203,8 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
 
     // The normal AI cache already restricts candidates to the local grid. Never scan the opposing roster.
     GuardAttack engage(ai);
-    if (duty == Duty::Guard && player->GetExactDist2d(flag) < 45.0f && now % 3 == player->GetGUID().GetCounter() % 3 &&
+    bool const guard = duty == Duty::Guard || duty == Duty::Bridge;
+    if (guard && player->GetExactDist2d(flag) < 45.0f && now % 3 == player->GetGUID().GetCounter() % 3 &&
         engage.isUseful())
         if (Creature* threat = SiegeThreat(field, player, player, 32.0f))
             if (engage.Attack(threat))
@@ -1214,7 +1216,7 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
         engage.Execute(Event()))
         return;
 
-    if (player->GetExactDist(flag) < (duty == Duty::Guard ? 1.5f : 8.0f))
+    if (player->GetExactDist(flag) < (guard ? 1.5f : 8.0f))
         return;
     if (player->isMoving())
         return;
@@ -1226,12 +1228,17 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
         float const y = player->GetPositionY();
         bool const gate = x < 5397.0f && y > 2771.0f && y < 2909.0f &&
                           (x >= 5165.0f || (x > 5146.0f && player->GetPositionZ() > 415.0f));
-        if (duty == Duty::Guard && player->GetPositionZ() > 410.0f && x > 5144.0f && x < 5175.0f && y > 2815.0f &&
-            y < 2835.0f)
+        // The keep graveyard is on a ridge. The western descent ends above the outer wall.
+        bool const defending = field.GetDefenderTeam() == player->GetTeamId();
+        if (defending && x > 5500.0f && y > 2780.0f && player->GetPositionZ() > 500.0f)
+            retry = now + (Advance(player, Position(5526.0f, 2747.0f, 511.0f)) ? 2 : 6);
+        else if (defending && x > 5410.0f && y < 2780.0f && player->GetPositionZ() > 410.0f)
+            retry = now + (Advance(player, Position(5342.0f, 2759.0f, 409.3f)) ? 2 : 6);
+        else if (duty == Duty::Guard && player->GetPositionZ() > 410.0f && x > 5144.0f && x < 5175.0f && y > 2815.0f &&
+                 y < 2835.0f)
             retry = now + (ExitKeep(player, false, true) ? 2 : 6);
-        else if (field.GetDefenderTeam() == player->GetTeamId() &&
-                 ((duty != Duty::Guard && (InKeepCourtyard(player) || gate)) ||
-                  (InKeepCourtyard(player) && std::abs(y - 2841.0f) > 50.0f)))
+        else if (defending && ((duty != Duty::Guard && (InKeepCourtyard(player) || gate)) ||
+                               (InKeepCourtyard(player) && std::abs(y - 2841.0f) > 6.0f)))
             retry = now + (ExitKeep(player, duty == Duty::Cannon) ? 2 : 6);
         else if (x > 4870.0f && x < 5140.0f && y > 3357.0f && y < 3750.0f && flag.GetPositionY() < 3357.0f)
         {
@@ -1546,7 +1553,7 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
                     order = {};
                 Position const point = GuardPoint(player, alarm);
                 if (point.GetPositionZ() > INVALID_HEIGHT)
-                    Contest(*field, player, point, now, Duty::Guard);
+                    Contest(*field, player, point, now, alarm == Alarm::Bridge ? Duty::Bridge : Duty::Guard);
                 continue;
             }
             if (production && BuildVehicle(player, fleet, now))
