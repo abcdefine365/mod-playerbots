@@ -9,6 +9,7 @@
 
 #include "NamedObjectContext.h"
 #include "PoSActions.h"
+#include "PoSDefense.h"
 
 class WotlkDungeonPoSActionContext : public NamedObjectContext<Action>
 {
@@ -17,10 +18,15 @@ public:
     {
         creators["ick and krick"] = &WotlkDungeonPoSActionContext::ick_and_krick;
         creators["tyrannus"] = &WotlkDungeonPoSActionContext::tyrannus;
+        creators["pos brand"] = &WotlkDungeonPoSActionContext::brand;
+        creators["pos cover"] = &WotlkDungeonPoSActionContext::cover;
     }
+
 private:
     static Action* ick_and_krick(PlayerbotAI* botAI) { return new IckAndKrickAction(botAI); }
     static Action* tyrannus(PlayerbotAI* botAI) { return new TyrannusAction(botAI); }
+    static Action* brand(PlayerbotAI* botAI) { return new PoSBrandAction(botAI); }
+    static Action* cover(PlayerbotAI* botAI) { return new PoSCoverAction(botAI); }
 };
 
 #endif

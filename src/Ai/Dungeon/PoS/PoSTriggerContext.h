@@ -8,6 +8,7 @@
 #define PLAYERBOTS_POSTRIGGERCONTEXT_H
 
 #include "NamedObjectContext.h"
+#include "PoSDefense.h"
 #include "PoSTriggers.h"
 
 class WotlkDungeonPoSTriggerContext : public NamedObjectContext<Trigger>
@@ -17,11 +18,15 @@ public:
     {
         creators["ick and krick"] = &WotlkDungeonPoSTriggerContext::ick_and_krick;
         creators["tyrannus"] = &WotlkDungeonPoSTriggerContext::tyrannus;
+        creators["pos brand"] = &WotlkDungeonPoSTriggerContext::brand;
+        creators["pos cover"] = &WotlkDungeonPoSTriggerContext::cover;
     }
 
 private:
     static Trigger* ick_and_krick(PlayerbotAI* botAI) { return new IckAndKrickTrigger(botAI); }
     static Trigger* tyrannus(PlayerbotAI* botAI) { return new TyrannusTrigger(botAI); }
+    static Trigger* brand(PlayerbotAI* botAI) { return new PoSBrandTrigger(botAI); }
+    static Trigger* cover(PlayerbotAI* botAI) { return new PoSCoverTrigger(botAI); }
 };
 
 #endif
