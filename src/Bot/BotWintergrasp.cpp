@@ -1427,6 +1427,17 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
                           player->GetGUID().ToString());
             retry = now + (moved ? 2 : 6);
         }
+        else if (!defending && x < 4860.0f && y > 2930.0f && y < 3350.0f && flag.GetPositionX() > 4900.0f)
+        {
+            // A long diagonal from the southwest graveyard ends in deep water. Rejoin the northern road in stages.
+            if (x < 4520.0f)
+                road.Relocate(4563.0f, 3182.0f, 358.7f);
+            else if (x < 4710.0f)
+                road.Relocate(4740.0f, 3064.0f, 357.0f);
+            else
+                road.Relocate(4875.0f, 3080.0f, 358.0f);
+            retry = now + (Advance(player, road) ? 2 : 6);
+        }
         else if (defending && !guard && flag.GetPositionX() > 4800.0f && LeaveWesternBank(player, road))
             retry = now + (Advance(player, road) ? 2 : 6);
         // Recovery after combat can start on the cliff above the west yard. Retrace the ridge
