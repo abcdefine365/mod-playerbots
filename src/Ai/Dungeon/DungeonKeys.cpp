@@ -192,14 +192,16 @@ bool ClimbTempleRamp(Player* player, float limit)
         if (z < -29.0f && player->GetExactDist(bank) > 1.0f)
             return DungeonGuide::WalkStep(player, bank);
 
-        // The mesh sends this short approach under the web and back to the bank.
-        // Sample the sloping surface from the first step so the path remains on top.
-        return SurfaceStep(player, 521.5f, -738.1f) || SurfaceStep(player, 521.1f, -736.1f);
+        // Use the same short path toward the upper hall as the leader if the surface probe misses the lip.
+        // A path to the tank's feet on the slope can end under the web instead.
+        return SurfaceStep(player, 521.5f, -738.1f) || SurfaceStep(player, 521.1f, -736.1f) ||
+               DungeonGuide::WalkStep(player, {Volazj.X, Volazj.Y, Volazj.Z});
     }
 
     float const endX = std::clamp(529.0f, x - 4.0f, x + 4.0f);
     float const endY = std::max(y, std::min({y + 6.0f, limit, TempleRampEnd}));
-    return SurfaceStep(player, endX, endY);
+    return SurfaceStep(player, endX, endY) ||
+           (limit - y >= 11.0f && DungeonGuide::WalkStep(player, {Volazj.X, Volazj.Y, Volazj.Z}));
 }
 
 // Re-entering players must take the balcony and descend the stairs. The mesh treats the shortcut
