@@ -256,6 +256,10 @@ struct StrandPlan final : DataMap::Base
                 // A distant depot behind the convoy can wait for another respawn.
                 float cost = distance;
                 auto const last = previous.find(member->GetGUID());
+                if (attacker && !flag && last != previous.end() && last->second.escort &&
+                    target->GetPositionX() > member->GetPositionX() + EscortLeash &&
+                    (breached[BG_SA_GREEN_GATE] || breached[BG_SA_BLUE_GATE]))
+                    continue;
                 if (attacker && !flag && last != previous.end() && last->second.escort)
                     if (Creature* convoy = bg.GetBgMap()->GetCreature(last->second.escort);
                         convoy && convoy->IsAlive() && convoy->GetVehicleKit() &&
@@ -357,13 +361,13 @@ struct StrandPlan final : DataMap::Base
                 if (distance < 20.0f)
                     cost -= 25.0f;
                 if (intercept)
-                    cost -= 95.0f;
+                    cost -= (distance < 20.0f ? 120.0f : 75.0f);
                 else if (seat && !engine->getAttackers().empty())
                 {
                     // A rear engine can wait for its own escort. Send free riders up the open lane
                     // before the driver at the next gate is left to fight alone.
                     if (distance <= EscortLeash)
-                        cost -= 55.0f;
+                        cost -= 90.0f;
                     else if (distance <= 85.0f && engine->GetPositionX() < member->GetPositionX() &&
                              !member->IsInCombat() && !member->GetVictim() && !member->IsNonMeleeSpellCast(false))
                         cost -= 65.0f;
@@ -651,6 +655,11 @@ bool StrandAction::Escort(Creature* engine)
     if (!engine || !engine->IsAlive() || !engine->GetVehicleKit() || !engine->GetVehicleKit()->GetPassenger(0) ||
         !bot->IsWithinDistInMap(engine, EscortRange) || !bot->IsFriendlyTo(engine))
         return false;
+
+    // Mounted escorts must reach the fight before dismounting to chase a defender.
+    if (bot->IsMounted() && !bot->IsInCombat() && !bot->GetVictim() && bot->GetExactDist(engine) > 16.0f &&
+        !engine->getAttackers().empty())
+        return Approach(engine->GetPosition(), 3.0f);
 
     // Keep heals and self-defense. Other fighters can switch to a nearby attacker of the demolisher.
     if (Unit* threat = InterceptTarget(bot, engine))
