@@ -253,14 +253,18 @@ struct StrandPlan final : DataMap::Base
                 if (distance >= range)
                     continue;
                 // Prefer a spare driver over pulling a close escort back to a respawned engine.
-                // Still allow the escort to board when no other candidate is in range.
+                // A distant depot behind the convoy can wait for another respawn.
                 float cost = distance;
                 auto const last = previous.find(member->GetGUID());
                 if (attacker && !flag && last != previous.end() && last->second.escort)
                     if (Creature* convoy = bg.GetBgMap()->GetCreature(last->second.escort);
                         convoy && convoy->IsAlive() && convoy->GetVehicleKit() &&
                         convoy->GetVehicleKit()->GetPassenger(0) && member->GetExactDist(convoy) < EscortLeash)
+                    {
+                        if (distance > EscortLeash && target->GetPositionX() > convoy->GetPositionX() + EscortLeash)
+                            continue;
                         cost += 60.0f;
+                    }
                 if (cost < bestCost)
                 {
                     best = member;
@@ -862,6 +866,10 @@ bool StrandAction::Execute(Event /*event*/)
                 return Interact(pile);
             }
 
+        // Fresh infantry must catch the column before it reaches the next gate.
+        if (!carrying && !bot->IsMounted() && bot->GetExactDist(objective) > 60.0f &&
+            botAI->DoSpecificAction("check mount state", Event(), true))
+            return true;
         return Approach(GatePoint(front, 5.0f), 2.0f);
     }
 
