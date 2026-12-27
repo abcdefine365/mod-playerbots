@@ -31,7 +31,8 @@ bool BjarngrimWhirlwindTrigger::IsActive()
     Unit* boss = FindThreatTarget(bot, "general bjarngrim");
     if (!boss) { return false; }
 
-    return boss->HasUnitState(UNIT_STATE_CASTING) && boss->FindCurrentSpellBySpellId(SPELL_WHIRLWIND_BJARNGRIM);
+    // The boss applies Whirlwind as a triggered aura.
+    return boss->HasAura(SPELL_WHIRLWIND_BJARNGRIM) || boss->FindCurrentSpellBySpellId(SPELL_WHIRLWIND_BJARNGRIM);
 }
 
 bool VolkhanTrigger::IsActive()
