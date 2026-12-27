@@ -39,7 +39,12 @@ bool WalkBalcony(Player* ghost, uint32 portal)
         {5696.0f, 2220.0f, 798.13f}, {5696.0f, 2190.0f, 798.13f}, {5693.0f, 2160.0f, 798.13f},
         {5688.0f, 2130.0f, 798.05f}, {5685.0f, 2098.0f, 798.05f}, {5655.0f, 2099.0f, 798.05f},
         {5637.0f, 2082.0f, 798.05f}, {5636.0f, 2053.0f, 798.05f}, {5634.0f, 2032.0f, 798.27f}};
-    static Position const forge[] = {{5653.0f, 2023.0f, 798.04f}, {5667.0f, 2007.0f, 798.04f}};
+    // Approach the Forge along the west side of the frame and enter the near end of its rotated trigger.
+    static Position const forge[] = {{5653.0f, 2023.0f, 798.04f},
+                                     {5667.0f, 2007.0f, 798.04f},
+                                     {5667.5f, 2003.2f, 798.20f},
+                                     {5670.8f, 2000.0f, 798.20f},
+                                     {5672.8f, 1996.6f, 798.20f}};
     // Follow the north edge around the portal frame into the rotated Pit trigger.
     static Position const pit[] = {{5615.0f, 2027.0f, 798.04f},
                                    {5596.0f, 2013.0f, 798.04f},
