@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <initializer_list>
 #include <list>
 #include <map>
 #include <vector>
@@ -906,11 +907,11 @@ Position TowerWaypoint(Unit* base, TowerRoute const& tower)
     float const y = base->GetPositionY();
     auto road = [base, &tower](std::initializer_list<Position> points)
     {
-        auto near = std::min_element(points.begin(), points.end(), [base](Position const& a, Position const& b)
-                                     { return base->GetExactDist2d(a) < base->GetExactDist2d(b); });
-        if (near != points.end() && base->GetExactDist2d(*near) < 30.0f)
-            ++near;
-        return near != points.end() ? *near : tower.approach;
+        auto point = std::min_element(points.begin(), points.end(), [base](Position const& a, Position const& b)
+                                      { return base->GetExactDist2d(a) < base->GetExactDist2d(b); });
+        if (point != points.end() && base->GetExactDist2d(*point) < 30.0f)
+            ++point;
+        return point != points.end() ? *point : tower.approach;
     };
     if (tower.entry == GO_WINTERGRASP_WINTER_S_EDGE_TOWER)
     {
