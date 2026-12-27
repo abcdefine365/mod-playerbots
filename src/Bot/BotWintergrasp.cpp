@@ -511,7 +511,14 @@ GameObject* WorkshopNear(Unit* unit)
     return nullptr;
 }
 
-bool FollowRamp(Unit* unit, GameObject* building, bool driving)
+enum class RampRoute
+{
+    Engineer,
+    Return,
+    Vehicle
+};
+
+bool FollowRamp(Unit* unit, GameObject* building, RampRoute direction)
 {
     static std::array<Position, 9> const stairs = {{
         {-6.5f, 23.0f, -0.35f},
@@ -538,7 +545,9 @@ bool FollowRamp(Unit* unit, GameObject* building, bool driving)
 
     Position local;
     building->GetPositionOffsetTo(unit->GetPosition(), local);
-    auto const& route = driving ? road : stairs;
+    auto route = direction == RampRoute::Vehicle ? road : stairs;
+    if (direction == RampRoute::Return)
+        std::reverse(route.begin(), route.end());
     auto const start = std::min_element(route.begin(), route.end(), [&local](Position const& a, Position const& b)
                                         { return local.GetExactDist(a) < local.GetExactDist(b); });
     auto toWorld = [building](Position const& offset)
@@ -548,7 +557,7 @@ bool FollowRamp(Unit* unit, GameObject* building, bool driving)
         return point;
     };
     if (local.GetExactDist(*start) > 3.5f)
-        return !driving && Advance(unit, toWorld(route.front()));
+        return direction == RampRoute::Engineer && Advance(unit, toWorld(route.front()));
 
     Map* map = unit->GetMap();
     uint32 const phase = unit->GetPhaseMask();
@@ -616,7 +625,7 @@ bool BuildVehicle(Player* player, Fleet const& fleet, time_t now)
         if (player->isMoving())
             return true;
         if (GameObject* workshop = WorkshopNear(engineer))
-            if (FollowRamp(player, workshop, false))
+            if (FollowRamp(player, workshop, RampRoute::Engineer))
                 return true;
 
         order = {};
@@ -1184,7 +1193,7 @@ void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObje
                 lower.Launch();
             }
             else
-                FollowRamp(base, workshop, true);
+                FollowRamp(base, workshop, RampRoute::Vehicle);
             return;
         }
     }
@@ -1390,6 +1399,18 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
         bool const gate = x < 5397.0f && y > 2771.0f && y < 2909.0f &&
                           (x >= 5165.0f || (x > 5146.0f && player->GetPositionZ() > 415.0f));
         Position road;
+        // A cancelled build can leave infantry on a workshop floor outside the static mesh.
+        if (!defending &&
+            std::any_of(
+                WorkshopFlags.begin(), WorkshopFlags.end(), [player](Position const& pad)
+                { return player->GetPositionZ() > pad.GetPositionZ() + 1.0f && player->GetExactDist2d(pad) < 70.0f; }))
+            if (GameObject* workshop = WorkshopNear(player))
+                if (player->GetPositionZ() > workshop->GetPositionZ() + 1.0f &&
+                    FollowRamp(player, workshop, RampRoute::Return))
+                {
+                    retry = now + 2;
+                    return;
+                }
         // A chase can end below either gun. Follow the inside edge of the stair before
         // turning across the bridge. A diagonal from the back of the pocket hits the wall.
         float const offset = std::abs(y - 2841.0f);
