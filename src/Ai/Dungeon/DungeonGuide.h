@@ -32,10 +32,16 @@ struct ReturnRoute
     ObjectGuid Group;
     std::array<ObjectGuid, 5> Roster{};
     uint32 Map = 0;
+    uint32 Instance = 0;
     uint32 Started = 0;
     uint32 Portal = 0;
     uint32 Approach = 0;
     uint32 Attempts = 0;
+    uint32 Death = 0;
+    uint32 Entries = 0;
+    uint32 LastProbe = 0;
+    uint32 ProbeDelay = 0;
+    bool WaitingAtGate = false;
 };
 
 struct State

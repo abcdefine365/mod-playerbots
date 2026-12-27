@@ -28,6 +28,7 @@
 #include "DungeonQuest.h"
 #include "DungeonRoute.h"
 #include "Event.h"
+#include "GameObject.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
@@ -742,12 +743,20 @@ bool HasActiveParty(PlayerbotAI* ai)
     Player* bot = ai->GetBot();
     Group* group = bot->GetGroup();
     if (!group || group->isRaidGroup() || group->GetMembersCount() != 5 || ai->HasGameClientMaster() ||
-        IsSelfBot(bot) || (!bot->GetMap()->IsNonRaidDungeon() && (bot->IsAlive() || !bot->HasCorpse())))
+        !bot->GetSession() || !bot->GetSession()->IsHeadless() || IsSelfBot(bot) ||
+        (!bot->GetMap()->IsNonRaidDungeon() && (bot->IsAlive() || !bot->HasCorpse())))
         return false;
 
     ReturnRoute const& route = Progress(ai).Return;
-    if (!route.Map || route.Group != group->GetGUID() ||
-        (route.Map != bot->GetMapId() && (bot->IsAlive() || route.Map != bot->GetCorpseLocation().GetMapId())))
+    if (!route.Map || route.Group != group->GetGUID())
+        return false;
+    if (bot->GetMap()->Instanceable())
+    {
+        if (route.Map != bot->GetMapId() || route.Instance != bot->GetInstanceId())
+            return false;
+    }
+    else if (route.Map != bot->GetCorpseLocation().GetMapId() ||
+             (route.Started && route.Death != ai->GetAiObjectContext()->GetValue<uint32>("death count")->Get()))
         return false;
 
     for (auto const& slot : group->GetMemberSlots())
@@ -757,64 +766,148 @@ bool HasActiveParty(PlayerbotAI* ai)
     return true;
 }
 
+static bool ClosedEntrance(Player* ghost, AreaTrigger const& portal)
+{
+    if (ghost->GetExactDist2d(portal.x, portal.y) > 35.0f)
+        return false;
+
+    uint32 entry = 0;
+    switch (portal.entry)
+    {
+        case 5209:
+            entry = 193019;
+            break;  // Violet Hold
+        case 5635:
+            entry = 201759;
+            break;  // Forge of Souls
+        case 5636:
+            entry = 201760;
+            break;  // Halls of Reflection
+        case 5637:
+            entry = 201761;
+            break;  // Pit of Saron
+        default:
+            return false;
+    }
+    GameObject* door = ghost->FindNearestGameObject(entry, 10.0f, true);
+    if (!door || door->GetGoState() != GO_STATE_READY)
+        return false;
+
+    // A gate may close behind the ghost on the last leg. Wait only on the outside.
+    float const x = door->GetPositionX(), y = door->GetPositionY();
+    return (ghost->GetPositionX() - x) * (portal.x - x) + (ghost->GetPositionY() - y) * (portal.y - y) <= 0.0f;
+}
+
 bool ReturnToDungeon(PlayerbotAI* ai)
 {
     Player* ghost = ai->GetBot();
-    Group* group = ghost->GetGroup();
-    if (!group || !ghost->HasPlayerFlag(PLAYER_FLAGS_GHOST) || !ghost->HasCorpse() || ai->HasGameClientMaster() ||
-        IsSelfBot(ghost))
-        return false;
-
     ReturnRoute& route = Progress(ai).Return;
-    if (route.Group != group->GetGUID() || group->GetMembersCount() != route.Roster.size() ||
-        route.Map != ghost->GetCorpseLocation().GetMapId())
+    if (!route.Group)
         return false;
+    if (!ghost->HasPlayerFlag(PLAYER_FLAGS_GHOST) || !ghost->HasCorpse() || !HasActiveParty(ai))
+    {
+        route = {};
+        return false;
+    }
 
-    for (auto const& slot : group->GetMemberSlots())
-        if (std::find(route.Roster.begin(), route.Roster.end(), slot.guid) == route.Roster.end())
-            return false;
+    // The guide owns movement for this ghost. A real pending party resurrection still takes precedence.
+    if (ghost->IsBeingTeleported())
+        return true;
+    if (ghost->isResurrectRequested() && !ghost->HasPreventResurectionAura())
+    {
+        for (ObjectGuid const& caster : route.Roster)
+        {
+            if (!ghost->isResurrectRequestedBy(caster))
+                continue;
+            if (!ghost->HasResurrectRequestTimer() || !ghost->HasCorpseReclaimDelay())
+            {
+                WorldPacket response(CMSG_RESURRECT_RESPONSE);
+                response << caster << uint8(1);
+                ghost->GetSession()->HandleResurrectResponseOpcode(response);
+            }
+            return true;
+        }
+    }
 
-    // Only follow an armed party route. Never substitute an outdoor corpse teleport or free resurrection.
+    // Never pass a still-owned corpse to the outdoor teleport or free resurrection fallback.
+    constexpr uint32 gatePoll = 2 * IN_MILLISECONDS;
+    constexpr uint32 passivePoll = 30 * IN_MILLISECONDS;
     uint32 const now = getMSTime();
+    if (ghost->IsFalling() || getMSTimeDiff(route.LastProbe, now) < route.ProbeDelay)
+        return true;
+
+    route.LastProbe = now;
+    route.ProbeDelay = 0;
     if (!route.Started)
     {
         route.Started = now;
+        route.Death = ai->GetAiObjectContext()->GetValue<uint32>("death count")->Get();
+    }
+
+    AreaTrigger const* at = route.Portal ? sObjectMgr->GetAreaTrigger(route.Portal) : nullptr;
+    if (!at || at->map != ghost->GetMapId())
+    {
+        at = nullptr;
+        route.Portal = 0;
+        route.Approach = 0;
+        route.WaitingAtGate = false;
         float distance = 2000.0f;
         for (auto const& [id, dest] : sObjectMgr->GetAllAreaTriggerTeleports())
         {
             if (dest.target_mapId != route.Map)
                 continue;
-            AreaTrigger const* at = sObjectMgr->GetAreaTrigger(id);
-            if (!at || at->map != ghost->GetMapId())
+            AreaTrigger const* candidate = sObjectMgr->GetAreaTrigger(id);
+            if (!candidate || candidate->map != ghost->GetMapId())
                 continue;
-            float const d = ghost->GetExactDist(at->x, at->y, at->z);
+            float const d = ghost->GetExactDist(candidate->x, candidate->y, candidate->z);
             if (d < distance)
             {
                 distance = d;
                 route.Portal = id;
+                at = candidate;
             }
         }
+        if (!at)
+        {
+            route.ProbeDelay = passivePoll;
+            return true;
+        }
     }
-    if (!route.Portal || getMSTimeDiff(route.Started, now) > 10 * MINUTE * IN_MILLISECONDS ||
-        route.Attempts >= MaxAttempts || ghost->IsBeingTeleported() || ghost->IsFalling())
-        return true;
 
-    AreaTrigger const* at = sObjectMgr->GetAreaTrigger(route.Portal);
-    if (!at || at->map != ghost->GetMapId())
-        return true;
     if (ghost->IsInAreaTriggerRadius(at))
     {
-        ++route.Attempts;
+        // A denied entry is not a failed path. Opening a gate must never reset the opcode budget.
+        route.ProbeDelay = passivePoll;
+        if (route.Entries >= MaxAttempts)
+            return true;
+        ++route.Entries;
         WorldPacket packet(CMSG_AREATRIGGER);
         packet << route.Portal;
         ghost->GetSession()->HandleAreaTriggerOpcode(packet);
+        return true;
     }
-    else
+
+    if (ClosedEntrance(ghost, *at))
     {
-        Position const approach = EntranceApproach(ghost, route, *at);
-        if (!FlyToFrozenHalls(ghost, route.Portal, approach) && !Walk(ghost, approach))
-            ++route.Attempts;
+        route.WaitingAtGate = true;
+        route.ProbeDelay = gatePoll;
+        return true;
     }
+
+    // A closed gate costs no attempts. Once open, cross it before it closes again.
+    if (route.WaitingAtGate)
+    {
+        route.WaitingAtGate = false;
+        route.Started = now;
+        route.Attempts = 0;
+    }
+    bool const passive =
+        getMSTimeDiff(route.Started, now) >= 10 * MINUTE * IN_MILLISECONDS || route.Attempts >= MaxAttempts;
+    Position const approach = EntranceApproach(ghost, route, *at);
+    if (!FlyToFrozenHalls(ghost, route.Portal, approach) && !Walk(ghost, approach) && route.Attempts < MaxAttempts)
+        ++route.Attempts;
+    if (passive || route.Attempts >= MaxAttempts)
+        route.ProbeDelay = passivePoll;
 
     return true;
 }
@@ -900,7 +993,7 @@ bool Update(PlayerbotAI* ai)
         // the previous ghost's approach index, portal attempts or time budget for this run.
         ReturnRoute& trip = state.Return;
         if (trip.Started && trip.Map == bot->GetMapId() && !bot->HasPlayerFlag(PLAYER_FLAGS_GHOST))
-            trip = {trip.Group, trip.Roster, trip.Map};
+            trip = {trip.Group, trip.Roster, trip.Map, trip.Instance};
 
         if (state.Group)
         {
@@ -1032,8 +1125,7 @@ bool Update(PlayerbotAI* ai)
             }
         }
         // Do not roam out of the portal while the rest of the released party is still running back.
-        return state.Return.Started && bot->GetGroup() && bot->GetGroup()->GetGUID() == state.Return.Group &&
-               bot->GetGroup()->GetMembersCount() == state.Return.Roster.size() && !ai->HasGameClientMaster() &&
+        return state.Return.Started && HasActiveParty(ai) &&
                getMSTimeDiff(state.Return.Started, getMSTime()) < 10 * MINUTE * IN_MILLISECONDS;
     }
 
@@ -1054,11 +1146,12 @@ bool Update(PlayerbotAI* ai)
     ReturnRoute& recovery = Progress(ai).Return;
     if (!party.Human && state.Control == Mode::Active)
     {
-        if (recovery.Map != bot->GetMapId() || recovery.Group != state.Group || recovery.Roster != state.Roster)
-            recovery = {state.Group, state.Roster, bot->GetMapId()};
+        if (recovery.Map != bot->GetMapId() || recovery.Instance != bot->GetInstanceId() ||
+            recovery.Group != state.Group || recovery.Roster != state.Roster)
+            recovery = {state.Group, state.Roster, bot->GetMapId(), bot->GetInstanceId()};
         // Re-walk cleared corridors from the portal. A resurrection on the spot can resume at a boss.
         if (recovery.Started && (bot != tank || state.Step > 0))
-            recovery = {state.Group, state.Roster, bot->GetMapId()};
+            recovery = {state.Group, state.Roster, bot->GetMapId(), bot->GetInstanceId()};
     }
     else
         recovery = {};
