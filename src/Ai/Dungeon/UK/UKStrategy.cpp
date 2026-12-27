@@ -5,6 +5,9 @@
  */
 
 #include "UKStrategy.h"
+
+#include "Map.h"
+#include "Playerbots.h"
 #include "UKMultipliers.h"
 
 void WotlkDungeonUKStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
@@ -18,8 +21,17 @@ void WotlkDungeonUKStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
              { NextAction("attack dalronn", ACTION_RAID + 1) }));
 
     // Ingvar the Plunderer
-    triggers.push_back(new TriggerNode("ingvar smash tank",
-            { NextAction("ingvar dodge smash", ACTION_MOVE + 5) }));
+    Map* map = botAI->GetBot()->FindMap();
+    bool const heroic = map && map->IsHeroic();
+    if (heroic)
+    {
+        triggers.push_back(
+            new TriggerNode("ingvar shadow axe", {NextAction("ingvar avoid axe", ACTION_EMERGENCY + 1)}));
+        triggers.push_back(new TriggerNode("ingvar woe strike", {NextAction("ingvar decurse", ACTION_RAID + 2)}));
+        triggers.push_back(new TriggerNode("ingvar dreadful roar", {NextAction("ingvar stop cast", ACTION_RAID + 4)}));
+    }
+    triggers.push_back(new TriggerNode(
+        "ingvar smash tank", {NextAction("ingvar dodge smash", heroic ? ACTION_EMERGENCY + 2 : ACTION_MOVE + 5)}));
     triggers.push_back(new TriggerNode("ingvar smash tank return",
             { NextAction("ingvar smash return", ACTION_MOVE + 5) }));
     triggers.push_back(new TriggerNode("not behind ingvar",

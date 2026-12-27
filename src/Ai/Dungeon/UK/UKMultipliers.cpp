@@ -52,6 +52,16 @@ float IngvarThePlundererMultiplier::GetValue(Action* action)
     if (!boss) { return 1.0f; }
     bool isTank = PlayerbotAI::IsTank(bot);
 
+    if (bot->GetMap()->IsHeroic() && dynamic_cast<MovementAction*>(action))
+    {
+        // The boss locks facing while casting. Never let an assist or return move undo a dodge.
+        if (dynamic_cast<IngvarDodgeSmashAction*>(action) || dynamic_cast<IngvarAvoidAxeAction*>(action))
+            return 1.0f;
+
+        if (boss->FindCurrentSpellBySpellId(SPELL_SMASH_H) || boss->FindCurrentSpellBySpellId(SPELL_DARK_SMASH_H))
+            return 0.0f;
+    }
+
     // Prevent movement actions overriding current movement, we're probably dodging a slam
     if (isTank && bot->isMoving() && dynamic_cast<MovementAction*>(action))
     {
@@ -71,7 +81,7 @@ float IngvarThePlundererMultiplier::GetValue(Action* action)
                 if (!spellInfo) { return 1.0f; }
 
                 uint32 castTime = spellInfo->CalcCastTime(bot);
-                if (castTime != 0)
+                if (castTime != 0 || (bot->GetMap()->IsHeroic() && spellInfo->IsChanneled()))
                 {
                     return 0.0f;
                 }

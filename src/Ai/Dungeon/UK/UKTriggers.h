@@ -13,26 +13,36 @@
 enum UtgardeKeepIDs
 {
     // Prince Keleseth
-    SPELL_FROST_TOMB               = 48400,
-    NPC_FROST_TOMB                 = 23965,
+    SPELL_FROST_TOMB = 48400,
+    NPC_FROST_TOMB = 23965,
 
     // Ingvar the Plunderer
-    SPELL_STAGGERING_ROAR_N         = 42708,
-    SPELL_STAGGERING_ROAR_H         = 59708,
-    SPELL_SMASH_N                   = 42669,
-    SPELL_SMASH_H                   = 59706,
-    SPELL_DREADFUL_ROAR_N           = 42729,
-    SPELL_DREADFUL_ROAR_H           = 59734,
-    SPELL_WOE_STRIKE_N              = 42730,
-    SPELL_WOE_STRIKE_H              = 59735,
-    SPELL_DARK_SMASH_N              = 42723,
-    SPELL_DARK_SMASH_H              = 59709,
+    SPELL_STAGGERING_ROAR_N = 42708,
+    SPELL_STAGGERING_ROAR_H = 59708,
+    SPELL_SMASH_N = 42669,
+    SPELL_SMASH_H = 59706,
+    SPELL_DREADFUL_ROAR_N = 42729,
+    SPELL_DREADFUL_ROAR_H = 59734,
+    SPELL_WOE_STRIKE_N = 42730,
+    SPELL_WOE_STRIKE_H = 59735,
+    SPELL_DARK_SMASH_N = 42723,
+    SPELL_DARK_SMASH_H = 59709,
+    NPC_INGVAR_THROW = 23997,
+    SPELL_THROW_AXE_H = 59719,
 };
 
 #define SPELL_STAGGERING_ROAR       DUNGEON_MODE(bot, SPELL_STAGGERING_ROAR_N, SPELL_STAGGERING_ROAR_H)
 #define SPELL_DREADFUL_ROAR         DUNGEON_MODE(bot, SPELL_DREADFUL_ROAR_N, SPELL_DREADFUL_ROAR_H)
 #define SPELL_SMASH                 DUNGEON_MODE(bot, SPELL_SMASH_N, SPELL_SMASH_H)
 #define SPELL_DARK_SMASH            DUNGEON_MODE(bot, SPELL_DARK_SMASH_N, SPELL_DARK_SMASH_H)
+
+namespace Ingvar
+{
+bool InSmash(Player* bot, Unit* boss);
+Unit* NearbyAxe(Player* bot, Unit* boss);
+uint32 Decurse(Player* bot);
+bool CastAtRisk(Player* bot, Unit* boss);
+}  // namespace Ingvar
 
 class KelesethFrostTombTrigger : public Trigger
 {
@@ -45,6 +55,20 @@ class DalronnDpsTrigger : public Trigger
 {
 public:
     DalronnDpsTrigger(PlayerbotAI* botAI) : Trigger(botAI, "dalronn dps") {}
+    bool IsActive() override;
+};
+
+class IngvarShadowAxeTrigger : public Trigger
+{
+public:
+    explicit IngvarShadowAxeTrigger(PlayerbotAI* botAI) : Trigger(botAI, "ingvar shadow axe", 250) {}
+    bool IsActive() override;
+};
+
+class IngvarWoeStrikeTrigger : public Trigger
+{
+public:
+    explicit IngvarWoeStrikeTrigger(PlayerbotAI* botAI) : Trigger(botAI, "ingvar woe strike") {}
     bool IsActive() override;
 };
 

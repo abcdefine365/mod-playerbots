@@ -17,6 +17,8 @@ public:
     {
         creators["keleseth frost tomb"] = &WotlkDungeonUKTriggerContext::keleseth_frost_tomb;
         creators["dalronn priority"] = &WotlkDungeonUKTriggerContext::dalronn_priority_target;
+        creators["ingvar shadow axe"] = &WotlkDungeonUKTriggerContext::ingvar_shadow_axe;
+        creators["ingvar woe strike"] = &WotlkDungeonUKTriggerContext::ingvar_woe_strike;
         creators["ingvar dreadful roar"] = &WotlkDungeonUKTriggerContext::ingvar_dreadful_roar;
         creators["ingvar smash tank"] = &WotlkDungeonUKTriggerContext::ingvar_smash_tank;
         creators["ingvar smash tank return"] = &WotlkDungeonUKTriggerContext::ingvar_smash_tank_return;
@@ -25,6 +27,8 @@ public:
 private:
     static Trigger* keleseth_frost_tomb(PlayerbotAI* botAI) { return new KelesethFrostTombTrigger(botAI); }
     static Trigger* dalronn_priority_target(PlayerbotAI* botAI) { return new DalronnDpsTrigger(botAI); }
+    static Trigger* ingvar_shadow_axe(PlayerbotAI* botAI) { return new IngvarShadowAxeTrigger(botAI); }
+    static Trigger* ingvar_woe_strike(PlayerbotAI* botAI) { return new IngvarWoeStrikeTrigger(botAI); }
     static Trigger* ingvar_dreadful_roar(PlayerbotAI* botAI) { return new IngvarDreadfulRoarTrigger(botAI); }
     static Trigger* ingvar_smash_tank(PlayerbotAI* botAI) { return new IngvarSmashTankTrigger(botAI); }
     static Trigger* ingvar_smash_tank_return(PlayerbotAI* botAI) { return new IngvarSmashTankReturnTrigger(botAI); }

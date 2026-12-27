@@ -25,6 +25,27 @@ public:
     bool Execute(Event event) override;
 };
 
+class IngvarAvoidAxeAction : public MovementAction
+{
+public:
+    explicit IngvarAvoidAxeAction(PlayerbotAI* botAI) : MovementAction(botAI, "ingvar avoid axe") {}
+    bool Execute(Event event) override;
+};
+
+class IngvarDecurseAction : public Action
+{
+public:
+    explicit IngvarDecurseAction(PlayerbotAI* botAI) : Action(botAI, "ingvar decurse") {}
+    bool Execute(Event event) override;
+};
+
+class IngvarStopCastAction : public Action
+{
+public:
+    explicit IngvarStopCastAction(PlayerbotAI* botAI) : Action(botAI, "ingvar stop cast") {}
+    bool Execute(Event event) override;
+};
+
 class IngvarDodgeSmashAction : public MovementAction
 {
 public:

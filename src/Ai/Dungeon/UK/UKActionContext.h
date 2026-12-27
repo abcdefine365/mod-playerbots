@@ -18,6 +18,9 @@ public:
         creators["attack frost tomb"] = &WotlkDungeonUKActionContext::attack_frost_tomb;
         creators["attack dalronn"] = &WotlkDungeonUKActionContext::attack_dalronn;
         creators["ingvar get behind"] = &WotlkDungeonUKActionContext::ingvar_get_behind;
+        creators["ingvar avoid axe"] = &WotlkDungeonUKActionContext::ingvar_avoid_axe;
+        creators["ingvar decurse"] = &WotlkDungeonUKActionContext::ingvar_decurse;
+        creators["ingvar stop cast"] = &WotlkDungeonUKActionContext::ingvar_stop_cast;
         creators["ingvar dodge smash"] = &WotlkDungeonUKActionContext::ingvar_dodge_smash;
         creators["ingvar smash return"] = &WotlkDungeonUKActionContext::ingvar_smash_return;
     }
@@ -25,6 +28,9 @@ private:
     static Action* attack_frost_tomb(PlayerbotAI* botAI) { return new AttackFrostTombAction(botAI); }
     static Action* attack_dalronn(PlayerbotAI* botAI) { return new AttackDalronnAction(botAI); }
     static Action* ingvar_get_behind(PlayerbotAI* botAI) { return new SetBehindTargetAction(botAI); }
+    static Action* ingvar_avoid_axe(PlayerbotAI* botAI) { return new IngvarAvoidAxeAction(botAI); }
+    static Action* ingvar_decurse(PlayerbotAI* botAI) { return new IngvarDecurseAction(botAI); }
+    static Action* ingvar_stop_cast(PlayerbotAI* botAI) { return new IngvarStopCastAction(botAI); }
     static Action* ingvar_dodge_smash(PlayerbotAI* botAI) { return new IngvarDodgeSmashAction(botAI); }
     static Action* ingvar_smash_return(PlayerbotAI* botAI) { return new IngvarSmashReturnAction(botAI); }
 };
