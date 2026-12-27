@@ -1101,10 +1101,13 @@ bool Update(PlayerbotAI* ai)
         if (bot == tank)
             CancelOrder(ai, state);
 
-        // The resurrection selector cannot see a body behind Garfrost's boulders. A short
-        // walk can restore sight while the corpse is still available to the normal class AI.
-        if (!party.Human && state.Control == Mode::Active && bot == party.Healer && Available(bot) &&
-            bot->GetMapId() == MAP_PIT_OF_SARON && bot->IsStandState() && ai->CanMove() &&
+        // Garfrost's boulders and the prison stairs can hide a body from the class AI.
+        // Let a paladin tank take over when the healer is the one waiting for a resurrection.
+        bool const prison = bot->GetMapId() == MAP_VIOLET_HOLD;
+        bool const canAssist =
+            bot == party.Healer || (prison && bot == tank && !party.Healer->IsAlive() && bot->HasSpell(7328));
+        if (!party.Human && state.Control == Mode::Active && canAssist && Available(bot) &&
+            (prison || bot->GetMapId() == MAP_PIT_OF_SARON) && bot->IsStandState() && ai->CanMove() &&
             std::none_of(party.Members.begin(), party.Members.end(),
                          [](Player* member) { return member->IsAlive() && member->HealthBelowPct(65); }))
         {
@@ -1112,7 +1115,7 @@ bool Update(PlayerbotAI* ai)
             {
                 if (member->getDeathState() != DeathState::Corpse || member->isResurrectRequested() ||
                     bot->GetExactDist(member) > 24.0f || bot->GetExactDist(member) < 2.0f ||
-                    std::abs(bot->GetPositionZ() - member->GetPositionZ()) > 3.0f ||
+                    std::abs(bot->GetPositionZ() - member->GetPositionZ()) > (prison ? 6.0f : 3.0f) ||
                     bot->IsWithinLOS(member->GetPositionX(), member->GetPositionY(), member->GetPositionZ()))
                     continue;
                 if (TryPath(bot, member->GetPosition()))
