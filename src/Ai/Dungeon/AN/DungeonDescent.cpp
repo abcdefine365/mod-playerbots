@@ -1,0 +1,108 @@
+/*
+ * This file is part of the mod-playerbots module for AzerothCore. See AUTHORS file for Copyright
+ * information; released under GNU GPL v2 license, redistribute/modify under version 2 of the License,
+ * or (at your option) any later version.
+ */
+
+#include "DungeonDescent.h"
+
+#include <array>
+#include <cmath>
+
+#include "InstanceScript.h"
+#include "Map.h"
+#include "MotionMaster.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
+#include "Player.h"
+#include "PlayerbotAI.h"
+
+namespace DungeonDescent
+{
+namespace
+{
+constexpr uint32 AzjolNerub = 601;
+constexpr uint32 Hadronox = 1;
+constexpr uint32 Anubarak = 2;
+constexpr float ApproachRadius = 16.0f;
+constexpr float JumpRange = 9.0f;
+constexpr float JumpSpeed = 6.5f;
+constexpr float HoleTolerance = 0.5f;
+constexpr float PoolLevel = 289.0f;
+constexpr float WaterTolerance = 4.0f;
+constexpr float MinDepth = 4.0f;
+constexpr float EntryDepth = 1.0f;
+Position const Ledge = {530.5f, 555.5f, 645.5f};
+std::array<Position, 3> const Openings = {{
+    {536.0f, 550.0f, PoolLevel},
+    {536.0f, 548.0f, PoolLevel},
+    {536.0f, 552.0f, PoolLevel},
+}};
+
+bool ClearDrop(Player* bot, Position const& point, float& surface)
+{
+    float const x = point.GetPositionX();
+    float const y = point.GetPositionY();
+    float ground = INVALID_HEIGHT;
+    surface = bot->GetMap()->GetWaterOrGroundLevel(bot->GetPhaseMask(), x, y, PoolLevel, &ground);
+    if (ground <= INVALID_HEIGHT || std::abs(surface - PoolLevel) > WaterTolerance || surface - ground < MinDepth)
+        return false;
+
+    // A web, rock or closed floor above the pool must prevent the jump.
+    float const floor = bot->GetMapHeight(x, y, bot->GetPositionZ(), true, MAX_FALL_DISTANCE);
+    return floor > INVALID_HEIGHT && floor <= surface - MinDepth;
+}
+}  // namespace
+
+bool Update(PlayerbotAI* ai)
+{
+    Player* bot = ai ? ai->GetBot() : nullptr;
+    if (!bot || !bot->IsInWorld() || bot->GetMapId() != AzjolNerub || !bot->IsAlive() || !bot->GetGroup())
+        return false;
+
+    InstanceScript* instance = bot->GetInstanceScript();
+    if (!instance || instance->GetBossState(Hadronox) != DONE || instance->GetBossState(Anubarak) == DONE)
+        return false;
+    if (bot->Unit::IsFalling())
+        return true;
+    if (bot->GetExactDist(&Ledge) > ApproachRadius || bot->IsInCombat() || bot->GetVehicle() || bot->GetTransport())
+        return false;
+
+    MotionMaster* motion = bot->GetMotionMaster();
+    if (!motion || bot->HasUnitState(UNIT_STATE_NOT_MOVE) || bot->IsMovementPreventedByCasting())
+        return true;
+    if (motion->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE && !bot->movespline->Finalized())
+        return true;
+
+    for (Position const& opening : Openings)
+    {
+        float surface;
+        if (!ClearDrop(bot, opening, surface))
+            continue;
+
+        float const distance = bot->GetExactDist2d(&opening);
+        float const x = opening.GetPositionX();
+        float const y = opening.GetPositionY();
+        if (distance <= HoleTolerance)
+        {
+            // The normal fall spline observes gravity and terminal velocity. End in water, above the pool floor.
+            motion->Clear();
+            Movement::MoveSplineInit fall(bot);
+            fall.MoveTo(x, y, surface - EntryDepth, false);
+            fall.SetFall();
+            fall.Launch();
+            return true;
+        }
+
+        if (distance <= JumpRange && bot->IsWithinLOS(x, y, bot->GetPositionZ() + 1.0f))
+        {
+            motion->MoveJump(x, y, bot->GetPositionZ(), bot->GetSpeed(MOVE_RUN), JumpSpeed);
+            return true;
+        }
+    }
+
+    if (!bot->isMoving() && bot->GetExactDist(&Ledge) > HoleTolerance)
+        motion->MovePoint(0, Ledge);
+    return true;
+}
+}  // namespace DungeonDescent

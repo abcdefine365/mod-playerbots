@@ -16,6 +16,8 @@
 #include "AttackersValue.h"
 #include "CellImpl.h"
 #include "Creature.h"
+#include "DungeonDepths.h"
+#include "DungeonDescent.h"
 #include "DungeonRoute.h"
 #include "Event.h"
 #include "GameTime.h"
@@ -65,7 +67,7 @@ std::span<Landmark const> Route(Player* player)
     if (player->GetMapId() == Keep)
         return KeepRoute;
 
-    return {};
+    return DungeonDepths::Route(player->GetMapId());
 }
 
 State& Progress(PlayerbotAI* ai) { return ai->GetAiObjectContext()->GetValue<State>("dungeon guide")->RefGet(); }
@@ -252,12 +254,23 @@ bool Pull(PlayerbotAI* ai, Unit* unit)
 bool Done(Player* tank, Landmark const& point)
 {
     InstanceScript* instance = tank->GetInstanceScript();
-    if (tank->GetMapId() == Keep && instance)
+    if (!instance)
+        return false;
+
+    if (tank->GetMapId() == Keep)
     {
         // Dalronn can grant his bit before the other member of the pair dies.
         uint32 const id = point.Boss == 23953 ? 0 : point.Boss == 24201 ? 1 : 2;
         return instance->GetData(id) == DONE;
     }
+    // Boss keys follow the instance script and can differ from the encounter mask.
+    static constexpr std::pair<uint32, uint32> bosses[] = {{28586, 0}, {28587, 3}, {28546, 1}, {28923, 2}, {36497, 0},
+                                                           {36502, 1}, {28684, 0}, {28921, 1}, {29120, 2}, {26630, 0},
+                                                           {26631, 1}, {27483, 3}, {26632, 4}};
+    for (auto const& [entry, key] : bosses)
+        if (entry == point.Boss)
+            return instance->GetBossState(key) == DONE;
+
     return false;
 }
 
@@ -324,7 +337,9 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
         return;
     }
 
-    if (++state.Attempts >= MaxAttempts)
+    // The Hadronox event starts below the party. Wait for the spider to climb the tunnel.
+    uint32 const limit = point.Boss == 28921 ? 240 : MaxAttempts;
+    if (++state.Attempts >= limit)
     {
         state.Control = Mode::Blocked;
         Notify(ai, "dungeon_guide_blocked", "I cannot reach the next objective. Use guide follow or guide resume.");
@@ -418,6 +433,9 @@ bool Update(PlayerbotAI* ai)
 
     if (state.Control == Mode::Waiting || state.Control == Mode::Follow)
         return false;
+
+    if (state.Control == Mode::Active && bot->GetMapId() == 601 && DungeonDescent::Update(ai))
+        return true;
 
     if (!Available(bot) || !tank->IsAlive() || tank->IsInCombat() || !bot->IsStandState())
         return false;
