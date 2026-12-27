@@ -5,7 +5,9 @@
  */
 
 #include "DTKActions.h"
+
 #include "DTKTriggers.h"
+#include "EncounterHelpers.h"
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
 
@@ -81,119 +83,88 @@ bool AvoidArcaneFieldAction::Execute(Event /*event*/)
 
 bool NovosDefaultPositionAction::isUseful()
 {
-    // Distance to tether to centre of room
-    float threshold = 15.0f;
-    return bot->GetDistance(NOVOS_PARTY_POSITION) > threshold;
+    float const radius = PlayerbotAI::IsHeal(bot) ? 10.0f : 17.0f;
+    return bot->GetExactDist(NOVOS_PARTY_POSITION) > radius && !bot->IsNonMeleeSpellCast(false);
 }
+
 bool NovosDefaultPositionAction::Execute(Event /*event*/)
 {
-    float clusterDistance = 4.0f;
-    // Only reposition if we're not killing anything
-    if (!bot->GetTarget())
+    Unit* boss = FindThreatTarget(bot, "novos the summoner");
+    if (!DrakTharonKeep::Shielded(boss))
+        return false;
+
+    // Circle the field after the opening knockback, then hold together at the foot of the stairs.
+    Position goal = NOVOS_PARTY_POSITION;
+    if (bot->GetPositionY() > boss->GetPositionY() - 8.0f)
     {
-        return MoveNear(bot->GetMap()->GetId(),
-            NOVOS_PARTY_POSITION.GetPositionX(),
-            NOVOS_PARTY_POSITION.GetPositionY(),
-            NOVOS_PARTY_POSITION.GetPositionZ(),
-            clusterDistance, MovementPriority::MOVEMENT_NORMAL);
+        float const x = boss->GetPositionX() + (bot->GetPositionX() < boss->GetPositionX() ? -18.0f : 18.0f);
+        float const y = boss->GetPositionY() + (bot->GetPositionY() > boss->GetPositionY() + 9.0f ? 6.0f : -12.0f);
+        goal.Relocate(x, y, NOVOS_PARTY_POSITION.GetPositionZ());
     }
-    return false;
+    return MoveTo(bot->GetMapId(), goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ(), false, false, true,
+                  false, MovementPriority::MOVEMENT_COMBAT);
+}
+
+bool NovosTargetPriorityAction::isUseful()
+{
+    return bot->IsInCombat() && !PlayerbotAI::IsHeal(bot) && AI_VALUE(GuidVector, "prioritized targets").empty();
 }
 
 bool NovosTargetPriorityAction::Execute(Event /*event*/)
 {
-    // Designate a dps char to handle the stairs adds.
-    // This is probably better as a melee, so just pick the first
-    // melee dps in the party. If none exist, pick the first ranged.
-    Player* stairsDps = nullptr;
-    GuidVector members = AI_VALUE(GuidVector, "group members");
-    for (auto& member : members)
+    Unit* boss = FindThreatTarget(bot, "novos the summoner");
+    if (!DrakTharonKeep::Shielded(boss))
+        return false;
+
+    Unit* current = AI_VALUE(Unit*, "current target");
+    if (DrakTharonKeep::AboveStairs(current))
     {
-        Player* groupMember = botAI->GetPlayer(member);
-        if (!groupMember || !groupMember->IsAlive() || !groupMember->IsInMap(bot))
+        EncounterHelpers::StopAttackingTarget(bot, current);
+        EncounterHelpers::CallBackPets(bot);
+        context->GetValue<Unit*>("current target")->Set(nullptr);
+        current = nullptr;
+    }
+
+    // Only the four handlers remove the shield. Intercept each wave as it enters the room.
+    bool const tank = PlayerbotAI::IsTank(bot);
+    float const range = PlayerbotAI::IsMelee(bot) ? 16.0f : 29.0f;
+    Unit* focus = nullptr;
+    uint32 best = 0;
+    for (ObjectGuid const guid : AI_VALUE(GuidVector, "attackers"))
+    {
+        Unit* add = botAI->GetUnit(guid);
+        if (!add || !add->IsInMap(bot) || !add->IsAlive() || !add->IsInCombat() || DrakTharonKeep::AboveStairs(add) ||
+            add->GetExactDist(NOVOS_PARTY_POSITION) > range || add->HasBreakableByDamageCrowdControlAura() ||
+            !bot->IsValidAttackTarget(add) || !bot->IsWithinLOSInMap(add))
             continue;
 
-        if (PlayerbotAI::IsDps(groupMember))
+        uint32 priority = 0;
+        switch (add->GetEntry())
         {
-            if (PlayerbotAI::IsMelee(groupMember))
-            {
-                // Found our first melee dps, grab handle and break
-                stairsDps = groupMember;
+            case NPC_CRYSTAL_HANDLER:
+                priority = 4;
                 break;
-            }
-            else
-            {
-                // Ranged dps, only set if none already assigned.
-                // Don't break, we want to keep searching for a melee instead.
-                if (!stairsDps)
-                    stairsDps = groupMember;
-            }
+            case NPC_RISEN_SHADOWCASTER:
+                priority = 3;
+                break;
+            case NPC_HULKING_CORPSE:
+                priority = 2;
+                break;
+            case NPC_FETID_TROLL_CORPSE:
+                priority = 1;
+                break;
+            default:
+                continue;
+        }
+
+        Unit* victim = add->GetVictim();
+        if (tank && victim && victim != bot && victim->IsPlayer())
+            priority += 4;
+        if (priority > best || (priority == best && add == current))
+        {
+            focus = add;
+            best = priority;
         }
     }
-
-    Unit* selectedTargets[2] = {nullptr, nullptr};
-    GuidVector targets = AI_VALUE(GuidVector, "possible targets no los");
-
-    for (auto i = targets.begin(); i != targets.end(); ++i)
-    {
-        Unit* unit = botAI->GetUnit(*i);
-        if (!unit || !unit->IsAlive() || !bot->IsValidAttackTarget(unit))
-            continue;
-        uint32 creatureId = unit->GetEntry();
-
-        // Tank priority:
-        // Hulking Corpse -> Crystal Handler
-        if (PlayerbotAI::IsTank(bot))
-        {
-            if (creatureId == NPC_HULKING_CORPSE)
-                selectedTargets[0] = unit;
-
-            else if (creatureId == NPC_CRYSTAL_HANDLER)
-                selectedTargets[1] = unit;
-
-        }
-        // Dedicated stairs dps is assigned.
-        // Priority: Risen Shadowcaster -> Fetid Troll Corpse
-        else if (stairsDps && bot == stairsDps)
-        {
-            if (creatureId == NPC_RISEN_SHADOWCASTER)
-            {
-                if (!selectedTargets[0] || bot->GetDistance(unit) < bot->GetDistance(selectedTargets[0]) - 5.0f)
-                    selectedTargets[0] = unit;
-
-            }
-            else if (creatureId == NPC_FETID_TROLL_CORPSE)
-            {
-                if (!selectedTargets[1] || bot->GetDistance(unit) < bot->GetDistance(selectedTargets[1]) - 5.0f)
-                    selectedTargets[1] = unit;
-            }
-        }
-        // All other dps priority:
-        // Crystal Handler -> Hulking Corpse
-        else if (PlayerbotAI::IsDps(bot))
-        {
-            if (creatureId == NPC_CRYSTAL_HANDLER)
-                selectedTargets[0] = unit;
-
-            else if (creatureId == NPC_HULKING_CORPSE)
-                selectedTargets[1] = unit;
-        }
-    }
-
-    for (Unit* primaryTarget : selectedTargets)
-    {
-        // Attack the first valid target in the priority list
-        if (primaryTarget)
-        {
-            if (AI_VALUE(Unit*, "current target") != primaryTarget)
-            {
-                return Attack(primaryTarget);
-            }
-            // Don't continue loop here, the target exists so we don't
-            // want to move down the prio list. We just don't need to send attack
-            // command again, just return false and exit the loop that way
-            return false;
-        }
-    }
-    return false;
+    return focus && focus != current && Attack(focus);
 }

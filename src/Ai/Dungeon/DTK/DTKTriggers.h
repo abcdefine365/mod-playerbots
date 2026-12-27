@@ -34,6 +34,7 @@ namespace DrakTharonKeep
 {
 bool Skeleton(Player* player);
 bool Shielded(Unit* boss);
+bool AboveStairs(Unit* unit);
 }  // namespace DrakTharonKeep
 
 class CorpseExplodeTrigger : public Trigger

@@ -5,27 +5,32 @@
  */
 
 #include "DTKMultipliers.h"
+
 #include "Action.h"
 #include "ChooseTargetActions.h"
 #include "DTKActions.h"
 #include "DTKTriggers.h"
 #include "GenericSpellActions.h"
 #include "MovementActions.h"
+#include "Playerbots.h"
+#include "ReachTargetActions.h"
 #include "ThreatHelpers.h"
 
 float NovosMultiplier::GetValue(Action* action)
 {
-    Unit* boss = FindThreatTarget(bot, "novos the summoner");
-    if (!boss) { return 1.0f; }
+    bool const assist = dynamic_cast<DpsAssistAction*>(action) || dynamic_cast<TankAssistAction*>(action);
+    bool const chase = dynamic_cast<ReachMeleeAction*>(action) || dynamic_cast<ReachSpellAction*>(action) ||
+                       dynamic_cast<CastReachTargetSpellAction*>(action);
+    if ((!assist && !chase) || !DrakTharonKeep::Shielded(FindThreatTarget(bot, "novos the summoner")))
+        return 1.0f;
 
-    if (DrakTharonKeep::Shielded(boss) && bot->GetTarget())
-    {
-        if (dynamic_cast<DpsAssistAction*>(action)
-            || dynamic_cast<TankAssistAction*>(action))
-        {
-            return 0.0f;
-        }
-    }
+    Unit* current = AI_VALUE(Unit*, "current target");
+    if (DrakTharonKeep::AboveStairs(current))
+        return 0.0f;
+
+    if (assist && current && current->IsAlive() && current->IsInCombat() &&
+        current->EntryEquals(NPC_HULKING_CORPSE, NPC_RISEN_SHADOWCASTER, NPC_FETID_TROLL_CORPSE, NPC_CRYSTAL_HANDLER))
+        return 0.0f;
     return 1.0f;
 }
 

@@ -32,7 +32,7 @@ public:
 class NovosDefaultPositionAction : public MovementAction
 {
 public:
-    NovosDefaultPositionAction(PlayerbotAI* botAI) : MovementAction(botAI, "novos default position") {}
+    NovosDefaultPositionAction(PlayerbotAI* botAI) : MovementAction(botAI, "novos positioning") {}
     bool Execute(Event event) override;
     bool isUseful() override;
 };
@@ -41,6 +41,7 @@ class NovosTargetPriorityAction : public AttackAction
 {
 public:
     NovosTargetPriorityAction(PlayerbotAI* botAI) : AttackAction(botAI, "novos target priority") {}
+    bool isUseful() override;
     bool Execute(Event event) override;
 };
 

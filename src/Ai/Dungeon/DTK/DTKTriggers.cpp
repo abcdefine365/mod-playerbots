@@ -22,6 +22,13 @@ bool DrakTharonKeep::Shielded(Unit* boss)
            (boss->HasAura(SPELL_NOVOS_BEAM) || boss->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE));
 }
 
+bool DrakTharonKeep::AboveStairs(Unit* unit)
+{
+    // The three stair summons start at Z=59.7. Their scripts bring them to Y=-770.86, Z=28.59.
+    return unit && unit->EntryEquals(NPC_HULKING_CORPSE, NPC_RISEN_SHADOWCASTER, NPC_FETID_TROLL_CORPSE) &&
+           (unit->GetPositionY() < -774.0f || unit->GetPositionZ() > 32.0f);
+}
+
 bool CorpseExplodeTrigger::IsActive()
 {
     if (!FindThreatTarget(bot, "trollgore")) { return false; }

@@ -16,12 +16,9 @@ void WotlkDungeonDTKStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         { NextAction("corpse explode spread", ACTION_MOVE + 5) }));
 
     // Novos the Summoner
-    triggers.push_back(new TriggerNode("arcane field",
-        { NextAction("avoid arcane field", ACTION_MOVE + 5) }));
-    triggers.push_back(new TriggerNode("arcane field",
-        { NextAction("novos positioning", ACTION_MOVE + 4) }));
-    triggers.push_back(new TriggerNode("arcane field",
-        { NextAction("novos target priority", ACTION_NORMAL + 1) }));
+    triggers.push_back(new TriggerNode("arcane field", {NextAction("avoid arcane field", ACTION_RAID + 6),
+                                                        NextAction("novos positioning", ACTION_RAID + 5),
+                                                        NextAction("novos target priority", ACTION_RAID + 4)}));
 
     // Dred can use Bellowing Roar at 67 and 34 percent health.
     if (botAI->GetBot()->getClass() == CLASS_SHAMAN)
