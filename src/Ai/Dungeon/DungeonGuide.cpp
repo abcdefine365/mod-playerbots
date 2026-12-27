@@ -776,6 +776,19 @@ bool Update(PlayerbotAI* ai)
         return false;
     }
 
+    if (std::any_of(party.Members.begin(), party.Members.end(), [](Player* member) { return member->IsInCombat(); }))
+    {
+        // The healer or a damage dealer can be the first member on a patrol's threat list.
+        if (bot == tank && state.Control == Mode::Active && Available(tank))
+        {
+            for (Player* ally : party.Members)
+                for (Unit* attacker : ally->getAttackers())
+                    if (Eligible(tank, attacker))
+                        return Engage(ai).Start(attacker);
+        }
+        return false;
+    }
+
     // Let the existing class engines heal and resurrect. Keep the tank from initiating another pull.
     if (std::any_of(party.Members.begin(), party.Members.end(), [](Player* member) { return !member->IsAlive(); }))
     {
