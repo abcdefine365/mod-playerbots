@@ -327,12 +327,12 @@ bool Advance(Unit* player, Position const& flag)
 
 // The southern gate stays closed. The eastern stair beside it passes over the wall to the cannon platform.
 // The navmesh only includes the static floor below it. Validate the stair and landing against live geometry.
-bool ExitKeep(Player* player, bool coverBridge)
+bool ExitKeep(Player* player, bool coverBridge, bool withdraw = false)
 {
     Position const arch(5261.0f, 2841.0f, 409.3f);
     Position const foot(5172.0f, 2834.0f, 409.16f);
     Position const lip(5150.0f, 2822.0f, 421.62f);
-    if (player->GetExactDist(lip) < 2.0f)
+    if (!withdraw && player->GetExactDist(lip) < 2.0f)
     {
         // The east gun is beside the top step. Do not move a volunteer past a free seat.
         if (coverBridge)
@@ -390,6 +390,8 @@ bool ExitKeep(Player* player, bool coverBridge)
                                     {5170.0f, 2822.0f, 414.98f}, {5166.0f, 2822.0f, 417.01f},
                                     {5162.0f, 2822.0f, 419.04f}, {5158.0f, 2822.0f, 421.04f},
                                     {5156.0f, 2822.0f, 421.62f}, {5150.0f, 2822.0f, 421.62f}};
+    if (withdraw)
+        std::reverse(stairs.begin(), stairs.end());
     auto distance = [player](auto const& p) { return player->GetExactDist(p.x, p.y, p.z); };
     auto const nearest = std::min_element(stairs.begin(), stairs.end(),
                                           [&](auto const& a, auto const& b) { return distance(a) < distance(b); });
@@ -935,7 +937,32 @@ struct Counterattack
     }
 };
 
-void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObject* objective, TowerRoute const* tower)
+enum class Alarm
+{
+    None,
+    Bridge,
+    Breach,
+    Relic
+};
+
+// Intercept at the bridge, then fall back through the open arch to the relic stairs.
+Position GuardPoint(Unit* unit, Alarm alarm)
+{
+    Position approach;
+    if (GetBridgeApproach(unit, approach))
+        return approach;
+    float const x = unit->GetPositionX();
+    if (alarm == Alarm::Bridge)
+        return Position(x < 5166.0f ? 5128.0f : 5181.0f, 2841.0f, x < 5166.0f ? 407.0f : 409.2f);
+    if (x < 5252.0f)
+        return Position(5262.0f, 2841.0f, 409.2f);
+    if (x < 5286.0f && std::abs(unit->GetPositionY() - 2841.0f) > 2.0f)
+        return Position(5269.0f, 2841.0f, 409.2f);
+    return Position(alarm == Alarm::Relic ? 5378.0f : 5354.0f, 2841.0f, 409.3f);
+}
+
+void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObject* objective, TowerRoute const* tower,
+                  Alarm alarm)
 {
     Unit* base = player->GetVehicleBase();
     if (!base || !base->IsAlive() || base->isMoving() || base->IsRooted() ||
@@ -989,6 +1016,14 @@ void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObje
                 FollowRamp(base, workshop, true);
             return;
         }
+    }
+
+    if (alarm != Alarm::None && !tower && (alarm != Alarm::Bridge || !InKeepCourtyard(base)))
+    {
+        Position const next = GuardPoint(base, alarm);
+        if (next.GetPositionZ() > INVALID_HEIGHT && base->GetExactDist2d(next) > 2.0f && !Advance(base, next))
+            retry = now + 6;
+        return;
     }
 
     // The normal route to a flag misses the pad for small vehicles and ends at the outer wall.
@@ -1055,7 +1090,14 @@ void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObje
         retry = now + (Advance(base, *flag) ? 2 : 6);
 }
 
-void Contest(Battlefield& field, Player* player, Position const& flag, time_t now, bool coverBridge = false)
+enum class Duty
+{
+    Workshop,
+    Cannon,
+    Guard
+};
+
+void Contest(Battlefield& field, Player* player, Position const& flag, time_t now, Duty duty = Duty::Workshop)
 {
     PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
     if (player->IsInCombat() || player->GetVehicle() || player->GetTransport() || player->IsInFlight() ||
@@ -1070,7 +1112,7 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
         engage.Execute(Event()))
         return;
 
-    if (player->GetExactDist(flag) < 8.0f)
+    if (player->GetExactDist(flag) < (duty == Duty::Guard ? 1.5f : 8.0f))
         return;
     if (player->isMoving())
         return;
@@ -1082,8 +1124,13 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
         float const y = player->GetPositionY();
         bool const gate = x < 5397.0f && y > 2771.0f && y < 2909.0f &&
                           (x >= 5165.0f || (x > 5146.0f && player->GetPositionZ() > 415.0f));
-        if (field.GetDefenderTeam() == player->GetTeamId() && (InKeepCourtyard(player) || gate))
-            retry = now + (ExitKeep(player, coverBridge) ? 2 : 6);
+        if (duty == Duty::Guard && player->GetPositionZ() > 410.0f && x > 5144.0f && x < 5175.0f && y > 2815.0f &&
+            y < 2835.0f)
+            retry = now + (ExitKeep(player, false, true) ? 2 : 6);
+        else if (field.GetDefenderTeam() == player->GetTeamId() &&
+                 ((duty != Duty::Guard && (InKeepCourtyard(player) || gate)) ||
+                  (InKeepCourtyard(player) && std::abs(y - 2841.0f) > 50.0f)))
+            retry = now + (ExitKeep(player, duty == Duty::Cannon) ? 2 : 6);
         else if (x > 4870.0f && x < 5140.0f && y > 3357.0f && y < 3750.0f && flag.GetPositionY() < 3357.0f)
         {
             // The northwest workshop blocks the direct route from the camp and its graveyard.
@@ -1313,6 +1360,23 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
         bool const defending = team == field->GetDefenderTeam();
         GameObject* keep = volunteers.empty() ? nullptr : SiegeObjective(*static_cast<BattlefieldWG*>(field));
         bool const coverBridge = defending && keep && keep->GetEntry() == SouthGate && volunteers.size() >= 6;
+        Alarm alarm = Alarm::None;
+        if (defending && keep)
+        {
+            if (keep->GetEntry() == GO_WINTERGRASP_TITAN_S_RELIC)
+                alarm = Alarm::Relic;
+            else if (keep->GetEntry() == RelicDoor)
+            {
+                auto const& door = keep->GetGOValue()->Building;
+                alarm = door.Health < door.MaxHealth ? Alarm::Relic : Alarm::Breach;
+            }
+            else
+            {
+                auto const& gate = keep->GetGOValue()->Building;
+                if (gate.Health < gate.MaxHealth)
+                    alarm = Alarm::Bridge;
+            }
+        }
         GameObject* objective = defending ? nullptr : keep;
         bool const unlocked = objective && objective->GetEntry() == GO_WINTERGRASP_TITAN_S_RELIC;
         GameObject* door = unlocked ? nullptr : objective;
@@ -1355,7 +1419,7 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
                                    target->GetDestructibleState() == GO_DESTRUCTIBLE_DESTROYED))
                         target = nullptr;
                 }
-                DriveVehicle(*field, player, now, objective, tower);
+                DriveVehicle(*field, player, now, objective, tower, alarm);
                 FireVehicleWeapon(*field, player, target);
                 continue;
             }
@@ -1367,13 +1431,23 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
                     return;
                 continue;
             }
+            if (alarm == Alarm::Relic || (alarm == Alarm::Breach && slot % 4 != 3) ||
+                (alarm == Alarm::Bridge && slot % 3 == 0))
+            {
+                if (order.builder == guid)
+                    order = {};
+                Position const point = GuardPoint(player, alarm);
+                if (point.GetPositionZ() > INVALID_HEIGHT)
+                    Contest(*field, player, point, now, Duty::Guard);
+                continue;
+            }
             if (production && BuildVehicle(player, fleet, now))
                 continue;
             if (order.builder == guid)
                 order = {};
 
             uint32 const index = front.Objective(team, field->GetAttackerTeam() == team, slot);
-            Contest(*field, player, WorkshopFlags[index], now, coverBridge && !waiting);
+            Contest(*field, player, WorkshopFlags[index], now, coverBridge && !waiting ? Duty::Cannon : Duty::Workshop);
         }
     }
 
