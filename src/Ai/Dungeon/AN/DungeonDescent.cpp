@@ -33,16 +33,11 @@ constexpr float WaterTolerance = 4.0f;
 constexpr float MinDepth = 4.0f;
 constexpr float EntryDepth = 1.0f;
 Position const Ledge = {530.5f, 555.5f, 645.5f};
-std::array<Position, 9> const Openings = {{
-    {536.0f, 550.0f, PoolLevel},
-    {536.0f, 548.0f, PoolLevel},
-    {536.0f, 552.0f, PoolLevel},
-    {532.0f, 548.0f, PoolLevel},
-    {534.0f, 546.0f, PoolLevel},
-    {538.0f, 550.0f, PoolLevel},
-    {540.0f, 552.0f, PoolLevel},
-    {540.0f, 554.0f, PoolLevel},
-    {530.0f, 546.0f, PoolLevel},
+// The upper web opens farther east than the shaft below it. Aim through both openings.
+std::array<Position, 3> const Openings = {{
+    {529.75f, 551.75f, PoolLevel},
+    {529.0f, 552.0f, PoolLevel},
+    {530.5f, 551.0f, PoolLevel},
 }};
 
 bool ClearDrop(Player* bot, Position const& point, float& surface)
