@@ -599,7 +599,11 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
 
     Landmark const& point = route[state.Step];
     Position const next(point.X, point.Y, point.Z);
-    if (DungeonDepths::WaitForPatrol(tank, point, state.PatrolWait))
+    bool const waiting = state.PatrolWait != 0;
+    bool const hold = DungeonDepths::WaitForPatrol(tank, point, state.PatrolWait);
+    if (state.Human && !waiting && state.PatrolWait)
+        Notify(ai, "dungeon_guide_patrol", "I will intercept the patrol on this bridge. Use guide pause to wait.");
+    if (hold)
         return;
     Unit* target = Target(tank, next);
     if (target && IssuePull(ai, state, target, now))
