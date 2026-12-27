@@ -17,6 +17,13 @@ public:
     bool Execute(Event event) override;
 };
 
+class UseHealthyMushroomAction : public AttackAction
+{
+public:
+    UseHealthyMushroomAction(PlayerbotAI* botAI) : AttackAction(botAI, "use healthy mushroom") {}
+    bool Execute(Event event) override;
+};
+
 class AttackJedogaVolunteerAction : public AttackAction
 {
 public:

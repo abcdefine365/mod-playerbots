@@ -29,6 +29,22 @@ float ElderNadoxMultiplier::GetValue(Action* action)
     return 1.0f;
 }
 
+float AmanitarMultiplier::GetValue(Action* action)
+{
+    // Splash damage triggers poisonous mushrooms and wastes healthy ones before Mini.
+    if (action->getThreatType() == Action::ActionThreatType::Aoe && AmanitarMushroomTrigger::GuidedDamageDealer(botAI))
+        return 0.0f;
+
+    if (dynamic_cast<DpsAssistAction*>(action))
+    {
+        Unit* current = AI_VALUE(Unit*, "current target");
+        if (current && current->GetEntry() == 30391 && current->IsAlive() &&
+            AmanitarMushroomTrigger::Select(botAI).Target == current)
+            return 0.0f;
+    }
+    return 1.0f;
+}
+
 float JedogaShadowseekerMultiplier::GetValue(Action* action)
 {
     if (!FindThreatTarget(bot, "jedoga shadowseeker")) { return 1.0f; }

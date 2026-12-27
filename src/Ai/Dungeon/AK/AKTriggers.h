@@ -32,6 +32,23 @@ public:
     bool IsActive() override;
 };
 
+class Unit;
+
+class AmanitarMushroomTrigger : public Trigger
+{
+public:
+    struct Choice
+    {
+        Unit* Target = nullptr;
+        bool Approach = false;
+    };
+
+    AmanitarMushroomTrigger(PlayerbotAI* botAI) : Trigger(botAI, "amanitar mushroom") {}
+    static bool GuidedDamageDealer(PlayerbotAI* ai);
+    static Choice Select(PlayerbotAI* ai);
+    bool IsActive() override;
+};
+
 class JedogaVolunteerTrigger : public Trigger
 {
 public:

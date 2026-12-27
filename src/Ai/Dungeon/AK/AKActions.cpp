@@ -19,6 +19,20 @@ bool AttackNadoxGuardianAction::Execute(Event /*event*/)
     return Attack(target);
 }
 
+bool UseHealthyMushroomAction::Execute(Event /*event*/)
+{
+    auto const choice = AmanitarMushroomTrigger::Select(botAI);
+    if (!choice.Target)
+        return false;
+
+    if (choice.Approach)
+        return !bot->isMoving() && !bot->IsNonMeleeSpellCast(false) &&
+               MoveTo(bot->GetMapId(), choice.Target->GetPositionX(), choice.Target->GetPositionY(),
+                      choice.Target->GetPositionZ(), false, false, true, true, MovementPriority::MOVEMENT_COMBAT);
+
+    return AI_VALUE(Unit*, "current target") != choice.Target && Attack(choice.Target, false);
+}
+
 bool AttackJedogaVolunteerAction::Execute(Event /*event*/)
 {
     Unit* target = nullptr;

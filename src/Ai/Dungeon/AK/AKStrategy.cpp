@@ -13,6 +13,8 @@ void WotlkDungeonOKStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode("nadox guardian",
         { NextAction("attack nadox guardian", ACTION_RAID + 5) }));
 
+    triggers.push_back(new TriggerNode("amanitar mushroom", {NextAction("use healthy mushroom", ACTION_RAID + 5)}));
+
     // Jedoga Shadowseeker
     triggers.push_back(new TriggerNode("jedoga volunteer",
         { NextAction("attack jedoga volunteer", ACTION_RAID + 5) }));
@@ -28,6 +30,7 @@ void WotlkDungeonOKStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 void WotlkDungeonOKStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)
 {
     multipliers.push_back(new ElderNadoxMultiplier(botAI));
+    multipliers.push_back(new AmanitarMultiplier(botAI));
     multipliers.push_back(new JedogaShadowseekerMultiplier(botAI));
     multipliers.push_back(new ForgottenOneMultiplier(botAI));
 }

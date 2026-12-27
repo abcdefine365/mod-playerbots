@@ -16,6 +16,13 @@ public:
     float GetValue(Action* action) override;
 };
 
+class AmanitarMultiplier : public Multiplier
+{
+public:
+    AmanitarMultiplier(PlayerbotAI* botAI) : Multiplier(botAI, "amanitar") {}
+    float GetValue(Action* action) override;
+};
+
 class JedogaShadowseekerMultiplier : public Multiplier
 {
 public:
