@@ -168,8 +168,8 @@ bool CrossBridge(Player* player, float limit)
            SurfaceStep(player, std::min({x + 6.0f, limit, BridgeExit}), BridgeY);
 }
 
-// The lower ramp to Volazj overlaps two disconnected navmesh layers at the tile boundary.
-// Line up on the stone landing, climb the visible slope, then give the route back to normal pathfinding.
+// The web to Volazj and the stone directly underneath it are separate walkable surfaces.
+// Take the left entrance to the web before aiming up the middle of the ramp.
 bool ClimbTempleRamp(Player* player, float limit)
 {
     float const x = player->GetPositionX();
@@ -178,10 +178,21 @@ bool ClimbTempleRamp(Player* player, float limit)
     if (limit < -739.0f || y >= TempleRampEnd - 0.5f || z < -33.0f || z > -4.0f)
         return false;
 
-    if (x < 520.0f || x > 543.0f || y < -739.0f)
+    if (x < 520.0f || x > 543.0f || y < -739.0f || z < -29.0f)
     {
-        Position const landing{529.0f, -735.0f, -30.65f};
-        return player->GetExactDist(landing) < 38.0f && DungeonGuide::WalkStep(player, landing);
+        Position const bank{514.2f, -740.4f, -31.7f};
+        if (player->GetExactDist(bank) > 38.0f)
+            return false;
+
+        // A follower approaching from the right can walk under the web and lose sight of the tank.
+        // Back out on the stone floor before rejoining by the same entrance as the leader.
+        if (x > 518.0f && z < -29.0f && y > -739.0f)
+            return DungeonGuide::WalkStep(player, {x, -741.5f, -31.7f});
+
+        if (z < -29.0f && player->GetExactDist(bank) > 2.5f)
+            return DungeonGuide::WalkStep(player, bank);
+
+        return DungeonGuide::WalkStep(player, {523.5f, -737.0f, -28.0f});
     }
 
     float const endX = std::clamp(529.0f, x - 4.0f, x + 4.0f);
