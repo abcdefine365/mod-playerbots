@@ -1459,7 +1459,7 @@ void ProtectTower(Battlefield& field, Player* player, TowerRoute const& tower, t
     float const x = player->GetPositionX();
     float const y = player->GetPositionY();
     // Clear the steep banks above the two camps before the turn to the lake.
-    if (x > 4870.0f && (y < 2540.0f || y > 3150.0f))
+    if ((x > 4870.0f && y < 2540.0f) || (x >= 4900.0f && y > 3150.0f))
     {
         if (!GetSiegeApproach(player, next))
             return;
@@ -1648,6 +1648,9 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
                   { return pair.second.deadline <= now || field->IsPlayerInBattlefield(pair.first); });
 
     Front const front(*field);
+    // Both teams need the same tower icons, even if only the attackers have volunteers.
+    Counterattack counter;
+    counter.Refresh(*static_cast<BattlefieldWG*>(field));
     uint32 const limit = field->GetMaxPlayersPerTeam();
     std::array<uint32, PVP_TEAMS_COUNT> counts{};
     std::array<std::vector<ObjectGuid>, PVP_TEAMS_COUNT> offersToAccept;
@@ -1722,10 +1725,8 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
         uint32 const guards = std::min(10u, uint32(volunteers.size() + 7) / 8);
         if (assault && (fleet.engines || fleet.demolishers))
             war.escortUntil = now + 30;
-        Counterattack counter;
         if (coverBridge)
         {
-            counter.Refresh(*static_cast<BattlefieldWG*>(field));
             // Two corporals can split the southern front before the first lieutenant is available.
             if (volunteers.size() >= 12 && !fleet.demolishers &&
                 std::count(war.lost.begin(), war.lost.end(), false) > 1)
