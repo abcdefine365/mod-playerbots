@@ -896,6 +896,12 @@ bool Update(PlayerbotAI* ai)
     if (!bot->IsAlive())
     {
         State& state = Progress(ai);
+        // A second death can occur before the tank leaves the first waypoint. Never reuse
+        // the previous ghost's approach index, portal attempts or time budget for this run.
+        ReturnRoute& trip = state.Return;
+        if (trip.Started && trip.Map == bot->GetMapId() && !bot->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+            trip = {trip.Group, trip.Roster, trip.Map};
+
         if (state.Group)
         {
             CancelOrder(ai, state);
