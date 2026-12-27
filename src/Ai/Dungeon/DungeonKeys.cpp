@@ -364,6 +364,19 @@ public:
         if (instance.GetData(1) == DONE && instance.GetData(2) == NOT_STARTED)
             return EnterArea(4991);
 
+        // Between waves Skadi is still airborne. His spawn point is behind the group.
+        // Keep progressing toward the launchers instead of walking back or failing the route.
+        if (instance.GetData(2) == IN_PROGRESS)
+        {
+            Creature* grauf = bot->GetMap()->GetCreature(instance.GetGuidData(4));
+            if (grauf && grauf->IsAlive())
+            {
+                if (bot->GetPositionX() < 474.0f)
+                    Approach({std::min(476.0f, bot->GetPositionX() + 10.0f), -511.0f, 104.75f});
+                return true;
+            }
+        }
+
         return false;
     }
 
