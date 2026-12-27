@@ -44,6 +44,7 @@ constexpr uint32 TyrannusIntro = 6;
 constexpr uint32 AmbushOneTrigger = 5578;
 constexpr uint32 AmbushTwoTrigger = 5579;
 constexpr uint32 TunnelTrigger = 5580;
+constexpr uint32 TunnelExit = 5581;
 constexpr uint32 TyrannusTriggerId = 5633;
 constexpr uint32 ThroneTrigger = 5605;
 constexpr uint32 EscapeMenu = 10909;
@@ -65,12 +66,13 @@ std::array<Position, 4> const UpperRoad = {{
     {926.1f, -46.63f, 591.2f},
     {927.11f, -72.6f, 592.2f},
 }};
-std::array<Position, 7> const Tunnel = {{
+std::array<Position, 8> const Tunnel = {{
     {999.66f, -137.53f, 616.74f},
     {1045.06f, -116.86f, 628.81f},
     {1060.01f, -71.27f, 633.75f},
     {1069.47f, -39.89f, 633.69f},
     {1068.65f, -9.91f, 633.79f},
+    {1070.0f, 27.0f, 631.0f},
     {1071.36f, 71.42f, 631.02f},
     {1064.38f, 99.1f, 631.0f},
 }};
@@ -122,6 +124,7 @@ public:
                     Area(TunnelTrigger);
                 break;
             case TunnelOpen:
+                ResumeTunnel();
                 if (Traverse(Tunnel))
                     Area(TyrannusTriggerId);
                 break;
@@ -228,6 +231,33 @@ private:
             ++progress.waypoint;
         }
         return true;
+    }
+
+    void ResumeTunnel()
+    {
+        if (progress.waypoint >= Tunnel.size())
+            return;
+
+        // A fight can carry the tank beyond several landmarks before the party regroups.
+        // Keep walking forward after the exit, even between the two trigger volumes.
+        for (uint32 id : {TunnelExit, TyrannusTriggerId})
+            if (AreaTrigger const* trigger = sObjectMgr->GetAreaTrigger(id))
+                if (bot->IsInAreaTriggerRadius(trigger))
+                {
+                    progress.waypoint = uint32(Tunnel.size());
+                    return;
+                }
+
+        float nearest = 30.0f;
+        for (uint32 i = progress.waypoint; i < Tunnel.size(); ++i)
+        {
+            float const distance = bot->GetExactDist(&Tunnel[i]);
+            if (distance < nearest)
+            {
+                nearest = distance;
+                progress.waypoint = i;
+            }
+        }
     }
 
     void Area(uint32 id)
