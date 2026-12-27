@@ -6,8 +6,10 @@
 
 #include "ReleaseSpiritAction.h"
 #include "Corpse.h"
+#include "DungeonGuide.h"
 #include "Event.h"
 #include "GameGraveyard.h"
+#include "Group.h"
 #include "Log.h"
 #include "NearestNpcsValue.h"
 #include "ObjectDefines.h"
@@ -117,7 +119,51 @@ bool AutoReleaseSpiritAction::isUseful()
     if (bot->HasPlayerFlag(PLAYER_FLAGS_GHOST))
         return false;
 
+    if (bot->GetMap()->IsNonRaidDungeon() && !botAI->HasGameClientMaster() && !IsSelfBot(bot) && WaitForResurrection())
+        return false;
+
     return ShouldAutoRelease();
+}
+
+// Resurrection actions select a corpse. A ghost outside the instance cannot be their target.
+bool AutoReleaseSpiritAction::WaitForResurrection()
+{
+    Player* tank = DungeonGuide::Tank(bot);
+    PlayerbotAI* driver = tank ? GET_PLAYERBOT_AI(tank) : nullptr;
+    if (!driver || !bot->GetGroup())
+        return false;
+
+    auto const& state = driver->GetAiObjectContext()->GetValue<DungeonGuide::State>("dungeon guide")->RefGet();
+    if (state.Human || state.Control != DungeonGuide::Mode::Active || state.Group != bot->GetGroup()->GetGUID() ||
+        state.Instance != bot->GetInstanceId() || state.Map != bot->GetMapId())
+        return false;
+
+    uint32 const death = AI_VALUE(uint32, "death count");
+    uint32 const now = getMSTime();
+    if (!_waitStart || death != _instanceDeath)
+    {
+        _instanceDeath = death;
+        _waitStart = now;
+    }
+
+    constexpr uint32 waitForResurrection = 120 * IN_MILLISECONDS;
+    if (getMSTimeDiff(_waitStart, now) >= waitForResurrection)
+        return false;
+
+    constexpr uint32 resurrection = 2006;
+    constexpr uint32 redemption = 7328;
+    constexpr uint32 ancestralSpirit = 2008;
+    constexpr uint32 revive = 50769;
+    for (GroupReference* ref = bot->GetGroup()->GetFirstMember(); ref; ref = ref->next())
+    {
+        Player* ally = ref->GetSource();
+        if (ally && ally->IsAlive() && ally->IsWithinDistInMap(bot, 60.0f) &&
+            (ally->HasSpell(resurrection) || ally->HasSpell(redemption) || ally->HasSpell(ancestralSpirit) ||
+             ally->HasSpell(revive)))
+            return true;
+    }
+
+    return false;
 }
 
 bool AutoReleaseSpiritAction::HandleBattlegroundSpiritHealer()

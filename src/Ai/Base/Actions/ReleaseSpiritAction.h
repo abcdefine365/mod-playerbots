@@ -37,9 +37,12 @@ public:
 private:
     bool HandleBattlegroundSpiritHealer();
     bool ShouldAutoRelease() const;
+    bool WaitForResurrection();
     bool ShouldDelayBattlegroundRelease() const;
 
     time_t m_bgGossipTime = 0;
+    uint32 _instanceDeath = 0;
+    uint32 _waitStart = 0;
 };
 
 class RepopAction : public SpiritHealerAction
