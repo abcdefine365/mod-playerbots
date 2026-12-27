@@ -581,8 +581,28 @@ bool BuildVehicle(Player* player, Fleet const& fleet, time_t now)
     return SelectOption(player, engineer->GetGUID(), action);
 }
 
-// Keep only the vehicles observed under volunteer control. A public vehicle occupied by a player
-// is never a crew assignment, and an empty driver seat gets a grace period before replacement.
+// A turret has its own seat. Its volunteer gunner can stay while a new driver approaches.
+// Leave all other passengers and unresolved seats alone.
+bool VolunteerCrew(Vehicle* kit, TeamId team, Unit* turret = nullptr)
+{
+    for (auto const& [index, seat] : kit->Seats)
+    {
+        if (seat.IsEmpty())
+            continue;
+
+        Unit* passenger = kit->GetPassenger(index);
+        if (!passenger)
+            return false;
+        if (index == 7 && passenger == turret)
+            continue;
+        Player* rider = passenger->ToPlayer();
+        if (index != 0 || !rider || rider->GetTeamId() != team || !BotWintergrasp::IsVolunteer(rider))
+            return false;
+    }
+    return true;
+}
+
+// Keep only the vehicles observed under volunteer control. Give an empty driver seat a grace period.
 ObjectGuid StaffVehicle(TeamId team, std::vector<ObjectGuid> const& volunteers, time_t now)
 {
     Map* map = sMapMgr->FindBaseMap(MAP_NORTHREND);
@@ -603,21 +623,24 @@ ObjectGuid StaffVehicle(TeamId team, std::vector<ObjectGuid> const& volunteers, 
         if (!base || !base->IsInWorld() || base->isMoving() || !base->GetVehicleKit())
             continue;
 
-        Unit* driver = base->GetVehicleKit()->GetPassenger(0);
-        Unit* seat = base;
-        if (driver)
-        {
-            if (!BotWintergrasp::IsVolunteer(driver->ToPlayer()) ||
-                base->GetEntry() != (team == TEAM_ALLIANCE ? NPC_WINTERGRASP_SIEGE_ENGINE_ALLIANCE
-                                                           : NPC_WINTERGRASP_SIEGE_ENGINE_HORDE))
-                continue;
+        Vehicle* kit = base->GetVehicleKit();
+        Unit* driver = kit->GetPassenger(0);
+        if (!driver && now < last + 6)
+            continue;
 
-            seat = base->GetVehicleKit()->GetPassenger(7);
-            if (!seat || seat->GetEntry() != (team == TEAM_ALLIANCE ? NPC_WINTERGRASP_SIEGE_ENGINE_TURRET_ALLIANCE
-                                                                    : NPC_WINTERGRASP_SIEGE_ENGINE_TURRET_HORDE))
+        Unit* turret = kit->GetPassenger(7);
+        if (turret)
+        {
+            bool const alliance = team == TEAM_ALLIANCE;
+            if (base->GetEntry() !=
+                    (alliance ? NPC_WINTERGRASP_SIEGE_ENGINE_ALLIANCE : NPC_WINTERGRASP_SIEGE_ENGINE_HORDE) ||
+                turret->GetEntry() != (alliance ? NPC_WINTERGRASP_SIEGE_ENGINE_TURRET_ALLIANCE
+                                                : NPC_WINTERGRASP_SIEGE_ENGINE_TURRET_HORDE) ||
+                !turret->GetVehicleKit() || !VolunteerCrew(turret->GetVehicleKit(), team))
                 continue;
         }
-        else if (now < last + 6 || base->GetVehicleKit()->IsVehicleInUse())
+        Unit* seat = driver ? turret : base;
+        if (!seat || !VolunteerCrew(kit, team, turret))
             continue;
 
         if (!seat->IsAlive() || !seat->GetVehicleKit() || !seat->GetVehicleKit()->HasEmptySeat(0) ||
@@ -654,8 +677,8 @@ ObjectGuid StaffVehicle(TeamId team, std::vector<ObjectGuid> const& volunteers, 
         ObjectGuid const chosen = candidate->GetGUID();
         if (distance > INTERACTION_DISTANCE)
         {
-            if (!candidate->isMoving())
-                Advance(candidate, base->GetPosition());
+            if (!candidate->isMoving() && !Advance(candidate, base->GetPosition()))
+                continue;
             return chosen;
         }
 
@@ -667,8 +690,8 @@ ObjectGuid StaffVehicle(TeamId team, std::vector<ObjectGuid> const& volunteers, 
         }
         candidate->GetMotionMaster()->Clear();
         candidate->StopMoving();
-        seat->HandleSpellClick(candidate);
-        return chosen;
+        if (seat->HandleSpellClick(candidate))
+            return chosen;
     }
     return {};
 }
