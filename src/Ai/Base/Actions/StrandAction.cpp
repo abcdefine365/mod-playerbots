@@ -39,6 +39,7 @@ constexpr float EscortLeash = 25.0f;
 constexpr float EscortMountRange = 28.0f;
 constexpr float EscortPreference = 20.0f;
 constexpr float PickupRange = 40.0f;
+constexpr float ReinforcementGap = 60.0f;
 constexpr float ReinforcementRide = 55.0f;
 constexpr uint32 ChargeItem = 39213;
 constexpr uint32 ChargeAura = 52418;
@@ -110,6 +111,7 @@ struct StrandPlan final : DataMap::Base
     uint32 west = BG_SA_GREEN_GATE;
     uint32 east = BG_SA_BLUE_GATE;
     std::array<bool, BG_SA_TITAN_RELIC> breached{};
+    std::array<float, BG_SA_TITAN_RELIC> advance{};
     std::map<ObjectGuid, Order> orders;
     std::map<ObjectGuid, uint32> posts;
     std::array<ObjectGuid, 2> runners{};
@@ -141,6 +143,15 @@ struct StrandPlan final : DataMap::Base
         return right ? east : west;
     }
 
+    bool BehindColumn(Player* player) const
+    {
+        if (!state.active || player->GetTeamId() != state.attackers || orders.contains(player->GetGUID()))
+            return false;
+        uint32 const lane = Front(player);
+        return lane < advance.size() && advance[lane] > 0.0f &&
+               player->GetPositionX() > advance[lane] + ReinforcementGap;
+    }
+
     uint32 Post(Player const* player) const
     {
         auto const itr = posts.find(player->GetGUID());
@@ -156,6 +167,7 @@ struct StrandPlan final : DataMap::Base
         previous.swap(orders);
         posts.clear();
         runners = {};
+        advance.fill(0.0f);
         engines.clear();
         if (!state.active && (status != STATUS_WAIT_JOIN || state.attackers == TEAM_NEUTRAL || bg.GetStartMaxDist()))
             return;
@@ -331,6 +343,8 @@ struct StrandPlan final : DataMap::Base
                 continue;
 
             uint32 const lane = Front(driver);
+            if (seat && lane < advance.size() && (advance[lane] == 0.0f || engine->GetPositionX() < advance[lane]))
+                advance[lane] = engine->GetPositionX();
             for (Player* member : candidates)
             {
                 ObjectGuid const id = member->GetGUID();
@@ -641,6 +655,12 @@ bool StrandAction::Board(Creature* vehicle)
     return clicked;
 }
 
+bool StrandAction::IsReinforcing(Player* player)
+{
+    auto const* plan = player->GetMap()->CustomData.Get<StrandPlan>("playerbots.strand");
+    return plan && plan->BehindColumn(player) && !PlayerbotAI::IsHeal(player);
+}
+
 ObjectGuid StrandAction::GetEscort(Player* player)
 {
     // Replay samples must not refresh the plan.
@@ -843,6 +863,12 @@ bool StrandAction::Execute(Event /*event*/)
                 Dismount(bot);
                 return Attack(engine);
             }
+
+    // A previous skirmish can leave a combat flag after both sides disengage.
+    if (attacking && bot->IsInCombat() && !bot->GetVictim() && bot->getAttackers().empty() &&
+        !AI_VALUE(Unit*, "current target") && bot->GetHealthPct() >= 55.0f && plan.BehindColumn(bot) &&
+        !PlayerbotAI::IsHeal(bot))
+        return Approach(GatePoint(front, 5.0f), 2.0f);
 
     if (bot->IsInCombat() || bot->GetVictim() || botAI->GetState() == BOT_STATE_COMBAT)
         return false;
