@@ -1299,14 +1299,19 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
         bool const gate = x < 5397.0f && y > 2771.0f && y < 2909.0f &&
                           (x >= 5165.0f || (x > 5146.0f && player->GetPositionZ() > 415.0f));
         Position road;
-        // A chase can end in the pocket below the east gun. Retrace the ground approach
-        // to the bridge before requesting a route to the current objective.
-        if (defending && x > 5153.0f && x < 5165.0f && y > 2795.0f && y < 2816.0f && player->GetPositionZ() > 407.0f &&
-            player->GetPositionZ() < 410.0f)
+        // A chase can end below either gun. Follow the inside edge of the stair before
+        // turning across the bridge. A diagonal from the back of the pocket hits the wall.
+        float const offset = std::abs(y - 2841.0f);
+        if (defending && x > 5153.0f && x < 5167.0f && offset > 14.0f && offset < 46.0f &&
+            player->GetPositionZ() > 407.0f && player->GetPositionZ() < 410.0f)
         {
-            bool const moved = Advance(player, Position(5145.9f, 2821.9f, 409.3f));
+            bool const east = y < 2841.0f;
+            Position const bend(5161.7f, east ? 2823.0f : 2859.0f, 409.19f);
+            Position const bridge(5145.9f, east ? 2835.5f : 2846.5f, 409.0f);
+            bool const moved = (offset > 21.0f && Advance(player, bend)) || Advance(player, bridge);
             if (moved)
-                LOG_DEBUG("playerbots", "Wintergrasp: retrace east gun approach for {}", player->GetGUID().ToString());
+                LOG_DEBUG("playerbots", "Wintergrasp: retrace {} gun approach for {}", east ? "east" : "west",
+                          player->GetGUID().ToString());
             retry = now + (moved ? 2 : 6);
         }
         else if (defending && !guard && flag.GetPositionX() > 4800.0f && LeaveWesternBank(player, road))
