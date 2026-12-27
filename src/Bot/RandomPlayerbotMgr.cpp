@@ -1662,7 +1662,8 @@ bool RandomPlayerbotMgr::ProcessBot(Player* bot)
     if (!botAI)
         return false;
 
-    if (bot->InBattleground())
+    // A random leader is normal in a battlefield raid. Leave its roster and revivals to the battlefield.
+    if (bot->InBattleground() || (bot->GetGroup() && bot->GetGroup()->isBFGroup()))
         return false;
 
     if (bot->InBattlegroundQueue())

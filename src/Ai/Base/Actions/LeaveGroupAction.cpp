@@ -103,7 +103,7 @@ bool LeaveFarAwayAction::Execute(Event /*event*/)
 
 bool LeaveFarAwayAction::isUseful()
 {
-    if (bot->InBattleground())
+    if (bot->InBattleground() || (bot->GetGroup() && bot->GetGroup()->isBFGroup()))
         return false;
 
     if (bot->InBattlegroundQueue())
