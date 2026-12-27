@@ -264,6 +264,9 @@ void FlyTo(Unit* drake, Position const& stop)
         else if ((killed == 6 || killed == 7) && drake->GetPositionX() < 1060.0f && drake->GetPositionY() < 1095.0f)
             point.Relocate(1010.0f, 1110.0f, cruise);
         // The central spire blocks the flight to the ninth construct and the approach to Varos.
+        // A remounted rider west of the spire needs the entrance side of the ring first.
+        else if (killed == 8 && drake->GetPositionX() < 1038.0f && drake->GetPositionY() > 970.0f)
+            point.Relocate(1040.0f, 968.0f, cruise);
         else if (killed == 8 && drake->GetPositionY() > 1051.0f)
             point.Relocate(1205.0f, 1050.0f, cruise);
         else if (killed == 10 && drake->GetPositionX() < 1139.0f)
