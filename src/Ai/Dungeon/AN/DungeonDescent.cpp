@@ -25,7 +25,7 @@ constexpr uint32 AzjolNerub = 601;
 constexpr uint32 Hadronox = 1;
 constexpr uint32 Anubarak = 2;
 constexpr float ApproachRadius = 16.0f;
-constexpr float JumpRange = 9.0f;
+constexpr float JumpRange = 11.0f;
 constexpr float JumpSpeed = 6.5f;
 constexpr float HoleTolerance = 0.5f;
 constexpr float PoolLevel = 289.0f;
@@ -33,10 +33,16 @@ constexpr float WaterTolerance = 4.0f;
 constexpr float MinDepth = 4.0f;
 constexpr float EntryDepth = 1.0f;
 Position const Ledge = {530.5f, 555.5f, 645.5f};
-std::array<Position, 3> const Openings = {{
+std::array<Position, 9> const Openings = {{
     {536.0f, 550.0f, PoolLevel},
     {536.0f, 548.0f, PoolLevel},
     {536.0f, 552.0f, PoolLevel},
+    {532.0f, 548.0f, PoolLevel},
+    {534.0f, 546.0f, PoolLevel},
+    {538.0f, 550.0f, PoolLevel},
+    {540.0f, 552.0f, PoolLevel},
+    {540.0f, 554.0f, PoolLevel},
+    {530.0f, 546.0f, PoolLevel},
 }};
 
 bool ClearDrop(Player* bot, Position const& point, float& surface)
@@ -76,11 +82,14 @@ bool Update(PlayerbotAI* ai)
 
     for (Position const& opening : Openings)
     {
+        float const distance = bot->GetExactDist2d(&opening);
+        if (distance > JumpRange)
+            continue;
+
         float surface;
         if (!ClearDrop(bot, opening, surface))
             continue;
 
-        float const distance = bot->GetExactDist2d(&opening);
         float const x = opening.GetPositionX();
         float const y = opening.GetPositionY();
         if (distance <= HoleTolerance)
