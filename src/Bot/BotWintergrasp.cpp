@@ -919,7 +919,11 @@ Position TowerWaypoint(Unit* base, TowerRoute const& tower)
             ++point;
         return point != points.end() ? *point : tower.approach;
     };
-    if (tower.entry == GO_WINTERGRASP_WINTER_S_EDGE_TOWER)
+    // When the opposite wing is the only target left, take the middle road first.
+    // Projecting a long diagonal from the southern workshops ends on the lake bank.
+    bool const crossWest = tower.entry == GO_WINTERGRASP_SHADOWSIGHT_TOWER && y < 2780.0f;
+    bool const crossEast = tower.entry == GO_WINTERGRASP_FLAMEWATCH_TOWER && y > 2860.0f;
+    if (tower.entry == GO_WINTERGRASP_WINTER_S_EDGE_TOWER || (x < 4640.0f && (crossWest || crossEast)))
     {
         if (x > 4700.0f && y < 2900.0f)
             return road({{4939.0f, 2656.0f, 357.0f},
@@ -940,6 +944,8 @@ Position TowerWaypoint(Unit* base, TowerRoute const& tower)
                          {4456.0f, 3253.0f, 358.0f},
                          {4427.0f, 3083.0f, 358.0f},
                          {4427.0f, 2912.0f, 389.0f}});
+        if (crossWest || crossEast)
+            return SouthernTowers[1].aim;
     }
     else if (tower.entry == GO_WINTERGRASP_FLAMEWATCH_TOWER)
     {
@@ -1040,7 +1046,12 @@ bool LeaveWesternBank(Unit* unit, Position& next)
 {
     if (unit->GetPositionX() >= 4690.0f || unit->GetPositionY() <= 3390.0f)
         return false;
-    next.Relocate(4736.0f, 3316.0f, 369.0f);
+    if (unit->GetPositionY() > 3560.0f)
+        next = SouthernTowers[0].approach;
+    else if (unit->GetPositionY() > 3460.0f)
+        next.Relocate(4610.0f, 3360.0f, 365.0f);
+    else
+        next.Relocate(4736.0f, 3316.0f, 369.0f);
     return true;
 }
 
