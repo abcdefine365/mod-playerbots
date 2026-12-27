@@ -13,12 +13,13 @@
 #include "AttackersValue.h"
 #include "CellImpl.h"
 #include "DungeonMount.h"
-#include "DungeonNav.h"
 #include "EquipAction.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "InstanceScript.h"
+#include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "Opcodes.h"
 #include "Playerbots.h"
 #include "Position.h"
@@ -54,6 +55,49 @@ constexpr float ARENA_MARGIN = 3.0f;
 constexpr uint8 DEFEND_MAX_STACKS = 3;
 
 Position const ARENA_CENTER = {748.309f, 619.448f, 411.3f};
+
+// DisableMgr excludes map 650 from pathfinding. Keep on-foot movement on the visible arena floor.
+bool ArenaStep(PlayerbotAI* ai, Position const& goal)
+{
+    Player* player = ai->GetBot();
+    constexpr float limit = ARENA_RADIUS + ARENA_MARGIN;
+    if (player->GetMapId() != Trial::MapId || !player->IsAlive() || player->IsInCombat() || player->GetVehicle() ||
+        player->GetTransport() || player->IsFlying() || player->IsFalling() || !player->IsStandState() ||
+        player->IsNonMeleeSpellCast(false) || !ai->CanMove() || player->GetExactDist2d(ARENA_CENTER) > limit ||
+        goal.GetExactDist2d(ARENA_CENTER) > limit ||
+        std::abs(player->GetPositionZ() - ARENA_CENTER.GetPositionZ()) > 1.5f ||
+        std::abs(goal.GetPositionZ() - ARENA_CENTER.GetPositionZ()) > 1.5f)
+        return false;
+
+    if (player->isMoving() || !player->movespline->Finalized())
+        return true;
+
+    float const distance = player->GetExactDist2d(goal);
+    if (distance < 0.5f)
+        return false;
+
+    float const bearing = player->GetAngle(&goal);
+    for (float offset : {0.0f, 0.55f, -0.55f})
+    {
+        float const step = std::min(distance, 8.0f);
+        float const dx = step * std::cos(bearing + offset);
+        float const dy = step * std::sin(bearing + offset);
+        float const z = player->GetPositionZ();
+        float const mid = player->GetMapHeight(player->GetPositionX() + 0.5f * dx, player->GetPositionY() + 0.5f * dy,
+                                               z + 2.0f, true, 5.0f);
+        float const x = player->GetPositionX() + dx;
+        float const y = player->GetPositionY() + dy;
+        float const floor = player->GetMapHeight(x, y, z + 2.0f, true, 5.0f);
+        if (!std::isfinite(mid) || !std::isfinite(floor) || std::abs(mid - z) > 1.0f || std::abs(floor - mid) > 1.0f ||
+            std::abs(floor - ARENA_CENTER.GetPositionZ()) > 1.5f || ARENA_CENTER.GetExactDist2d(x, y) > limit ||
+            !player->IsWithinLOS(x, y, floor + 1.0f))
+            continue;
+
+        player->GetMotionMaster()->MovePoint(0, Position(x, y, floor), FORCED_MOVEMENT_RUN, 0.0f, false, false);
+        return true;
+    }
+    return false;
+}
 
 uint32 FactionMountEntry(Player* bot)
 {
@@ -773,7 +817,7 @@ bool ToCMountAction::StartRound(Player* tank)
             rally.m_positionY = PlayerbotAI::IsMelee(bot) ? 628.0f : 619.0f;
         }
         if (bot->GetExactDist(rally) > 3.0f)
-            return DungeonGuide::WalkStep(bot, rally);
+            return ArenaStep(botAI, rally);
 
         return false;
     }
@@ -782,7 +826,7 @@ bool ToCMountAction::StartRound(Player* tank)
     {
         // Regroup after the joust. Riders left at the rail can activate all three packs at once.
         if (stage && bot->GetExactDist(tank) > 5.0f && bot->IsStandState() && bot->GetHealthPct() >= 65.0f)
-            return DungeonGuide::WalkStep(bot, tank->GetPosition());
+            return ArenaStep(botAI, tank->GetPosition());
         return false;
     }
 
@@ -804,11 +848,11 @@ bool ToCMountAction::StartRound(Player* tank)
                 nearest = soldier;
         }
 
-        return nearest && DungeonGuide::WalkStep(bot, nearest->GetPosition());
+        return nearest && ArenaStep(botAI, nearest->GetPosition());
     }
 
     if (!announcer->IsWithinDistInMap(bot, INTERACTION_DISTANCE) || !bot->IsWithinLOSInMap(announcer))
-        return MoveTo(announcer, 1.5f);
+        return stage == 0 ? MoveTo(announcer, 1.5f) : ArenaStep(botAI, announcer->GetPosition());
 
     if (Unit* vehicle = bot->GetVehicleBase())
         vehicle->StopMoving();
