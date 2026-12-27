@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <list>
 #include <map>
 #include <vector>
@@ -21,6 +22,7 @@
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
 #include "RandomPlayerbotMgr.h"
+#include "ServerFacade.h"
 #include "Spell.h"
 #include "SpellHistory.h"
 #include "WorldPacket.h"
@@ -97,8 +99,32 @@ bool StandStill(Player* player)
 
 bool CanHelp(Player* player, Player* caster)
 {
-    return player != caster && player->IsWithinDistInMap(caster, 18.0f) && player->IsInSameRaidWith(caster) &&
+    return player != caster && player->IsWithinDistInMap(caster, 25.0f) && player->IsInSameRaidWith(caster) &&
            Available(player) && player->IsWithinLOSInMap(caster);
+}
+
+// Both spells open five yards in front. Face the nearby group instead of the closed starting gate.
+Player* FindDirection(Player* caster, std::vector<Player*> const& members)
+{
+    uint32 count = 0;
+    Player* best = nullptr;
+    float score = 100.0f;
+    for (Player* member : members)
+    {
+        if (!CanHelp(member, caster))
+            continue;
+        ++count;
+        float const distance = caster->GetExactDist2d(member);
+        if (distance < 1.0f)
+            continue;
+        float const deviation = std::abs(distance - 5.0f);
+        if (deviation < score)
+        {
+            score = deviation;
+            best = member;
+        }
+    }
+    return count >= 2 ? best : nullptr;
 }
 
 void Assist(Player* caster, GameObject* portal, std::vector<Player*> const& members)
@@ -110,7 +136,8 @@ void Assist(Player* caster, GameObject* portal, std::vector<Player*> const& memb
 
     std::vector<Player*> helpers;
     for (Player* player : members)
-        if (CanHelp(player, caster) && player->CanSeeOrDetect(portal) && player->IsWithinLOSInMap(portal))
+        if (CanHelp(player, caster) && player->CanSeeOrDetect(portal) &&
+            player->IsWithinLOS(portal->GetPositionX(), portal->GetPositionY(), portal->GetPositionZ() + 1.0f))
             helpers.push_back(player);
 
     std::sort(helpers.begin(), helpers.end(),
@@ -124,8 +151,10 @@ void Assist(Player* caster, GameObject* portal, std::vector<Player*> const& memb
         PlayerbotAI* ai = GET_PLAYERBOT_AI(helper);
         if (!portal->IsWithinDistInMap(helper, portal->GetInteractionDistance()))
         {
-            if (!helper->isMoving())
-                helper->GetMotionMaster()->MovePoint(0, portal->GetPosition(), FORCED_MOVEMENT_RUN, 0.0f, true, false);
+            MotionMaster* motion = helper->GetMotionMaster();
+            float x, y, z;
+            if (!motion->GetDestination(x, y, z) || portal->GetExactDist(x, y, z) > 2.5f)
+                motion->MovePoint(0, portal->GetPosition(), FORCED_MOVEMENT_RUN, 0.0f, true, false);
             ai->SetNextCheckDelay(1000);
             --needed;
             continue;
@@ -200,7 +229,8 @@ void Arrange(Battleground* bg, std::vector<Player*> const& members, Request& req
         if (request.caster == player->GetGUID())
             if (PlayerbotAI* ai = GET_PLAYERBOT_AI(player))
                 ai->SetNextCheckDelay(1000);
-        Assist(player, portal, members);
+        if (bg->GetStartDelayTime() > 9000)
+            Assist(player, portal, members);
         return;
     }
 
@@ -226,13 +256,11 @@ void Arrange(Battleground* bg, std::vector<Player*> const& members, Request& req
                 player->GetSpellHistory()->HasCooldown(spell) || !Available(player))
                 continue;
 
-            uint32 count = 0;
-            for (Player* other : members)
-                if (CanHelp(other, player) && ++count == 2)
-                    break;
-            if (count < 2 || !StandStill(player))
+            Player* direction = FindDirection(player, members);
+            if (!direction || !StandStill(player))
                 continue;
 
+            ServerFacade::instance().SetFacingTo(player, direction);
             if (player->CastSpell(player, spell, false) != SPELL_CAST_OK)
                 continue;
 
