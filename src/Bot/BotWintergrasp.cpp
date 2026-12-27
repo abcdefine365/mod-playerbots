@@ -28,6 +28,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "MoveSplineInit.h"
 #include "Opcodes.h"
 #include "PathGenerator.h"
 #include "Player.h"
@@ -602,9 +603,26 @@ void DriveToWorkshop(Player* player, time_t now)
         if (std::abs(local.GetPositionX() - 8.0f) < 4.0f && local.GetPositionY() >= -3.0f &&
             local.GetPositionY() < 22.0f)
         {
-            // The construction spell spawns the vehicle on the control arms above the loading bay.
+            // The construction spell places the vehicle on the control arms. A siege engine's collision
+            // height reaches the roof, so probe down from the chassis instead of above its turret.
             if (local.GetPositionZ() > 4.5f)
-                base->GetMotionMaster()->MoveFall();
+            {
+                if (local.GetPositionZ() > 11.0f || std::abs(local.GetPositionY()) > 2.0f ||
+                    base->HasUnitFlag(UNIT_FLAG_DISABLE_MOVE))
+                    return;
+
+                float const x = base->GetPositionX();
+                float const y = base->GetPositionY();
+                float const floor =
+                    base->GetMap()->GetHeight(base->GetPhaseMask(), x, y, base->GetPositionZ(), true, 9.0f);
+                if (std::abs(floor - workshop->GetPositionZ() - 3.6f) > 0.6f || floor >= base->GetPositionZ())
+                    return;
+
+                Movement::MoveSplineInit lower(base);
+                lower.MoveTo(x, y, floor);
+                lower.SetFall();
+                lower.Launch();
+            }
             else
                 FollowRamp(base, workshop, true);
             return;
