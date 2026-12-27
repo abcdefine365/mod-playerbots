@@ -121,11 +121,9 @@ public:
             instance.GetBossState(2) != DONE)
             return false;
 
-        static std::array<Device, 3> const spheres = {{
-            {188526, {281.92f, -25.45f, -16.94f}},
-            {188527, {322.15f, 14.68f, -16.80f}},
-            {188528, {281.78f, 15.21f, -16.62f}}
-        }};
+        static std::array<Device, 3> const spheres = {{{188526, {281.92f, -25.45f, -16.94f}},
+                                                       {188527, {322.15f, 14.68f, -16.80f}},
+                                                       {188528, {281.78f, 15.21f, -16.62f}}}};
         constexpr uint32 firstOrb = 5;
         for (uint32 i = 0; i < spheres.size(); ++i)
             if (instance.GetBossState(firstOrb + i) != DONE)
@@ -154,11 +152,9 @@ public:
         if (instance.GetBossState(3) == DONE)
             return false;
 
-        static std::array<Device, 3> const altars = {{
-            {192518, {1775.29f, 679.68f, 129.24f}},
-            {192519, {1772.22f, 804.96f, 129.24f}},
-            {192520, {1693.51f, 743.60f, 142.79f}}
-        }};
+        static std::array<Device, 3> const altars = {{{192518, {1775.29f, 679.68f, 129.24f}},
+                                                      {192519, {1772.22f, 804.96f, 129.24f}},
+                                                      {192520, {1693.51f, 743.60f, 142.79f}}}};
         bool allDefeated = true;
         for (uint32 i = 0; i < altars.size(); ++i)
         {
@@ -205,7 +201,11 @@ public:
         }
 
         if (instance.GetData(0) != DONE)
-            return false;
+        {
+            // The introduction keeps Svala immune for over a minute. Let it finish without using up route retries.
+            Creature* svala = bot->FindNearestCreature(Svala.Boss, 100.0f);
+            return instance.GetData(0) == IN_PROGRESS && (!svala || svala->IsImmuneToPC());
+        }
 
         if (instance.GetData(1) == NOT_STARTED)
             return Activate({188593, {238.52f, -460.83f, 105.48f}});
@@ -220,7 +220,8 @@ private:
     void Approach(Position const& point, float radius = 2.5f)
     {
         if (!bot->isMoving() && botAI->CanMove() && bot->GetExactDist(point) > radius)
-            MoveTo(bot->GetMapId(), point.GetPositionX(), point.GetPositionY(), point.GetPositionZ(), false, false, true);
+            MoveTo(bot->GetMapId(), point.GetPositionX(), point.GetPositionY(), point.GetPositionZ(), false, false,
+                   true);
     }
 
     bool Activate(Device const& device)
@@ -365,7 +366,8 @@ bool FollowBridge(PlayerbotAI* ai, Player* tank)
 {
     Player* bot = ai ? ai->GetBot() : nullptr;
     if (!bot || !tank || bot->GetMapId() != MAP_GUNDRAK || !bot->IsInMap(tank) || !bot->GetGroup() ||
-        bot->GetGroup() != tank->GetGroup() || bot->IsInCombat() || !ai->CanMove() || tank->GetPositionX() < BridgeEntry)
+        bot->GetGroup() != tank->GetGroup() || bot->IsInCombat() || !ai->CanMove() ||
+        tank->GetPositionX() < BridgeEntry)
         return false;
 
     return CrossBridge(bot, tank->GetPositionX());

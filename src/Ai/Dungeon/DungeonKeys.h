@@ -7,8 +7,9 @@
 #ifndef PLAYERBOTS_DUNGEON_KEYS_H
 #define PLAYERBOTS_DUNGEON_KEYS_H
 
-#include "DungeonRoute.h"
 #include <span>
+
+#include "DungeonRoute.h"
 
 class GameObject;
 class Player;
