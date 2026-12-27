@@ -5,10 +5,12 @@
  */
 
 #include "MageActions.h"
+#include "DungeonGuide.h"
 #include "PlayerbotAIConfig.h"
 #include "Playerbots.h"
 #include "ServerFacade.h"
 #include "SharedDefines.h"
+#include "SpellMgr.h"
 #include "UseItemAction.h"
 #include <cmath>
 
@@ -157,6 +159,37 @@ bool CastBlinkBackAction::Execute(Event event)
     if (!target)
         return false;
 
-    bot->SetOrientation(bot->GetAngle(target) + M_PI);
+    float const direction = bot->GetAngle(target) + M_PI;
+    if (bot->GetMap()->IsNonRaidDungeon() && !IsSelfBot(bot))
+    {
+        Player* tank = DungeonGuide::Tank(bot);
+        PlayerbotAI* driver = tank ? GET_PLAYERBOT_AI(tank) : nullptr;
+        if (driver && !IsSelfBot(tank))
+        {
+            auto const& guide = driver->GetAiObjectContext()->GetValue<DungeonGuide::State>("dungeon guide")->RefGet();
+            if (guide.Control == DungeonGuide::Mode::Active && guide.Instance == bot->GetInstanceId())
+            {
+                // Do not blink off a platform, onto the tunnel roof or behind a wall away from the tank.
+                SpellInfo const* blink = sSpellMgr->GetSpellInfo(1953);
+                float const radius = blink ? blink->Effects[0].CalcRadius(bot) : 0.0f;
+                if (radius <= 0.0f || radius > 40.0f)
+                    return false;
+                float const z = bot->GetPositionZ();
+                for (float d = 2.0f; d < radius + 2.0f; d += 2.0f)
+                {
+                    float const distance = std::min(d, radius);
+                    float const x = bot->GetPositionX() + distance * std::cos(direction);
+                    float const y = bot->GetPositionY() + distance * std::sin(direction);
+                    float const floor = bot->GetMapHeight(x, y, z + 2.0f, true, 6.0f);
+                    if (std::abs(floor - z) > 2.5f)
+                        return false;
+                    if (distance == radius &&
+                        (tank->GetExactDist(x, y, floor) > 24.0f || !tank->IsWithinLOS(x, y, floor + 1.0f)))
+                        return false;
+                }
+            }
+        }
+    }
+    bot->SetOrientation(direction);
     return CastSpellAction::Execute(event);
 }
