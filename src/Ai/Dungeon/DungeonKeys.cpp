@@ -173,6 +173,55 @@ bool CrossBridge(Player* player, float limit)
            SurfaceStep(player, std::min({x + 6.0f, limit, BridgeExit}), BridgeY);
 }
 
+bool RejoinOldKingdom(PlayerbotAI* ai, Player* tank)
+{
+    Player* bot = ai->GetBot();
+    if (!bot->GetMap()->IsHeroic() || bot == tank || !bot->IsAlive() || bot->GetVehicle() || bot->GetTransport() ||
+        bot->IsFalling() || bot->IsBeingTeleported() || !tank->IsAlive() || tank->IsInCombat() ||
+        tank->GetPositionY() < -865.0f || tank->GetPositionZ() > 30.0f || bot->GetPositionX() < 320.0f ||
+        bot->GetPositionX() > 575.0f || bot->GetPositionY() < -1125.0f || bot->GetPositionY() > -905.0f ||
+        bot->GetPositionZ() < 18.0f || !Done(bot, Nadox.Boss) || !DungeonGuide::HasActiveParty(ai))
+        return false;
+
+    // A surviving tank at Taldaram's spheres can be over 700 yards away by road. Retrace the same
+    // landing, bend and two flights of stairs the tank took before asking for a path to its feet.
+    auto const route = Route(bot);
+    if (route.size() < 4)
+        return false;
+
+    uint32 step = 0;
+    while (step < 2 && (bot->GetPositionX() >= route[step].X - 4.0f || bot->GetPositionY() > route[step].Y + 6.0f))
+        ++step;
+    while (step >= 2 && step < 4 && bot->GetPositionY() >= route[step].Y - 4.0f)
+        ++step;
+    if (step == 4)
+        return false;
+
+    auto* value = ai->GetAiObjectContext()->GetValue<DungeonGuide::State>("dungeon guide");
+    if (!value || value->RefGet().Group)
+        return false;
+
+    // Keep retries on the follower. The guide handles failed probes and blocks after eight failures.
+    DungeonGuide::State& follower = value->RefGet();
+    uint32 const now = getMSTime();
+    if (follower.Step != step + 1)
+    {
+        follower.Step = step + 1;
+        follower.NextCheck = now;
+        follower.Attempts = 0;
+    }
+    uint32 const elapsed = getMSTimeDiff(follower.NextCheck, now);
+    if (follower.Attempts && elapsed < 4 * IN_MILLISECONDS)
+        return true;
+
+    Landmark const& goal = route[step];
+    if (elapsed >= 2 * MINUTE * IN_MILLISECONDS || !DungeonGuide::WalkStep(bot, {goal.X, goal.Y, goal.Z}))
+        return false;
+
+    follower.Attempts = 0;
+    return true;
+}
+
 // The web to Volazj and the stone directly underneath it are separate walkable surfaces.
 // Take the left entrance to the web before aiming up the middle of the ramp.
 bool ClimbTempleRamp(Player* player, float limit)
@@ -653,7 +702,8 @@ bool FollowBridge(PlayerbotAI* ai, Player* tank)
         return false;
 
     if (bot->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM)
-        return Done(bot, Jedoga.Boss) && !Done(bot, Volazj.Boss) && ClimbTempleRamp(bot, tank->GetPositionY());
+        return RejoinOldKingdom(ai, tank) ||
+               (Done(bot, Jedoga.Boss) && !Done(bot, Volazj.Boss) && ClimbTempleRamp(bot, tank->GetPositionY()));
 
     if (bot->GetMapId() != MAP_GUNDRAK || tank->GetPositionX() < BridgeEntry || !Done(bot, SladRan.Boss) ||
         !Done(bot, Moorabi.Boss) || !Done(bot, Colossus.Boss))
