@@ -213,11 +213,21 @@ void FlyTo(Unit* drake, Position const& stop)
         float cruise = stop.GetPositionZ() < 450.0f ? 473.0f : 562.0f;
         cruise = std::max(cruise, stop.GetPositionZ());
         point.m_positionZ = cruise;
-        if (drake->GetPositionZ() + 3.0f < cruise)
+        // Urom's last platform is inside the spire. Descend outside the wall before entering the opening.
+        bool const inner = stop.GetExactDist(uromCoords[3][0], uromCoords[3][1], uromCoords[3][2]) < 8.0f;
+        Position const opening(1140.0f, 1115.0f, 518.0f);
+        if (inner && std::abs(drake->GetPositionZ() - opening.GetPositionZ()) < 4.0f &&
+            drake->GetExactDist2d(stop) < 55.0f)
+            point.m_positionZ = opening.GetPositionZ();
+        else if (inner && drake->GetExactDist2d(opening) < 3.0f)
+            point = opening;
+        else if (drake->GetPositionZ() + 3.0f < cruise)
         {
             point.m_positionX = drake->GetPositionX();
             point.m_positionY = drake->GetPositionY();
         }
+        else if (inner)
+            point.Relocate(opening.GetPositionX(), opening.GetPositionY(), cruise);
         else if (InstanceScript* instance = drake->GetInstanceScript(); instance && instance->GetData(Varos) != DONE)
         {
             // The central spire blocks the flight to the ninth construct and the approach to Varos.
