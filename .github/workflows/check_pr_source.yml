@@ -1,22 +1,21 @@
-name: Enforce test-staging → master
+name: Check DragonCore promotion source
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
-    branches:
-      - master
-      - test-staging
+    branches: [master]
+
+permissions:
+  contents: read
 
 jobs:
-  require-test-staging:
-    runs-on: ubuntu-22.04
-    if: github.event.pull_request.base.ref == 'master'
+  check-source:
+    runs-on: ubuntu-24.04
     steps:
-      - name: Ensure PR source is test-staging
+      - name: Check the development branch and repository
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REF: ${{ github.head_ref }}
         run: |
-          echo "Base: ${{ github.event.pull_request.base.ref }}"
-          echo "Head: ${{ github.event.pull_request.head.ref }}"
-          if [ "${{ github.event.pull_request.head.ref }}" != "test-staging" ]; then
-            echo "✖ Pull request must come from test-staging"
-            exit 1
-          fi
+          test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+          test "$HEAD_REF" = dragon-dev

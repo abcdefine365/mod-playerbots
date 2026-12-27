@@ -20,10 +20,9 @@ The fork's SQL placement, `--author` attribution, and e2e rules do not apply her
   `python apps/codestyle/codestyle-cpp.py` from the module root (the CI check),
   `clang-format --dry-run --Werror <file>` on touched files, and grep the creator
   tables for every new action, trigger, or strategy name.
-- Only build inside the custom core,
-  [mod-playerbots/azerothcore-wotlk](https://github.com/mod-playerbots/azerothcore-wotlk); upstream
-  AzerothCore will not compile this module. Branches pair up: module `test-staging` builds against core `test-staging`, module `master` against core `Playerbot`.
-- PRs target `test-staging`, never `master`; `check_pr_source.yml` enforces it.
+- Build the DragonCore `dragon-dev` pair together. Releases pair core `Playerbot` with module `master`.
+  Fetch only official core `Playerbot` and module `master`. Never push or open pull requests upstream.
+  Keep the legacy development branches frozen. Publish only tested pairs to the project origins.
 - **Never edit SQL under `data/sql/*/base/`, `data/sql/playerbots/create/`, or
   `data/sql/playerbots/archive/`.** Those are snapshots maintainers regenerate. New
   SQL is a dated file under the matching `data/sql/<db>/updates/` directory.

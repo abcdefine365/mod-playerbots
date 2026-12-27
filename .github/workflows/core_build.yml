@@ -5,10 +5,15 @@ permissions:
 
 on:
   workflow_dispatch:
+    inputs:
+      paired_sha:
+        description: Optional full commit ID for the other DragonCore repository
+        type: string
+        required: false
   push:
-    branches: [ "master", "test-staging" ]
+    branches: [ "master", "dragon-dev" ]
   pull_request:
-    branches: [ "master", "test-staging" ]
+    branches: [ "master", "dragon-dev" ]
     types: [opened, reopened, synchronize, ready_for_review]
 
 concurrency:
@@ -16,7 +21,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  pair:
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - id: resolve
+        name: Resolve the paired revision once for all compilers
+        env:
+          SOURCE: ${{ github.base_ref || github.ref_name }}
+          REQUESTED: ${{ inputs.paired_sha }}
+        shell: bash
+        run: |
+          case "$SOURCE" in
+            master) branch=Playerbot ;;
+            dragon-dev) branch=dragon-dev ;;
+            *) exit 1 ;;
+          esac
+          sha="$REQUESTED"
+          if [[ -z "$sha" ]]; then
+            # The two repositories can receive their first development pushes seconds apart.
+            for attempt in {1..6}; do
+              sha=$(git ls-remote --heads https://github.com/abcdefine365/dragoncore.git "refs/heads/$branch" | cut -f1)
+              [[ -n "$sha" ]] && break
+              sleep 10
+            done
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: pair
     if: '!github.event.pull_request.draft'
     strategy:
       # Set fail-fast to false to ensure that feedback is delivered for all matrix combinations. Consider changing this to true when your workflow is stable.
@@ -48,7 +83,7 @@ jobs:
         with:
           persist-credentials: false
           repository: 'abcdefine365/dragoncore'
-          ref: ${{ (github.base_ref || github.ref_name) == 'test-staging' && 'test-staging' || 'Playerbot' }}
+          ref: ${{ needs.pair.outputs.sha }}
 
       - name: Set reusable strings
         id: strings
@@ -64,6 +99,7 @@ jobs:
 
       - name: Record paired revisions
         run: |
+          test "$(git rev-parse HEAD)" = "${{ needs.pair.outputs.sha }}"
           echo "Core $(git rev-parse HEAD)"
           echo "Module $(git -C modules/mod-playerbots rev-parse HEAD)"
 

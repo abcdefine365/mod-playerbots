@@ -2,8 +2,8 @@
 
 ## Branches
 
-PRs target `test-staging`, never `master`. `master` only receives promotion PRs from
-`test-staging`, opened by maintainers; `check_pr_source.yml` rejects anything else.
+Develop on DragonCore `dragon-dev`. Release only tested pairs to the project origins.
+Keep official repositories read-only. Do not open upstream pull requests.
 
 ## Commit messages
 

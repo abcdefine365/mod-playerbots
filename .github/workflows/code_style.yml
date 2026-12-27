@@ -2,9 +2,9 @@ name: Codestyle
 
 on:
   push:
-    branches: [ "master", "test-staging" ]
+    branches: [ "master", "dragon-dev" ]
   pull_request:
-    branches: [ "master", "test-staging" ]
+    branches: [ "master", "dragon-dev" ]
 
 concurrency:
   group: "codestyle-${{ github.event.pull_request.number }}"

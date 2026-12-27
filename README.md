@@ -7,14 +7,16 @@ It builds on [AzerothCore](https://github.com/mod-playerbots/azerothcore-wotlk) 
 
 | Use | Core branch | Module branch |
 | --- | --- | --- |
-| Development | `test-staging` | `test-staging` |
+| Development | `dragon-dev` | `dragon-dev` |
 | Stable comparison | `Playerbot` | `master` |
 
-For development, check out both repositories together before configuring CMake.
+Development starts from the Playerbots team's stable core (`Playerbot`) and module (`master`).
+Only those two upstream branches supply updates. The archived `test-staging` branches are frozen.
+Follow this table for DragonCore. Branch and contribution instructions below the divider refer to upstream.
 
 ```sh
-git clone -b test-staging https://github.com/abcdefine365/dragoncore.git
-git clone -b test-staging https://github.com/abcdefine365/mod-playerbots.git dragoncore/modules/mod-playerbots
+git clone -b dragon-dev https://github.com/abcdefine365/dragoncore.git
+git clone -b dragon-dev https://github.com/abcdefine365/mod-playerbots.git dragoncore/modules/mod-playerbots
 ```
 
 The Ubuntu workflow builds the selected pair and logs both commit IDs. Keep the module in
