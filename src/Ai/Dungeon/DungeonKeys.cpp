@@ -89,7 +89,9 @@ constexpr auto GundrakRoute(bool north)
         {1742.9f, 632.9f, 129.2f}, {1694.5f, 628.7f, 126.6f}, {1653.0f, 652.6f, 125.6f}, {1627.0f, 702.8f, 142.9f}};
     constexpr Landmark southWing[] = {
         {1742.6f, 864.1f, 129.3f}, {1692.1f, 890.5f, 132.9f}, {1588.3f, 865.8f, 154.3f}, {1609.4f, 800.8f, 145.4f}};
-    constexpr Landmark sideRoom[] = {{1708.0f, 935.0f, 116.0f}, Eck};
+    // Retrace the middle of the doorway after Eck. The direct western turn clips the frame.
+    constexpr Landmark sideRoom[] = {
+        {1708.0f, 935.0f, 116.0f}, Eck, {1773.0f, 892.0f, 124.0f}, {1770.0f, 866.0f, 124.0f}};
     static_assert(std::size(northStairs) == std::size(southStairs) && std::size(northWing) == std::size(southWing));
     constexpr size_t count = std::size(northStairs) + std::size(northWing) * 2 + 3 + (Heroic ? std::size(sideRoom) : 0);
     std::array<Landmark, count> path{};
