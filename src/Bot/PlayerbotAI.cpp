@@ -1715,7 +1715,8 @@ void PlayerbotAI::DoNextAction(bool min)
     }
 
     // The battlefield supplies its own graveyards and raid. Keep ordinary travel out of the war.
-    if (BotWintergrasp::IsVolunteer(bot) && (!isBotAlive || !bot->IsInCombat()))
+    if (BotWintergrasp::IsVolunteer(bot) &&
+        (!isBotAlive || (currentEngine != engines[BOT_STATE_COMBAT] && !bot->IsInCombat())))
     {
         SetNextCheckDelay(500);
         return;

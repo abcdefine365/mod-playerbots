@@ -14,15 +14,18 @@
 #include "Battlefield.h"
 #include "BattlefieldMgr.h"
 #include "Battleground.h"
+#include "ChooseTargetActions.h"
 #include "Config.h"
 #include "Creature.h"
+#include "Event.h"
 #include "GameTime.h"
 #include "GossipDef.h"
 #include "Group.h"
 #include "Log.h"
 #include "Map.h"
-#include "ObjectAccessor.h"
+#include "MotionMaster.h"
 #include "Opcodes.h"
+#include "PathGenerator.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
 #include "PlayerbotAIConfig.h"
@@ -69,6 +72,7 @@ struct War
     std::map<ObjectGuid, Trip> traveling;
     std::map<ObjectGuid, time_t> retryAfter;
     std::map<ObjectGuid, time_t> leaving;
+    std::map<ObjectGuid, time_t> nextMove;
 };
 
 uint32 targetPerTeam = 0;
@@ -213,6 +217,111 @@ bool MakeRoom(Battlefield& field, TeamId team, std::vector<ObjectGuid> const& ro
     return true;
 }
 
+// The four outdoor banners use the same order as their graveyards. The keep workshops have no flag.
+std::array<Position, 4> const WorkshopFlags = {{
+    {4949.34f, 2432.59f, 320.177f},
+    {4948.52f, 3342.34f, 376.875f},
+    {4398.08f, 2356.5f, 376.19f},
+    {4390.78f, 3304.09f, 372.429f},
+}};
+
+struct Front
+{
+    uint32 main;
+    std::array<TeamId, 4> owners;
+
+    explicit Front(Battlefield& field) : main(field.GetAttackerTeam() == TEAM_ALLIANCE ? 0u : 1u)
+    {
+        for (uint32 i = 0; i < owners.size(); ++i)
+        {
+            BfGraveyard* graveyard = field.GetGraveyardById(i);
+            owners[i] = graveyard ? graveyard->GetControlTeamId() : TEAM_NEUTRAL;
+        }
+    }
+
+    uint32 Objective(TeamId team, bool attacking, uint32 slot) const
+    {
+        // Protect the closer workshop with a majority. Reinforce the other flank once the main flag is secure.
+        uint32 const other = 1 - main;
+        if (slot % 5 < 3)
+            return main;
+        if (slot % 5 == 3 && owners[main] != team)
+            return main;
+        if (attacking && owners[main + 2] != team)
+            return main + 2;
+        if (!attacking && owners[main] == team && owners[other] == team)
+            return main + 2;
+        return other;
+    }
+};
+
+// Long outdoor paths can exceed the core's point limit. Use bounded sections of the actual mesh.
+// Do not dispatch a shortcut or force an unreachable destination through a destructible wall.
+bool Advance(Player* player, Position const& flag)
+{
+    float const distance = player->GetExactDist2d(flag);
+    if (distance < 1.0f)
+        return false;
+
+    Map* map = player->GetMap();
+    float const scale = std::min(1.0f, 175.0f / distance);
+    float const x = player->GetPositionX() + scale * (flag.GetPositionX() - player->GetPositionX());
+    float const y = player->GetPositionY() + scale * (flag.GetPositionY() - player->GetPositionY());
+    float const z = scale < 1.0f
+                        ? map->GetHeight(player->GetPhaseMask(), x, y, player->GetPositionZ() + 80.0f, true, 180.0f)
+                        : flag.GetPositionZ();
+    if (z <= INVALID_HEIGHT)
+        return false;
+
+    PathGenerator path(player);
+    if (!path.CalculatePath(x, y, z, false) ||
+        (path.GetPathType() != PATHFIND_NORMAL && path.GetPathType() != PATHFIND_INCOMPLETE))
+        return false;
+
+    Movement::PointsArray points = path.GetPath();
+    for (std::size_t i = 1; i < points.size(); ++i)
+    {
+        auto const& a = points[i - 1];
+        auto const& b = points[i];
+        if (!map->isInLineOfSight(a.x, a.y, a.z + 1.5f, b.x, b.y, b.z + 1.5f, player->GetPhaseMask(),
+                                  LINEOFSIGHT_CHECK_GOBJECT_ALL, VMAP::ModelIgnoreFlags::Nothing))
+        {
+            points.resize(i);
+            break;
+        }
+    }
+    if (points.size() < 2 || (points.back() - points.front()).length() < 1.0f)
+        return false;
+
+    player->GetMotionMaster()->MoveSplinePath(&points, FORCED_MOVEMENT_RUN);
+    return true;
+}
+
+void Contest(Battlefield& field, Player* player, Position const& flag, time_t now)
+{
+    PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
+    if (player->IsInCombat() || player->GetVehicle() || player->GetTransport() || player->IsInFlight() ||
+        player->IsNonMeleeSpellCast(false) || ai->GetState() != BOT_STATE_NON_COMBAT || !ai->CanMove())
+        return;
+
+    // The normal AI cache already restricts candidates to the local grid. Never scan the opposing roster.
+    AttackEnemyPlayerAction engage(ai);
+    Unit* target = engage.GetTarget();
+    if (target && target->IsPlayer() && field.IsPlayerInBattlefield(target->GetGUID()) &&
+        player->IsWithinDistInMap(target, 32.0f) && player->CanSeeOrDetect(target) && engage.isUseful() &&
+        engage.Execute(Event()))
+        return;
+
+    if (player->GetExactDist(flag) < 8.0f)
+        return;
+    if (player->isMoving())
+        return;
+
+    time_t& retry = war.nextMove[player->GetGUID()];
+    if (now >= retry)
+        retry = now + (Advance(player, flag) ? 2 : 6);
+}
+
 uint32 ReadCount(char const* name, int32 minimum, int32 fallback)
 {
     int32 const value = sConfigMgr->GetOption<int32>(name, fallback);
@@ -281,6 +390,7 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
     std::erase_if(war.traveling, [field, now](auto const& pair)
                   { return pair.second.deadline <= now || field->IsPlayerInBattlefield(pair.first); });
 
+    Front const front(*field);
     uint32 const limit = field->GetMaxPlayersPerTeam();
     std::array<uint32, PVP_TEAMS_COUNT> counts{};
     std::array<std::vector<ObjectGuid>, PVP_TEAMS_COUNT> offersToAccept;
@@ -310,11 +420,23 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
         if (MakeRoom(*field, team, volunteers, now) || waiting)
             war.recruitAfter = now + OpeningSeconds;
 
-        for (ObjectGuid guid : volunteers)
+        // Stable assignments survive death and the unordered roster's iteration order.
+        std::sort(volunteers.begin(), volunteers.end());
+        for (uint32 slot = 0; slot < volunteers.size(); ++slot)
         {
+            ObjectGuid const guid = volunteers[slot];
             Player* player = GetPlayerBot(guid);
-            if (!war.leaving.contains(guid) && BotWintergrasp::IsVolunteer(player) && player->isDead())
+            if (war.leaving.contains(guid) || !BotWintergrasp::IsVolunteer(player))
+                continue;
+
+            if (player->isDead())
+            {
                 ReleaseSpirit(*field, player);
+                continue;
+            }
+
+            uint32 const index = front.Objective(team, field->GetAttackerTeam() == team, slot);
+            Contest(*field, player, WorkshopFlags[index], now);
         }
     }
 
