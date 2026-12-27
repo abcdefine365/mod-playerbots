@@ -227,13 +227,14 @@ public:
         {
             static std::vector<uint32> const waves = {27737, 28249, 28200, 28199, 27734,
                                                       28201, 27729, 27736, 26529, 26530};
-            if (Creature* enemy = FindWave(waves, 185.0f, *bot, guid))
+            // Consecutive waves can spawn over 270 yards apart on opposite streets. Only follow Arthas' summons.
+            if (Creature* enemy = FindWave(waves, 300.0f, *bot, guid))
                 Approach(*enemy);
             else if (instance.GetBossState(stage == CityWaves ? 0 : 1) == NOT_STARTED)
                 // Both wave bosses spawn by the town hall, beyond sight of the previous wave's street.
                 Approach({2351.45f, 1197.81f, 130.45f}, 5.0f);
             else
-                Approach({2210.0f, 1290.0f, 135.3f}, 6.0f);
+                Approach({2193.2f, 1224.8f, 137.7f}, 6.0f);
         }
         else if (Creature* arthas = bot->GetMap()->GetCreature(guid))
         {
@@ -357,7 +358,7 @@ std::span<Landmark const> Route(Player* player)
         {1053.8f, 736.3f, 200.2f},        {1043.2f, 681.5f, 203.7f}, {842.6f, 666.0f, 190.1f, 27975},
         {1295.2f, 667.2f, 189.7f, 27978}};
     static constexpr Landmark hold[] = {{1892.29f, 805.70f, 38.44f, 31134}};
-    static constexpr Landmark culling[] = {{2210.0f, 1290.0f, 135.3f, 26533}};
+    static constexpr Landmark culling[] = {{2193.2f, 1224.8f, 137.7f, 26533}};
     static constexpr Landmark townHall[] = {{2365.0f, 1194.0f, 131.97f, 26533}};
     static constexpr Landmark lastCity[] = {{2327.0f, 1412.0f, 127.69f, 26533}};
     switch (player->GetMapId())
