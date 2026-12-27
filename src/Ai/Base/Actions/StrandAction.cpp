@@ -673,6 +673,26 @@ bool StrandAction::IsReinforcing(Player* player)
     return plan && plan->BehindColumn(player) && !PlayerbotAI::IsHeal(player);
 }
 
+bool StrandAction::CanRideThrough(Player* player)
+{
+    if (!player->IsMounted() || player->GetHealthPct() < 75.0f || player->GetVictim() || player->GetVehicle() ||
+        player->GetTransport() || player->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED))
+        return false;
+
+    auto const* plan = player->GetMap()->CustomData.Get<StrandPlan>("playerbots.strand");
+    if (!plan || !plan->state.active || plan->state.attackers != player->GetTeamId() || PlayerbotAI::IsHeal(player))
+        return false;
+
+    if (plan->BehindColumn(player))
+        return true;
+    auto const it = plan->orders.find(player->GetGUID());
+    if (it == plan->orders.end() || !it->second.escort)
+        return false;
+    Creature* engine = player->GetMap()->GetCreature(it->second.escort);
+    return engine && engine->IsAlive() && engine->GetVehicleKit() && engine->GetVehicleKit()->GetPassenger(0) &&
+           player->GetPositionX() > engine->GetPositionX() + EscortLeash;
+}
+
 ObjectGuid StrandAction::GetEscort(Player* player)
 {
     // Replay samples must not refresh the plan.
@@ -829,6 +849,10 @@ bool StrandAction::Execute(Event /*event*/)
             Approach(GatePoint(front, 3.0f), 1.0f);
         return true;
     }
+
+    // A rider catching up after a breach can stay mounted through incidental damage.
+    if (attacking && front != BG_SA_TITAN_RELIC && CanRideThrough(bot) && !AI_VALUE(Unit*, "current target"))
+        return Approach(GatePoint(front, 5.0f), 2.0f);
 
     if (auto const itr = plan.orders.find(bot->GetGUID()); itr != plan.orders.end())
     {
