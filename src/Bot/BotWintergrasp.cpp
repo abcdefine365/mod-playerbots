@@ -481,15 +481,21 @@ bool FollowRamp(Unit* unit, GameObject* building, bool driving)
     auto const& route = driving ? road : stairs;
     auto const start = std::min_element(route.begin(), route.end(), [&local](Position const& a, Position const& b)
                                         { return local.GetExactDist(a) < local.GetExactDist(b); });
+    auto toWorld = [building](Position const& offset)
+    {
+        Position point = building->GetPosition();
+        point.RelocateOffset(offset);
+        return point;
+    };
     if (local.GetExactDist(*start) > 3.5f)
-        return !driving && Advance(unit, building->GetPositionWithOffset(route.front()));
+        return !driving && Advance(unit, toWorld(route.front()));
 
     Map* map = unit->GetMap();
     uint32 const phase = unit->GetPhaseMask();
     Movement::PointsArray path = {{unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ()}};
     for (auto it = start; it != route.end(); ++it)
     {
-        Position const point = building->GetPositionWithOffset(*it);
+        Position const point = toWorld(*it);
         float const x = point.GetPositionX();
         float const y = point.GetPositionY();
         float const z = map->GetHeight(phase, x, y, point.GetPositionZ() + 0.6f, true, 2.0f);
