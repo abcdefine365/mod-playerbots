@@ -1002,6 +1002,17 @@ void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObje
             return;
         }
 
+    // Leave the bastion on the outer road. The diagonal to the middle tower cuts across the wall.
+    if (field.GetDefenderTeam() == player->GetTeamId() && base->GetPositionX() > 5105.0f &&
+        base->GetPositionX() < 5286.0f && std::abs(base->GetPositionY() - 2841.0f) > 95.0f)
+    {
+        float const y = base->GetPositionY() < 2841.0f ? 2580.0f : 3102.0f;
+        float const z = base->GetMap()->GetHeight(base->GetPhaseMask(), 5100.0f, y, 430.0f, true, 160.0f);
+        if (z <= INVALID_HEIGHT || !Advance(base, Position(5100.0f, y, z)))
+            retry = now + 6;
+        return;
+    }
+
     if (tower)
     {
         if (base->GetExactDist2d(tower->aim) > 4.0f)
