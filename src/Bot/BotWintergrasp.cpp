@@ -1244,10 +1244,14 @@ bool LeavesWestWall(Player* player)
         player->movespline->Finalized() || player->HasUnitMovementFlag(MOVEMENTFLAG_FALLING))
         return false;
 
-    for (auto const& point : player->movespline->getPath())
+    auto const& spline = player->movespline->_Spline();
+    for (int32 i = player->movespline->_currentSplineIdx() + 1; i <= spline.last(); ++i)
+    {
+        auto const& point = spline.getPoint(i);
         if (point.x > 5400.0f && point.y > 3150.0f &&
             player->GetMap()->GetZoneId(player->GetPhaseMask(), point.x, point.y, point.z) != WintergraspZone)
             return true;
+    }
     return false;
 }
 
