@@ -10,6 +10,7 @@
 #include <array>
 
 #include "Creature.h"
+#include "DungeonNav.h"
 #include "GossipDef.h"
 #include "HoRData.h"
 #include "HoRStrategy.h"
@@ -49,6 +50,7 @@ constexpr uint32 EscapeMenu = 10909;
 constexpr uint32 IntroOption = GOSSIP_ACTION_INFO_DEF + 1;
 constexpr uint32 RetryDelayMs = 5000;
 constexpr float WaypointRadius = 7.0f;
+constexpr float AmbushGatherRadius = 10.0f;
 constexpr float LeaderDistance = 3.0f;
 constexpr float CenterRadius = 16.0f;
 
@@ -57,8 +59,9 @@ std::array<Position, 2> const Ramp = {{
     {880.0f, 55.0f, 528.0f},
     {914.0f, 75.0f, 553.0f},
 }};
-std::array<Position, 3> const UpperRoad = {{
+std::array<Position, 4> const UpperRoad = {{
     {937.8f, 21.2f, 574.6f},
+    {932.2f, -11.3f, 583.5f},
     {926.1f, -46.63f, 591.2f},
     {927.11f, -72.6f, 592.2f},
 }};
@@ -97,6 +100,14 @@ public:
         // Only the instance can advance a checkpoint. Each ambush has its own kill counter.
         uint32 const stage = instance.GetData(PitProgress);
         Checkpoint(stage);
+
+        // Six enemies can engage at once on the upper road. Keep the healer within reach
+        // between steps, even when the rest of the party can see a long stretch of the ramp.
+        if (stage >= KrickSceneDone && stage <= SecondAmbush && !botAI->HasGameClientMaster())
+            for (Player* member : botAI->GetAllPlayersInGroup())
+                if (member && member->GetExactDist(bot) > AmbushGatherRadius)
+                    return true;
+
         switch (stage)
         {
             case KrickSceneDone:
@@ -190,11 +201,20 @@ private:
         return true;
     }
 
+    void WalkToward(Position const& point)
+    {
+        if (bot->GetMapId() == PitOfSaron)
+            DungeonGuide::WalkStep(bot, point);
+        else
+            MoveTo(bot->GetMapId(), point.GetPositionX(), point.GetPositionY(), point.GetPositionZ(), false, false,
+                   true);
+    }
+
     bool Approach(Position const& point, float radius)
     {
         if (bot->GetExactDist(&point) <= radius)
             return true;
-        MoveTo(bot->GetMapId(), point.GetPositionX(), point.GetPositionY(), point.GetPositionZ(), false, false, true);
+        WalkToward(point);
         return false;
     }
 
@@ -217,7 +237,7 @@ private:
             return;
         if (!bot->IsInAreaTriggerRadius(trigger))
         {
-            MoveTo(trigger->map, trigger->x, trigger->y, trigger->z, false, false, true);
+            WalkToward(Position(trigger->x, trigger->y, trigger->z));
             return;
         }
         if (!CanRequest())
