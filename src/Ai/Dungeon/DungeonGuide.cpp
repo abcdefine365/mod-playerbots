@@ -795,6 +795,7 @@ bool Update(PlayerbotAI* ai)
 
     if (bot->IsInCombat())
     {
+        Progress(ai).QuietSince = 0;
         if (PlayerbotAI::IsTank(bot))
             Progress(ai).Request.Clear();
 
@@ -809,6 +810,37 @@ bool Update(PlayerbotAI* ai)
         return false;
     }
 
+    if (ai->GetState() == BOT_STATE_COMBAT)
+    {
+        // A stale combat target can leave a healer in the old engine indefinitely after a pack dies.
+        State& local = Progress(ai);
+        if (!local.Return.Group || local.Request || bot->GetVictim() || !bot->getAttackers().empty() ||
+            !Available(bot) || ai->HasGameClientMaster())
+        {
+            local.QuietSince = 0;
+            return false;
+        }
+
+        uint32 const now = getMSTime();
+        if (!local.QuietSince)
+            local.QuietSince = now;
+        if (getMSTimeDiff(local.QuietSince, now) < 8 * IN_MILLISECONDS)
+            return false;
+
+        Party quiet;
+        if (!Inspect(bot, quiet) || quiet.Human ||
+            std::any_of(quiet.Members.begin(), quiet.Members.end(),
+                        [](Player* member) { return member->IsInCombat(); }))
+        {
+            local.QuietSince = 0;
+            return false;
+        }
+        ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Set(nullptr);
+        bot->SetTarget(ObjectGuid::Empty);
+        ai->ChangeEngine(BOT_STATE_NON_COMBAT);
+        local.QuietSince = 0;
+        return true;
+    }
     if (ai->GetState() != BOT_STATE_NON_COMBAT)
         return false;
 
@@ -821,9 +853,13 @@ bool Update(PlayerbotAI* ai)
             CancelOrder(ai, state);
             state = {};
         }
-        return false;
+        // Do not roam out of the portal while the rest of the released party is still running back.
+        return state.Return.Started && bot->GetGroup() && bot->GetGroup()->GetGUID() == state.Return.Group &&
+               bot->GetGroup()->GetMembersCount() == state.Return.Roster.size() && !ai->HasGameClientMaster() &&
+               getMSTimeDiff(state.Return.Started, getMSTime()) < 10 * MINUTE * IN_MILLISECONDS;
     }
 
+    Progress(ai).QuietSince = 0;
     Player* tank = party.Leader;
     if (bot != tank && Progress(ai).Group)
         Progress(ai) = {};
