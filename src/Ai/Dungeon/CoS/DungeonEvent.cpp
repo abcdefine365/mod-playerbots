@@ -213,10 +213,10 @@ public:
         {
             static std::vector<uint32> const waves = {27737, 28249, 28200, 28199, 27734,
                                                       28201, 27729, 27736, 26529, 26530};
-            if (Creature* enemy = FindWave(waves, 165.0f, *bot, guid))
+            if (Creature* enemy = FindWave(waves, 185.0f, *bot, guid))
                 Approach(*enemy);
             else
-                Approach({2245.0f, 1260.0f, 135.0f}, 6.0f);
+                Approach({2210.0f, 1290.0f, 135.3f}, 6.0f);
         }
         else if (Creature* arthas = bot->GetMap()->GetCreature(guid))
         {
