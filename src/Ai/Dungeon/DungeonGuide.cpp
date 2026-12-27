@@ -661,11 +661,12 @@ Player* Tank(Player* member)
 static Position EntranceApproach(Player* ghost, ReturnRoute& route, AreaTrigger const& portal)
 {
     // The overland entrance to Ahn'kahet is at the bottom of a second, winding tunnel.
-    static Position const cavern[] = {{3765.8f, 2058.7f, 91.9f}, {3740.5f, 2078.5f, 91.0f}, {3721.3f, 2104.0f, 85.0f},
-                                      {3694.6f, 2109.0f, 69.7f}, {3704.1f, 2131.1f, 59.1f}, {3729.3f, 2144.1f, 52.0f},
-                                      {3743.7f, 2124.1f, 44.8f}, {3721.0f, 2138.3f, 39.0f}, {3693.5f, 2136.8f, 33.0f},
-                                      {3679.8f, 2114.9f, 26.6f}, {3656.5f, 2095.1f, 14.2f}, {3636.3f, 2069.8f, 3.1f},
-                                      {3642.0f, 2038.8f, 2.1f}};
+    // Stay on the switchback shared with the Azjol-Nerub return. The direct line ends on the lip above it.
+    static Position const cavern[] = {{3764.6f, 2075.8f, 91.5f}, {3746.7f, 2094.9f, 91.0f}, {3724.1f, 2104.7f, 86.5f},
+                                      {3711.4f, 2110.1f, 78.9f}, {3697.8f, 2111.2f, 70.1f}, {3697.6f, 2115.9f, 65.7f},
+                                      {3707.9f, 2129.3f, 58.1f}, {3735.7f, 2143.0f, 51.6f}, {3743.7f, 2124.1f, 44.8f},
+                                      {3721.0f, 2138.3f, 39.0f}, {3693.5f, 2136.8f, 33.0f}, {3679.8f, 2114.9f, 26.6f},
+                                      {3656.5f, 2095.1f, 14.2f}, {3636.3f, 2069.8f, 3.1f},  {3642.0f, 2038.8f, 2.1f}};
     static Position const prison[] = {{5751.5f, 605.6f, 649.9f}, {5747.7f, 570.6f, 651.8f}, {5725.6f, 544.4f, 653.1f},
                                       {5705.2f, 520.4f, 651.6f}, {5695.3f, 506.4f, 652.9f}, {5678.8f, 485.0f, 652.5f}};
     // Both returning mages followed the lower road. The upper terrain seam strands a wisp in place.
