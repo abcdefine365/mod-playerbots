@@ -114,6 +114,9 @@ Player* FindDirection(Player* caster, std::vector<Player*> const& members)
         if (!CanHelp(member, caster))
             continue;
         ++count;
+        // Several battlegrounds start everyone at exactly the same position.
+        if (!best)
+            best = member;
         float const distance = caster->GetExactDist2d(member);
         if (distance < 1.0f)
             continue;
@@ -238,7 +241,16 @@ void Arrange(Battleground* bg, std::vector<Player*> const& members, Request& req
         return;
 
     request.retry = elapsed + 1500;
-    if (Served(members.front(), ritual))
+    // The first raid member can be hundreds of yards down the beach when a late caster arrives.
+    Player* anchor = members.front();
+    if (!request.caster.IsEmpty())
+        for (Player* member : members)
+            if (member->GetGUID() == request.caster)
+            {
+                anchor = member;
+                break;
+            }
+    if (Served(anchor, ritual))
     {
         request.served = true;
         request.caster.Clear();
@@ -260,7 +272,8 @@ void Arrange(Battleground* bg, std::vector<Player*> const& members, Request& req
             if (!direction || !StandStill(player))
                 continue;
 
-            ServerFacade::instance().SetFacingTo(player, direction);
+            if (player->GetExactDist2d(direction) >= 1.0f)
+                ServerFacade::instance().SetFacingTo(player, direction);
             if (player->CastSpell(player, spell, false) != SPELL_CAST_OK)
                 continue;
 
