@@ -720,7 +720,14 @@ void DefendWorkshop(Battlefield& field, Player* player)
         ai->CastVehicleSpell(spell, target);
 }
 
-void DriveToWorkshop(Player* player, time_t now)
+bool InKeepCourtyard(Unit const* unit)
+{
+    float const x = unit->GetPositionX();
+    float const y = unit->GetPositionY();
+    return x >= 5286.0f && x < 5405.0f && y > 2634.0f && y < 3040.0f;
+}
+
+void DriveToWorkshop(Battlefield const& field, Player* player, time_t now)
 {
     Unit* base = player->GetVehicleBase();
     if (!base || !base->IsAlive() || base->isMoving() || base->IsRooted() ||
@@ -776,6 +783,17 @@ void DriveToWorkshop(Player* player, time_t now)
         }
     }
 
+    // The normal route to a flag misses the pad for small vehicles and ends at the outer wall.
+    // Stop on the pad and let the defender teleporter check the driver and transport the crew.
+    constexpr uint32 vehicleTeleporter = 192951;
+    if (field.GetDefenderTeam() == player->GetTeamId() && InKeepCourtyard(base))
+        if (GameObject* pad = base->FindNearestGameObject(vehicleTeleporter, 100.0f, true))
+        {
+            if (base->GetExactDist2d(pad) > 1.5f && !Advance(base, pad->GetPosition()))
+                retry = now + 6;
+            return;
+        }
+
     auto const flag =
         std::min_element(WorkshopFlags.begin(), WorkshopFlags.end(), [base](Position const& a, Position const& b)
                          { return base->GetExactDist2d(a) < base->GetExactDist2d(b); });
@@ -808,10 +826,9 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
     {
         float const x = player->GetPositionX();
         float const y = player->GetPositionY();
-        bool const courtyard = x >= 5286.0f && x < 5405.0f && y > 2634.0f && y < 3040.0f;
         bool const gate = x < 5397.0f && y > 2771.0f && y < 2909.0f &&
                           (x >= 5165.0f || (x > 5146.0f && player->GetPositionZ() > 415.0f));
-        if (field.GetDefenderTeam() == player->GetTeamId() && (courtyard || gate))
+        if (field.GetDefenderTeam() == player->GetTeamId() && (InKeepCourtyard(player) || gate))
             retry = now + (ExitKeep(player) ? 2 : 6);
         else if (x > 5100.0f && x < 5165.0f && y > 2800.0f && y < 2935.0f && flag.GetPositionY() > 3000.0f)
         {
@@ -955,7 +972,7 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
 
             if (player->GetVehicle())
             {
-                DriveToWorkshop(player, now);
+                DriveToWorkshop(*field, player, now);
                 DefendWorkshop(*field, player);
                 continue;
             }
