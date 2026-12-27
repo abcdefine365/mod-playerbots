@@ -1249,7 +1249,7 @@ bool Update(PlayerbotAI* ai)
         else if (tank->GetHealthPct() < 65.0f)
             return false;
         else if (!party.Human && tank->GetMapId() == MAP_THE_CULLING_OF_STRATHOLME && !tank->isMoving() &&
-                 tank->GetExactDist(2250.0f, 1188.0f, 139.3f) < 3.0f &&
+                 tank->GetExactDist(2249.0f, 1188.5f, 139.3f) < 5.0f &&
                  std::all_of(party.Members.begin(), party.Members.end(),
                              [tank](Player* member) { return tank->GetExactDist(member) <= 10.0f; }) &&
                  std::any_of(party.Members.begin(), party.Members.end(),
@@ -1257,7 +1257,8 @@ bool Update(PlayerbotAI* ai)
         {
             // The top and the base of the Market Row cart project onto the same coordinates.
             // Step off the cart before asking the party to gather again.
-            for (Position const& edge : {Position(2257.3f, 1183.5f, 138.2f), Position(2242.0f, 1190.0f, 137.4f)})
+            for (Position const& edge : {Position(2248.6f, 1182.0f, 137.4f), Position(2257.3f, 1183.5f, 138.2f),
+                                         Position(2242.0f, 1190.0f, 137.4f)})
                 if (TryPath(tank, edge))
                     break;
         }
