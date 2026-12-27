@@ -2432,7 +2432,7 @@ struct ValleyGroup final : DataMap::Base
                 continue;
 
             if (std::none_of(posts.begin(), posts.end(),
-                             [guid](ValleyPost const& post) { return post.Assigned(guid); }))
+                             [candidate = guid](ValleyPost const& post) { return post.Assigned(candidate); }))
                 guard = guid;
         }
 
