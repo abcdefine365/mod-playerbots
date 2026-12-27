@@ -1110,6 +1110,19 @@ bool Update(PlayerbotAI* ai)
             DungeonKeys::FollowBridge(ai, tank))
             return true;
 
+        // Near Market Row the mesh can project a follower onto the opposite side of the street clutter.
+        // Rejoin on the road instead of repeatedly asking for the tank's obstructed position.
+        if (bot->GetMapId() == MAP_THE_CULLING_OF_STRATHOLME && !bot->GetVehicle() &&
+            tank->GetExactDist(2252.0f, 1187.5f, 139.0f) < 7.0f && bot->GetExactDist(tank) < 5.0f &&
+            (!bot->IsWithinLOSInMap(tank) || !tank->IsWithinLOSInMap(bot)))
+        {
+            for (Position const& roadside : {Position(2257.3f, 1183.5f, 138.2f), Position(2245.8f, 1189.3f, 137.7f)})
+                if (tank->IsWithinLOS(roadside.GetPositionX(), roadside.GetPositionY(),
+                                      roadside.GetPositionZ() + 1.5f) &&
+                    TryPath(bot, roadside))
+                    return true;
+        }
+
         if (!bot->GetVehicle() && (bot->GetExactDist(tank) > 4.0f || !bot->IsWithinLOSInMap(tank)))
             Walk(bot, tank->GetPosition());
         else if ((bot == party.Healer && bot->GetPowerPct(POWER_MANA) < MinMana) || bot->GetHealthPct() < 65.0f)
