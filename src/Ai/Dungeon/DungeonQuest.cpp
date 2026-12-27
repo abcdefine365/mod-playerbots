@@ -14,16 +14,17 @@
 #include "AreaDefines.h"
 #include "Creature.h"
 #include "DungeonGuide.h"
+#include "DungeonNav.h"
 #include "GameObject.h"
 #include "Group.h"
 #include "InstanceScript.h"
-#include "MovementActions.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
 #include "QuestDef.h"
+#include "SpellMgr.h"
 #include "WorldSession.h"
 
 namespace DungeonQuest
@@ -67,10 +68,10 @@ bool AllStarted(Members const& members, uint32 id)
     return std::all_of(members.begin(), members.end(), [id](Player* player) { return HasQuestOrReward(player, id); });
 }
 
-class QuestRoute final : public MovementAction
+class QuestRoute final
 {
 public:
-    explicit QuestRoute(PlayerbotAI* ai) : MovementAction(ai, "dungeon quest") {}
+    explicit QuestRoute(PlayerbotAI* ai) : botAI(ai), bot(ai->GetBot()) {}
 
     bool Update(Chain const& chain, Members const& members, InstanceScript* instance)
     {
@@ -115,6 +116,9 @@ public:
     }
 
 private:
+    PlayerbotAI* const botAI;
+    Player* const bot;
+
     bool Visit(uint32 entry, uint32 turnIn, uint32 next)
     {
         if (next && HasQuestOrReward(bot, next))
@@ -123,14 +127,20 @@ private:
         // The two outro NPCs are not available until their scripted walks finish.
         botAI->SetNextCheckDelay(500);
         Creature* npc = bot->FindNearestCreature(entry, 145.0f);
-        if (!npc || !npc->IsQuestGiver())
+        if (!npc || !npc->IsVisible() || !npc->IsQuestGiver())
+        {
+            // A party that finished its rescues after Garfrost must return to his platform.
+            Position const platform(695.03f, -149.86f, 527.89f);
+            if (!npc && (entry == Alliance.general || entry == Horde.general) && bot->GetExactDist(platform) > 80.0f)
+                DungeonGuide::WalkStep(bot, platform);
             return true;
+        }
 
         ObjectGuid guid = npc->GetGUID();
         if (!bot->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_QUESTGIVER) || !bot->IsWithinLOSInMap(npc))
         {
             if (!bot->isMoving() && botAI->CanMove())
-                MoveTo(npc, 1.0f);
+                DungeonGuide::WalkStep(bot, npc->GetPosition());
             return true;
         }
 
@@ -174,8 +184,13 @@ private:
             return true;
 
         for (Player* member : members)
+        {
+            if (member->GetHealthPct() < 65.0f || !member->IsStandState() ||
+                (PlayerbotAI::IsHeal(member) && member->GetPowerPct(POWER_MANA) < 35.0f))
+                return false;
             if (bot->GetExactDist(member) > 24.0f || member->IsInCombat())
                 return true;
+        }
 
         botAI->SetNextCheckDelay(500);
         std::list<GameObject*> candidates;
@@ -208,8 +223,9 @@ private:
         if (!spell)
             return false;
 
-        if (!closest->IsAtInteractDistance(bot, spell) || !bot->IsWithinLOSInMap(closest))
-            return MoveTo(closest, 1.0f);
+        // The triggered spell selects the nearest prisoner to its caster, not to the chain.
+        if (!closest->IsAtInteractDistance(bot, spell) || bot->GetExactDist(closest) > 2.5f)
+            return DungeonGuide::WalkStep(bot, closest->GetPosition());
 
         // Lock 86 uses Quick Open. The object casts its own rescue spell and awards credit.
         botAI->RemoveShapeshift();
