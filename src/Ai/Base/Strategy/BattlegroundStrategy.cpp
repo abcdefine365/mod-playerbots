@@ -9,14 +9,55 @@
 #include "BattleGroundTactics.h"
 #include "Battleground.h"
 #include "ChooseTargetActions.h"
+#include "Creature.h"
 #include "GenericSpellActions.h"
 #include "Multiplier.h"
 #include "Playerbots.h"
 #include "PvpValues.h"
 #include "ReachTargetActions.h"
+#include "StrandAction.h"
+#include "Vehicle.h"
+#include "VehicleActions.h"
 
 namespace
 {
+class ConvoyFocusMultiplier final : public Multiplier
+{
+public:
+    explicit ConvoyFocusMultiplier(PlayerbotAI* botAI) : Multiplier(botAI, "convoy focus") {}
+
+    float GetValue(Action* action) override
+    {
+        // Only decline a new opportunistic player attack. Never interrupt combat or block self-defense.
+        if (!dynamic_cast<AttackEnemyPlayerAction*>(action) || bot->IsInCombat() || bot->GetVictim() ||
+            !bot->getAttackers().empty() || bot->GetVehicle() || bot->GetTransport() || botAI->HasGameClientMaster())
+            return 1.0f;
+
+        Battleground* bg = bot->GetBattleground();
+        if (!bg || bg->GetStatus() != STATUS_IN_PROGRESS || bg->GetBgMap() != bot->GetMap())
+            return 1.0f;
+
+        ObjectGuid guid;
+        if (bg->ToBattlegroundSA())
+            guid = StrandAction::GetEscort(bot);
+        else if (bg->ToBattlegroundIC())
+            guid = IsleSiege::GetGroundStatus(bot).escort;
+        if (!guid)
+            return 1.0f;
+
+        Creature* engine = bot->GetMap()->GetCreature(guid);
+        if (!engine || !engine->IsAlive() || !engine->GetVehicleKit() || !engine->GetVehicleKit()->GetPassenger(0) ||
+            !bot->IsWithinDistInMap(engine, 140.0f))
+            return 1.0f;
+
+        Unit* enemy = action->GetTarget();
+        if (!enemy || enemy->GetVictim() == bot || enemy->GetVictim() == engine ||
+            enemy->IsWithinDistInMap(engine, 18.0f) || bot->IsWithinDistInMap(enemy, 8.0f))
+            return 1.0f;
+        return 0.0f;
+    }
+};
+
 class AlteracFocusMultiplier : public Multiplier
 {
 public:
@@ -175,11 +216,21 @@ void EyeStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 }
 
 //TODO: Do Priorities
+void StrandStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)
+{
+    multipliers.push_back(new ConvoyFocusMultiplier(botAI));
+}
+
 void StrandStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
     triggers.push_back(new TriggerNode("bg waiting", {NextAction("strand objective", ACTION_MOVE + 2.0f)}));
     triggers.push_back(new TriggerNode("bg active", {NextAction("strand objective", ACTION_MOVE + 2.0f)}));
     triggers.push_back(new TriggerNode("in vehicle", {NextAction("strand objective", ACTION_INTERRUPT + 1.0f)}));
+}
+
+void IsleStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)
+{
+    multipliers.push_back(new ConvoyFocusMultiplier(botAI));
 }
 
 void IsleStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
