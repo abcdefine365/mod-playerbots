@@ -16,6 +16,7 @@
 
 #include "AiFactory.h"
 #include "BattlegroundIC.h"
+#include "BotWintergrasp.h"
 #include "BudgetValues.h"
 #include "ChannelMgr.h"
 #include "CharacterPackets.h"
@@ -538,7 +539,8 @@ void PlayerbotAI::SetActionDuration(Action const* action)
 // Helper function for UpdateAI to check group membership and handle removal if necessary
 void PlayerbotAI::UpdateAIGroupMaster()
 {
-    if (!bot)
+    // A battlefield raid is a temporary roster. A human raid member did not request a companion.
+    if (!bot || BotWintergrasp::IsVolunteer(bot))
         return;
 
     PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot);
@@ -1710,6 +1712,13 @@ void PlayerbotAI::DoNextAction(bool min)
         {
             aiObjectContext->GetValue<Unit*>("current target")->Set(nullptr);
         }
+    }
+
+    // The battlefield supplies its own graveyards and raid. Keep ordinary travel out of the war.
+    if (BotWintergrasp::IsVolunteer(bot) && (!isBotAlive || !bot->IsInCombat()))
+    {
+        SetNextCheckDelay(500);
+        return;
     }
 
     bool minimal = !this->AllowActivity();
@@ -5044,6 +5053,9 @@ bool PlayerbotAI::AllowActive(ActivityType activityType)
 
 bool PlayerbotAI::AllowActivity(ActivityType activityType, bool checkNow)
 {
+    if (BotWintergrasp::IsVolunteer(bot))
+        return true;
+
     const int activityIndex = static_cast<int>(activityType);
 
     if (!allowActiveCheckTimer[activityIndex])

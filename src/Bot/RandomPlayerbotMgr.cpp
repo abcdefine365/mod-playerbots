@@ -9,6 +9,7 @@
 #include "AiFactory.h"
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
+#include "BotWintergrasp.h"
 #include "Cell.h"
 #include "CellImpl.h"
 #include "ChannelMgr.h"
@@ -1863,7 +1864,7 @@ void RandomPlayerbotMgr::RandomTeleport(Player* bot, std::vector<WorldLocation>&
             continue;
 
         AreaTableEntry const* zone = sAreaTableStore.LookupEntry(map->GetZoneId(bot->GetPhaseMask(), x, y, z));
-        if (!zone)
+        if (!zone || BotWintergrasp::SkipRandomDestination(zone->ID))
             continue;
 
         AreaTableEntry const* area = sAreaTableStore.LookupEntry(map->GetAreaId(bot->GetPhaseMask(), x, y, z));

@@ -15,6 +15,7 @@
 #include "AllMapScript.h"
 #include "BattleGroundTactics.h"
 #include "BattlefieldScript.h"
+#include "BotWintergrasp.h"
 #include "BuiltInConfig.h"
 #include "Channel.h"
 #include "CheckMountStateAction.h"
@@ -553,6 +554,7 @@ public:
         LOG_INFO("server.loading", "Load Playerbots Config...");
 
         sPlayerbotAIConfig.Initialize();
+        BotWintergrasp::Configure();
 
         LOG_INFO("server.loading", ">> Loaded playerbots config in {} ms", GetMSTimeDiffToNow(oldMSTime));
         LOG_INFO("server.loading", " ");
@@ -572,6 +574,7 @@ public:
         sRandomPlayerbotMgr.UpdateSessions();  // Per-bot packet queues, world thread only
         PlayerbotWorldThreadProcessor::instance().Update(diff);
         sRandomPlayerbotMgr.UpdateAI(diff);  // World thread only
+        sRandomPlayerbotMgr.UpdateWintergrasp(diff);
     }
 
     // Runs before the sessions are kicked on server shutdown

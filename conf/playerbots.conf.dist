@@ -1676,6 +1676,20 @@ Playerbots.AutoTeleportForLevel = 1
 # Enable battlegrounds/arenas for randombots
 Playerbots.RandomBotJoinBG = 1
 
+# Experimental autonomous Wintergrasp volunteers per faction. Zero disables recruitment.
+# Unattached random bots use the Dalaran recruiters after the opening invitations.
+# They require random bot autologin. The battlefield cap and the reserve still apply.
+# Values outside the range revert to the default.
+# Range: 0-120
+# Default: 0
+Playerbots.WintergraspBotsPerTeam = 0
+
+# Seats to leave available on each team throughout the war. Pending offers count as occupied.
+# A reserve at or above the team size prevents recruitment. Invalid values revert to the default.
+# Range: 1-120
+# Default: 20
+Playerbots.WintergraspReserve = 20
+
 # Allow players to command random bots with no player master on their own team in the same battleground or arena.
 # Every such player gets the command access of a master without becoming the bot's master,
 # so the bot keeps playing the battleground.
