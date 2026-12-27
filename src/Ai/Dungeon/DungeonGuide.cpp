@@ -23,6 +23,7 @@
 #include "DungeonEvent.h"
 #include "DungeonKeys.h"
 #include "DungeonMount.h"
+#include "DungeonNav.h"
 #include "DungeonQuest.h"
 #include "DungeonRoute.h"
 #include "Event.h"
@@ -220,6 +221,12 @@ bool TryPath(Player* player, Position const& goal)
         auto const& a = points[i - 1];
         auto& b = points[i];
         float const segment = (b - a).length();
+        // Reject vertical projections onto another floor. A fall or vehicle trip has its own controller.
+        if (std::abs(b.z - a.z) > 1.5f + std::hypot(b.x - a.x, b.y - a.y))
+        {
+            points.resize(i);
+            break;
+        }
         if (segment > StepSize - length)
             b = a + (b - a) * ((StepSize - length) / segment);
 
@@ -606,6 +613,12 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
     }
 }
 }  // namespace
+
+bool WalkStep(Player* player, Position const& goal)
+{
+    return player && player->IsInWorld() && !player->IsBeingTeleported() && !player->IsInCombat() &&
+           !player->GetVehicle() && Available(player) && Walk(player, goal);
+}
 
 Player* Tank(Player* member)
 {

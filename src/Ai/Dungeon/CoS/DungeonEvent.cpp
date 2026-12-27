@@ -12,6 +12,7 @@
 
 #include "AreaDefines.h"
 #include "Creature.h"
+#include "DungeonNav.h"
 #include "GameObject.h"
 #include "GossipDef.h"
 #include "InstanceScript.h"
@@ -246,8 +247,7 @@ private:
             return true;
 
         if (!bot->isMoving() && botAI->CanMove())
-            MoveTo(bot->GetMapId(), point.GetPositionX(), point.GetPositionY(), point.GetPositionZ(), false, false,
-                   true);
+            DungeonGuide::WalkStep(bot, point);
 
         return false;
     }
