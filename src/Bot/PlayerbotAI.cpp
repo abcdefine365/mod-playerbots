@@ -25,6 +25,7 @@
 #include "Common.h"
 #include "CreatureData.h"
 #include "DBCStores.h"
+#include "DungeonGuide.h"
 #include "EmoteAction.h"
 #include "Engine.h"
 #include "EventProcessor.h"
@@ -713,6 +714,12 @@ void PlayerbotAI::HandleCommands()
 
         std::string const& command = it->GetCommand();
         if (command.empty())
+        {
+            it = chatCommands.erase(it);
+            continue;
+        }
+
+        if (command.starts_with("guide ") && DungeonGuide::Command(this, owner, command))
         {
             it = chatCommands.erase(it);
             continue;
@@ -1717,6 +1724,12 @@ void PlayerbotAI::DoNextAction(bool min)
     // The battlefield handles graves and vehicle orders. Combat travel can pull a crew away from the gate.
     if (BotWintergrasp::IsVolunteer(bot) &&
         (!isBotAlive || bot->GetVehicle() || (currentEngine != engines[BOT_STATE_COMBAT] && !bot->IsInCombat())))
+    {
+        SetNextCheckDelay(500);
+        return;
+    }
+
+    if (bot->GetMap()->IsNonRaidDungeon() && DungeonGuide::Update(this))
     {
         SetNextCheckDelay(500);
         return;

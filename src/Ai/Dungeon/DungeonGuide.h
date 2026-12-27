@@ -1,0 +1,59 @@
+/*
+ * This file is part of the mod-playerbots module for AzerothCore. See AUTHORS file for Copyright
+ * information; released under GNU GPL v2 license, redistribute/modify under version 2 of the License,
+ * or (at your option) any later version.
+ */
+
+#ifndef PLAYERBOTS_DUNGEON_GUIDE_H
+#define PLAYERBOTS_DUNGEON_GUIDE_H
+
+#include <array>
+#include <string>
+
+#include "ObjectGuid.h"
+#include "Value.h"
+
+class Player;
+class PlayerbotAI;
+
+namespace DungeonGuide
+{
+enum class Mode
+{
+    Waiting,
+    Active,
+    Paused,
+    Follow,
+    Blocked
+};
+
+struct State
+{
+    ObjectGuid Group;
+    ObjectGuid Request;
+    std::array<ObjectGuid, 5> Roster{};
+    uint32 Instance = 0;
+    uint32 Map = 0;
+    uint32 Step = 0;
+    uint32 NextCheck = 0;
+    uint32 Attempts = 0;
+    uint32 ReadyStep = 0;
+    uint32 LastPull = 0;
+    Mode Control = Mode::Waiting;
+    bool Human = false;
+    bool Offered = false;
+    bool BossWait = false;
+};
+
+class StateValue : public ManualSetValue<State>
+{
+public:
+    explicit StateValue(PlayerbotAI* ai) : ManualSetValue<State>(ai, {}, "dungeon guide") {}
+};
+
+Player* Tank(Player* member);
+bool Update(PlayerbotAI* ai);
+bool Command(PlayerbotAI* ai, Player* owner, std::string const& text);
+}  // namespace DungeonGuide
+
+#endif
