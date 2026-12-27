@@ -8,6 +8,26 @@
 #define PLAYERBOTS_UPACTIONS_H
 
 #include "MovementActions.h"
+#include "ObjectGuid.h"
+
+class AdvanceSkadiGauntletAction : public MovementAction
+{
+public:
+    explicit AdvanceSkadiGauntletAction(PlayerbotAI* botAI) : MovementAction(botAI, "advance skadi gauntlet") {}
+    bool isUseful() override;
+    bool Execute(Event event) override;
+};
+
+class UseSkadiHarpoonAction : public MovementAction
+{
+public:
+    explicit UseSkadiHarpoonAction(PlayerbotAI* botAI) : MovementAction(botAI, "use skadi harpoon") {}
+    bool isUseful() override;
+    bool Execute(Event event) override;
+
+private:
+    ObjectGuid _object;
+};
 
 class AvoidFreezingCloudAction : public MovementAction
 {

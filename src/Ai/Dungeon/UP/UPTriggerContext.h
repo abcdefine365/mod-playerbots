@@ -15,11 +15,14 @@ class WotlkDungeonUPTriggerContext : public NamedObjectContext<Trigger>
 public:
     WotlkDungeonUPTriggerContext()
     {
+        creators["skadi gauntlet"] = &WotlkDungeonUPTriggerContext::gauntlet;
         creators["freezing cloud"] = &WotlkDungeonUPTriggerContext::freezing_cloud;
         creators["skadi whirlwind"] = &WotlkDungeonUPTriggerContext::whirlwind;
         creators["ymiron bane"] = &WotlkDungeonUPTriggerContext::bane;
     }
+
 private:
+    static Trigger* gauntlet(PlayerbotAI* botAI) { return new SkadiGauntletTrigger(botAI); }
     static Trigger* freezing_cloud(PlayerbotAI* botAI) { return new SkadiFreezingCloudTrigger(botAI); }
     static Trigger* whirlwind(PlayerbotAI* botAI) { return new SkadiWhirlwindTrigger(botAI); }
     static Trigger* bane(PlayerbotAI* botAI) { return new YmironBaneTrigger(botAI); }

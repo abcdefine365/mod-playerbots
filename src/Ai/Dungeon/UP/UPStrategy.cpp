@@ -5,20 +5,20 @@
  */
 
 #include "UPStrategy.h"
+
 #include "ChooseTargetActions.h"
 #include "UPMultipliers.h"
 
 void WotlkDungeonUPStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
     // Skadi the Ruthless
-    triggers.push_back(new TriggerNode("freezing cloud",
-        { NextAction("avoid freezing cloud", ACTION_RAID + 5) }));
-    triggers.push_back(new TriggerNode("skadi whirlwind",
-        { NextAction("avoid skadi whirlwind", ACTION_RAID + 4) }));
+    triggers.push_back(new TriggerNode("skadi gauntlet", {NextAction("use skadi harpoon", ACTION_RAID + 3),
+                                                          NextAction("advance skadi gauntlet", ACTION_RAID + 2)}));
+    triggers.push_back(new TriggerNode("freezing cloud", {NextAction("avoid freezing cloud", ACTION_RAID + 5)}));
+    triggers.push_back(new TriggerNode("skadi whirlwind", {NextAction("avoid skadi whirlwind", ACTION_RAID + 4)}));
 
     // King Ymiron
-    triggers.push_back(new TriggerNode("ymiron bane",
-        { NextAction("drop target", ACTION_RAID + 5) }));
+    triggers.push_back(new TriggerNode("ymiron bane", {NextAction("drop target", ACTION_RAID + 5)}));
 }
 
 void WotlkDungeonUPStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)

@@ -5,13 +5,37 @@
  */
 
 #include "UPTriggers.h"
+
+#include "AreaDefines.h"
+#include "Creature.h"
+#include "InstanceScript.h"
+#include "Map.h"
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
+
+Creature* SkadiGauntletTrigger::ActiveGrauf(Player* bot)
+{
+    constexpr uint32 skadi = 2, grauf = 4, drake = 26893;
+    if (bot->GetMapId() != MAP_UTGARDE_PINNACLE || !bot->IsInCombat() || !bot->IsAlive())
+        return nullptr;
+
+    InstanceScript* instance = bot->GetInstanceScript();
+    if (!instance || instance->GetData(skadi) != IN_PROGRESS)
+        return nullptr;
+
+    Creature* mount = bot->GetMap()->GetCreature(instance->GetGuidData(grauf));
+    return mount && mount->GetEntry() == drake && mount->IsAlive() ? mount : nullptr;
+}
+
+bool SkadiGauntletTrigger::IsActive() { return ActiveGrauf(bot) != nullptr; }
 
 bool SkadiFreezingCloudTrigger::IsActive()
 {
     Unit* bossMount = FindThreatTarget(bot, "grauf");
-    if (!bossMount) { return false; }
+    if (!bossMount)
+    {
+        return false;
+    }
 
     // Need to check two conditions here - the persistent ground effect doesn't
     // seem to be detectable until 3-5 secs in, despite it dealing damage.
@@ -55,7 +79,10 @@ bool SkadiWhirlwindTrigger::IsActive()
 bool YmironBaneTrigger::IsActive()
 {
     Unit* boss = FindThreatTarget(bot, "king ymiron");
-    if (!boss) { return false; }
+    if (!boss)
+    {
+        return false;
+    }
 
     return boss->FindCurrentSpellBySpellId(SPELL_BANE) || boss->HasAura(SPELL_BANE);
 }

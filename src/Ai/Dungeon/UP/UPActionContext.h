@@ -15,10 +15,15 @@ class WotlkDungeonUPActionContext : public NamedObjectContext<Action>
 public:
     WotlkDungeonUPActionContext()
     {
+        creators["advance skadi gauntlet"] = &WotlkDungeonUPActionContext::advance_gauntlet;
+        creators["use skadi harpoon"] = &WotlkDungeonUPActionContext::use_harpoon;
         creators["avoid freezing cloud"] = &WotlkDungeonUPActionContext::avoid_freezing_cloud;
         creators["avoid skadi whirlwind"] = &WotlkDungeonUPActionContext::avoid_whirlwind;
     }
+
 private:
+    static Action* advance_gauntlet(PlayerbotAI* botAI) { return new AdvanceSkadiGauntletAction(botAI); }
+    static Action* use_harpoon(PlayerbotAI* botAI) { return new UseSkadiHarpoonAction(botAI); }
     static Action* avoid_freezing_cloud(PlayerbotAI* botAI) { return new AvoidFreezingCloudAction(botAI); }
     static Action* avoid_whirlwind(PlayerbotAI* botAI) { return new AvoidSkadiWhirlwindAction(botAI); }
 };
