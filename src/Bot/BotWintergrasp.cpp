@@ -897,6 +897,29 @@ bool GetBridgeApproach(Unit* unit, Position& next)
     return true;
 }
 
+// The direct route from the west workshop crosses deep water. Use the high bank until the road turns east.
+bool GetSiegeApproach(Unit* unit, Position& next)
+{
+    float const x = unit->GetPositionX();
+    float const y = unit->GetPositionY();
+    if (x >= 4900.0f && x < 5100.0f && y > 3150.0f)
+    {
+        if (y > 3275.0f && x < 5040.0f)
+            next.Relocate(5056.0f, 3260.0f, 361.0f);
+        else
+            next.Relocate(5062.0f, 3124.0f, 360.0f);
+        return true;
+    }
+
+    // Vehicles from the southwest workshop must clear the ridge above the lake.
+    if (x > 4750.0f && x < 4930.0f && y > 2930.0f && y < 3120.0f)
+    {
+        next.Relocate(4940.0f, 3048.0f, 357.0f);
+        return true;
+    }
+    return GetBridgeApproach(unit, next);
+}
+
 struct TowerRoute
 {
     uint32 entry;
@@ -1194,7 +1217,7 @@ void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObje
             return;
 
         Position approach;
-        if (GetBridgeApproach(base, approach))
+        if (GetSiegeApproach(base, approach))
         {
             if (approach.GetPositionZ() <= INVALID_HEIGHT || !Advance(base, approach))
                 retry = now + 6;
