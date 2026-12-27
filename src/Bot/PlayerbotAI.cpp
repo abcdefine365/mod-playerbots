@@ -1729,7 +1729,8 @@ void PlayerbotAI::DoNextAction(bool min)
         return;
     }
 
-    if (bot->GetMap()->IsNonRaidDungeon() && DungeonGuide::Update(this))
+    if ((bot->GetMap()->IsNonRaidDungeon() && DungeonGuide::Update(this)) ||
+        (!isBotAlive && !bot->GetMap()->Instanceable() && DungeonGuide::ReturnToDungeon(this)))
     {
         SetNextCheckDelay(500);
         return;

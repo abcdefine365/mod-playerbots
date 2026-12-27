@@ -37,6 +37,8 @@
 #include "MotionMaster.h"
 #include "MoveSpline.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
+#include "Opcodes.h"
 #include "PathGenerator.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
@@ -44,6 +46,7 @@
 #include "Playerbots.h"
 #include "PullActions.h"
 #include "PullStrategy.h"
+#include "WorldSession.h"
 
 namespace DungeonGuide
 {
@@ -565,7 +568,7 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
 {
     Player* tank = party.Leader;
     auto route = Route(tank);
-    if (!state.Step)
+    if (!state.Step && !state.Return.Started)
     {
         // On re-entry skip only the contiguous set of encounters the instance still reports as done.
         for (size_t i = 0; i < route.size(); ++i)
@@ -645,6 +648,64 @@ Player* Tank(Player* member)
 {
     Party party;
     return member && Inspect(member, party) ? party.Leader : nullptr;
+}
+
+bool ReturnToDungeon(PlayerbotAI* ai)
+{
+    Player* ghost = ai->GetBot();
+    Group* group = ghost->GetGroup();
+    if (!group || !ghost->HasPlayerFlag(PLAYER_FLAGS_GHOST) || !ghost->HasCorpse() || ai->HasGameClientMaster() ||
+        IsSelfBot(ghost))
+        return false;
+
+    ReturnRoute& route = Progress(ai).Return;
+    if (route.Group != group->GetGUID() || group->GetMembersCount() != route.Roster.size() ||
+        route.Map != ghost->GetCorpseLocation().GetMapId())
+        return false;
+
+    for (auto const& slot : group->GetMemberSlots())
+        if (std::find(route.Roster.begin(), route.Roster.end(), slot.guid) == route.Roster.end())
+            return false;
+
+    // Only follow an armed party route. Never substitute an outdoor corpse teleport or free resurrection.
+    uint32 const now = getMSTime();
+    if (!route.Started)
+    {
+        route.Started = now;
+        float distance = 2000.0f;
+        for (auto const& [id, dest] : sObjectMgr->GetAllAreaTriggerTeleports())
+        {
+            if (dest.target_mapId != route.Map)
+                continue;
+            AreaTrigger const* at = sObjectMgr->GetAreaTrigger(id);
+            if (!at || at->map != ghost->GetMapId())
+                continue;
+            float const d = ghost->GetExactDist(at->x, at->y, at->z);
+            if (d < distance)
+            {
+                distance = d;
+                route.Portal = id;
+            }
+        }
+    }
+    if (!route.Portal || getMSTimeDiff(route.Started, now) > 10 * MINUTE * IN_MILLISECONDS ||
+        route.Attempts >= MaxAttempts || ghost->IsBeingTeleported() || ghost->IsFalling())
+        return true;
+
+    AreaTrigger const* at = sObjectMgr->GetAreaTrigger(route.Portal);
+    if (!at || at->map != ghost->GetMapId())
+        return true;
+    if (ghost->IsInAreaTriggerRadius(at))
+    {
+        ++route.Attempts;
+        WorldPacket packet(CMSG_AREATRIGGER);
+        packet << route.Portal;
+        ghost->GetSession()->HandleAreaTriggerOpcode(packet);
+    }
+    else if (!Walk(ghost, Position(at->x, at->y, at->z)))
+        ++route.Attempts;
+
+    return true;
 }
 
 bool Command(PlayerbotAI* ai, Player* owner, std::string const& text)
@@ -769,6 +830,18 @@ bool Update(PlayerbotAI* ai)
     State& state = Progress(driver);
     if (!Current(state, party))
         Reset(state, party);
+
+    ReturnRoute& recovery = Progress(ai).Return;
+    if (!party.Human && state.Control == Mode::Active)
+    {
+        if (recovery.Map != bot->GetMapId() || recovery.Group != state.Group || recovery.Roster != state.Roster)
+            recovery = {state.Group, state.Roster, bot->GetMapId()};
+        // Re-walk cleared corridors from the portal. A resurrection on the spot can resume at a boss.
+        if (recovery.Started && (bot != tank || state.Step > 0))
+            recovery = {state.Group, state.Roster, bot->GetMapId()};
+    }
+    else
+        recovery = {};
 
     if (state.Human && !driver->HasGameClientMaster())
     {

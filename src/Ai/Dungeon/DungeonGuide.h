@@ -27,8 +27,19 @@ enum class Mode
     Blocked
 };
 
+struct ReturnRoute
+{
+    ObjectGuid Group;
+    std::array<ObjectGuid, 5> Roster{};
+    uint32 Map = 0;
+    uint32 Started = 0;
+    uint32 Portal = 0;
+    uint32 Attempts = 0;
+};
+
 struct State
 {
+    ReturnRoute Return;
     ObjectGuid Group;
     ObjectGuid Request;
     std::array<ObjectGuid, 5> Roster{};
@@ -53,6 +64,7 @@ public:
 
 Player* Tank(Player* member);
 bool Update(PlayerbotAI* ai);
+bool ReturnToDungeon(PlayerbotAI* ai);
 bool Command(PlayerbotAI* ai, Player* owner, std::string const& text);
 }  // namespace DungeonGuide
 
