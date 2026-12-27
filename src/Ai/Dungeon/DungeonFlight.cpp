@@ -55,7 +55,11 @@ bool WalkBalcony(Player* ghost, uint32 portal)
     if (route.Portal != portal)
         return false;
 
-    std::span<Position const> branch = portal == 5635 ? forge : portal == 5637 ? pit : halls;
+    std::span<Position const> branch = halls;
+    if (portal == 5635)
+        branch = forge;
+    else if (portal == 5637)
+        branch = pit;
     while (route.Approach < std::size(corridor) + branch.size())
     {
         Position const& next = route.Approach < std::size(corridor) ? corridor[route.Approach]
