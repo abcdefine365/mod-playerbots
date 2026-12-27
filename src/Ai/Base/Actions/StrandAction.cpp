@@ -348,6 +348,10 @@ struct StrandPlan final : DataMap::Base
                 auto const last = previous.find(id);
                 bool const following =
                     last != previous.end() && (last->second.escort == guid || last->second.rendezvous == guid);
+                // Once the outer doors open, do not send the advance group back to a rear wave.
+                if ((breached[BG_SA_GREEN_GATE] || breached[BG_SA_BLUE_GATE]) &&
+                    engine->GetPositionX() > member->GetPositionX() + 35.0f && engine->getAttackers().empty())
+                    continue;
                 bool const intercept = seat && distance <= 45.0f && InterceptTarget(member, engine);
                 if (distance >= EscortRange || (!seat && (distance > 75.0f || member->IsInCombat())) ||
                     (distance > EscortLeash && !intercept &&
@@ -694,6 +698,14 @@ bool StrandAction::Escort(Creature* engine)
             Position const goal = GatePoint(front, 5.0f);
             float const remaining = engine->GetExactDist(goal);
             float const travel = bot->GetExactDist(goal);
+            // A mounted guard can overtake the driver between surveys. Hold the line for
+            // the passing engine instead of doubling back to a position it has already left.
+            if (remaining > 15.0f && travel + 5.0f <= remaining && bot->GetExactDist(engine) < EscortLeash)
+            {
+                if (bot->isMoving() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
+                    bot->StopMoving();
+                return true;
+            }
             if (remaining > 15.0f && travel + 5.0f > remaining)
             {
                 if (travel > 55.0f && !bot->IsMounted() && botAI->DoSpecificAction("check mount state", Event(), true))
