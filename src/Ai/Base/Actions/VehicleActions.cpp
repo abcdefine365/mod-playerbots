@@ -2682,6 +2682,29 @@ bool IsleEscortAction::Execute(Event /*event*/)
         (vehicle->GetEntry() == NPC_GLAIVE_THROWER_A || vehicle->GetEntry() == NPC_GLAIVE_THROWER_H) &&
         bot->GetExactDist(plan.MeetingPoint()) < vehicle->GetExactDist(plan.MeetingPoint()))
         return meetConvoy();
+    // A stop at each sampled position lets the vehicle pull away before the next decision.
+    // Follow the current ground segment, without crossing a turn or retaining a follow generator.
+    auto const* path = vehicle->movespline;
+    if (!path->Finalized() && !path->onTransport && path->Initialized() &&
+        bot->GetExactDist(vehicle) <= EscortSupportRange)
+    {
+        auto const next = path->CurrentDestination();
+        Position const destination{next.x, next.y, next.z};
+        Position lead = vehicle->GetPosition();
+        float const gap = lead.GetExactDist2d(destination);
+        if (gap > 3.0f && std::abs(destination.GetPositionZ() - lead.GetPositionZ()) < 12.0f)
+        {
+            if (!bot->IsMounted() && !bot->GetVictim() && bot->GetExactDist(vehicle) > 15.0f &&
+                botAI->DoSpecificAction("check mount state", Event(), true))
+                return true;
+            vehicle->MovePositionToFirstCollision(lead, std::min(gap, 9.0f),
+                                                  lead.GetAngle(&destination) - vehicle->GetOrientation());
+            if (bot->GetExactDist(lead) <= 3.0f ||
+                MoveTo(bot->GetMapId(), lead.GetPositionX(), lead.GetPositionY(), lead.GetPositionZ(), false, false,
+                       false, true, MovementPriority::MOVEMENT_COMBAT))
+                return true;
+        }
+    }
     if (bot->GetExactDist(vehicle) <= 8.0f)
     {
         if (bot->isMoving() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
