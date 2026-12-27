@@ -309,6 +309,12 @@ Unit* Target(Player* tank, Position const& next)
         if (!Eligible(tank, unit))
             continue;
 
+        // Leave the streams from the three doors to Hadronox. Chasing each wave
+        // pulls the party away from the crusher packs and into the next spawn.
+        if (tank->GetMapId() == 601 && tank->GetMap()->IsHeroic() && unit->EntryEquals(29062, 29063, 29064) &&
+            (!unit->GetVictim() || !unit->GetVictim()->IsControlledByPlayer()))
+            continue;
+
         // A Plagueborn Horror can wander fifteen yards behind the current waypoint.
         bool const horror = tank->GetMapId() == MAP_PIT_OF_SARON && unit->GetEntry() == 36879;
         float distance = tank->GetDistance(unit);
