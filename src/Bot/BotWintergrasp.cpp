@@ -920,6 +920,14 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
                           (x >= 5165.0f || (x > 5146.0f && player->GetPositionZ() > 415.0f));
         if (field.GetDefenderTeam() == player->GetTeamId() && (InKeepCourtyard(player) || gate))
             retry = now + (ExitKeep(player) ? 2 : 6);
+        else if (x > 4870.0f && x < 5140.0f && y > 3357.0f && y < 3750.0f && flag.GetPositionY() < 3357.0f)
+        {
+            // The northwest workshop blocks the direct route from the camp and its graveyard.
+            // Follow the road around the back of the building before turning toward the banner.
+            float const nextY = y > 3400.0f && x < 5000.0f ? 3420.0f : 3347.0f;
+            float const z = player->GetMap()->GetHeight(player->GetPhaseMask(), 5014.0f, nextY, 420.0f, true, 130.0f);
+            retry = now + (z > INVALID_HEIGHT && Advance(player, Position(5014.0f, nextY, z)) ? 2 : 6);
+        }
         else if (x > 5100.0f && x < 5165.0f && y > 2800.0f && y < 2935.0f && flag.GetPositionY() > 3000.0f)
         {
             float const z = player->GetMap()->GetHeight(player->GetPhaseMask(), 5075.0f, 2880.0f, 430.0f, true, 120.0f);
