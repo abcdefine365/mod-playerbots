@@ -309,6 +309,12 @@ public:
         if (instance.GetBossState(0) != DONE || instance.GetBossState(1) == DONE)
             return false;
 
+        // After a release Nadox is still dead, but the party must descend the entrance stairs again.
+        auto* value = botAI->GetAiObjectContext()->GetValue<DungeonGuide::State>("dungeon guide");
+        auto const route = Route(bot);
+        if (!value || value->RefGet().Step >= route.size() || route[value->RefGet().Step].Boss != Taldaram.Boss)
+            return false;
+
         // The devices are saved separately from the prince. Read the saved flags after a wipe or handover.
         if (instance.GetPersistentData(1) != DONE)
             return Activate({193094, {692.47f, -783.91f, 18.03f}});
