@@ -5,8 +5,36 @@
  */
 
 #include "VHTriggers.h"
+
+#include "AreaDefines.h"
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
+
+Unit* VioletHoldPortalTarget(PlayerbotAI* ai)
+{
+    Player* player = ai->GetBot();
+    if (player->GetMapId() != MAP_VIOLET_HOLD || !player->IsInCombat() || ai->HasGameClientMaster() ||
+        !PlayerbotAI::IsDps(player) || PlayerbotAI::IsTank(player) || PlayerbotAI::IsHeal(player))
+        return nullptr;
+
+    // Each live keeper or guardian brings another pack every 20 seconds. Leave the adds to the tank.
+    auto* context = ai->GetAiObjectContext();
+    for (ObjectGuid const& guid : AI_VALUE(GuidVector, "possible targets"))
+    {
+        Unit* enemy = ai->GetUnit(guid);
+        if (enemy && enemy->EntryEquals(30660u, 30695u, 30893u) && enemy->IsInCombat() && enemy->IsAlive() &&
+            player->IsValidAttackTarget(enemy) && !enemy->HasBreakableByDamageCrowdControlAura() &&
+            player->IsWithinDistInMap(enemy, 40.0f) && player->IsWithinLOSInMap(enemy))
+            return enemy;
+    }
+    return nullptr;
+}
+
+bool VioletHoldPortalTrigger::IsActive()
+{
+    Unit* target = VioletHoldPortalTarget(botAI);
+    return target && AI_VALUE(Unit*, "current target") != target;
+}
 
 bool ErekemTargetTrigger::IsActive()
 {

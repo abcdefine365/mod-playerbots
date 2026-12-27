@@ -11,6 +11,14 @@
 #include "VHActions.h"
 #include "VHTriggers.h"
 
+float VioletHoldPortalMultiplier::GetValue(Action* action)
+{
+    if (dynamic_cast<DpsAssistAction*>(action) && VioletHoldPortalTarget(botAI))
+        return 0.0f;
+
+    return 1.0f;
+}
+
 float ErekemMultiplier::GetValue(Action* action)
 {
     if (!FindThreatTarget(bot, "erekem") || !PlayerbotAI::IsDps(bot)) { return 1.0f; }

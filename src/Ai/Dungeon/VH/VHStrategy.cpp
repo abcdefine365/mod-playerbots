@@ -9,6 +9,9 @@
 
 void WotlkDungeonVHStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
+    triggers.push_back(new TriggerNode("violet hold portal target",
+                                       {NextAction("attack violet hold portal keeper", ACTION_RAID + 1)}));
+
     // Erekem
     triggers.push_back(new TriggerNode("erekem target",
         { NextAction("attack erekem", ACTION_RAID + 1) }));
@@ -30,6 +33,7 @@ void WotlkDungeonVHStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 
 void WotlkDungeonVHStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)
 {
+    multipliers.push_back(new VioletHoldPortalMultiplier(botAI));
     multipliers.push_back(new ErekemMultiplier(botAI));
     multipliers.push_back(new IchoronMultiplier(botAI));
     multipliers.push_back(new ZuramatMultiplier(botAI));

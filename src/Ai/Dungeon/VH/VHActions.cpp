@@ -9,6 +9,12 @@
 #include "ThreatHelpers.h"
 #include "VHTriggers.h"
 
+bool AttackVioletHoldPortalAction::Execute(Event /*event*/)
+{
+    Unit* target = VioletHoldPortalTarget(botAI);
+    return target && AI_VALUE(Unit*, "current target") != target && Attack(target);
+}
+
 bool AttackErekemAction::Execute(Event /*event*/)
 {
     // Focus boss first, adds after

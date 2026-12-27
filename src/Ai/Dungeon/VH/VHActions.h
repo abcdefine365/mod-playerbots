@@ -9,6 +9,13 @@
 
 #include "AttackAction.h"
 
+class AttackVioletHoldPortalAction : public AttackAction
+{
+public:
+    AttackVioletHoldPortalAction(PlayerbotAI* botAI) : AttackAction(botAI, "attack violet hold portal keeper") {}
+    bool Execute(Event event) override;
+};
+
 class AttackErekemAction : public AttackAction
 {
 public:

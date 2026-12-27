@@ -9,6 +9,13 @@
 
 #include "Multiplier.h"
 
+class VioletHoldPortalMultiplier : public Multiplier
+{
+public:
+    VioletHoldPortalMultiplier(PlayerbotAI* botAI) : Multiplier(botAI, "violet hold portal") {}
+    float GetValue(Action* action) override;
+};
+
 class ErekemMultiplier : public Multiplier
 {
 public:
