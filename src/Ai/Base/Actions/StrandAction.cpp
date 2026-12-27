@@ -354,11 +354,18 @@ struct StrandPlan final : DataMap::Base
                     cost -= 25.0f;
                 if (intercept)
                     cost -= 95.0f;
-                else if (seat && !engine->getAttackers().empty() && distance <= EscortLeash &&
-                         !PlayerbotAI::IsHeal(member))
-                    cost -= 25.0f;
-                else if (!engine->getAttackers().empty())
-                    cost -= 10.0f;
+                else if (seat && !engine->getAttackers().empty())
+                {
+                    // A rear engine can wait for its own escort. Send free riders up the open lane
+                    // before the driver at the next gate is left to fight alone.
+                    if (distance <= EscortLeash)
+                        cost -= 55.0f;
+                    else if (distance <= 85.0f && engine->GetPositionX() < member->GetPositionX() &&
+                             !member->IsInCombat() && !member->GetVictim() && !member->IsNonMeleeSpellCast(false))
+                        cost -= 65.0f;
+                    else
+                        cost -= 10.0f;
+                }
 
                 pairs.push_back({cost, id, guid});
             }
@@ -665,7 +672,7 @@ bool StrandAction::Escort(Creature* engine)
 
     // A moving engine outruns a guard that stops at its last sampled position. Use the same open
     // approach as its driver until the engine stops or the guard reaches the front of the group.
-    if (engine->isMoving() && bot->GetExactDist(engine) < EscortLeash)
+    if (engine->isMoving() && bot->GetExactDist(engine) < 85.0f)
     {
         auto& bg = *bot->GetBattleground()->ToBattlegroundSA();
         uint32 const front = StrandPlan::Get(bg).Front(bot);
@@ -673,8 +680,13 @@ bool StrandAction::Escort(Creature* engine)
         {
             Position const goal = GatePoint(front, 5.0f);
             float const remaining = engine->GetExactDist(goal);
-            if (remaining > 15.0f && bot->GetExactDist(goal) + 5.0f > remaining)
+            float const travel = bot->GetExactDist(goal);
+            if (remaining > 15.0f && travel + 5.0f > remaining)
+            {
+                if (travel > 55.0f && !bot->IsMounted() && botAI->DoSpecificAction("check mount state", Event(), true))
+                    return true;
                 return Approach(goal, 3.0f);
+            }
         }
     }
 
