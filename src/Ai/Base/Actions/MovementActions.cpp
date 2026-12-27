@@ -82,11 +82,20 @@ bool InvalidGuidePath(Player* player, G3D::Vector3 const& goal, Movement::Points
         }
         previous = point;
     }
-    if (!invalid && !VerticalStep(previous, goal) && !BelowForgeDeck(player, goal))
+    bool const vertical = invalid || VerticalStep(previous, goal);
+    if (!vertical && !BelowForgeDeck(player, goal))
         return false;
 
     Player* tank = DungeonGuide::Tank(player);
-    PlayerbotAI* driver = tank ? GET_PLAYERBOT_AI(tank) : nullptr;
+    if (!tank)
+    {
+        // A released member leaves the instance, so the guide cannot inspect the full party.
+        // Keep the vertical guard only for survivors with the same armed group, roster and map.
+        PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
+        return vertical && ai && DungeonGuide::HasActiveParty(ai);
+    }
+
+    PlayerbotAI* driver = GET_PLAYERBOT_AI(tank);
     if (!driver || IsSelfBot(tank) || IsSelfBot(player))
         return false;
 
