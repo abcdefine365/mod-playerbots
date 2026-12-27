@@ -131,14 +131,17 @@ bool ToCLanceAction::Execute(Event /*event*/)
     if (bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, space, ITEM_LANCE, 1) != EQUIP_ERR_OK)
         return false;
 
-    if (!rack->IsWithinDistInMap(bot, rack->GetInteractionDistance()) || !bot->IsWithinLOSInMap(rack))
+    // The rack's solid model can hide its own origin. The normal use handler checks interaction range.
+    if (!rack->IsWithinDistInMap(bot, rack->GetInteractionDistance()))
         return MoveTo(rack, 1.5f);
 
     botAI->RemoveShapeshift();
+    bot->GetMotionMaster()->Clear();
     bot->StopMoving();
     WorldPacket use(CMSG_GAMEOBJ_USE);
     use << rack->GetGUID();
     bot->GetSession()->HandleGameObjectUseOpcode(use);
+    botAI->SetNextCheckDelay(1000);
     return true;
 }
 
