@@ -1031,13 +1031,31 @@ enum class Alarm
     Relic
 };
 
+// A dismounted driver must use the same road out of the western lake as a returning vehicle.
+bool LeaveWesternBank(Unit* unit, Position& next)
+{
+    if (unit->GetPositionX() >= 4690.0f || unit->GetPositionY() <= 3390.0f)
+        return false;
+    next.Relocate(4736.0f, 3316.0f, 369.0f);
+    return true;
+}
+
+Position BastionRoad(Unit* unit)
+{
+    float const y = unit->GetPositionY() < 2841.0f ? 2580.0f : 3102.0f;
+    float const z = unit->GetMap()->GetHeight(unit->GetPhaseMask(), 5100.0f, y, 430.0f, true, 160.0f);
+    return Position(5100.0f, y, z);
+}
+
 // Intercept at the bridge, then fall back through the open arch to the relic stairs.
 Position GuardPoint(Unit* unit, Alarm alarm)
 {
     Position approach;
-    if (GetBridgeApproach(unit, approach))
-        return approach;
     float const x = unit->GetPositionX();
+    if (x > 5105.0f && x < 5286.0f && std::abs(unit->GetPositionY() - 2841.0f) > 95.0f)
+        return BastionRoad(unit);
+    if (LeaveWesternBank(unit, approach) || GetBridgeApproach(unit, approach))
+        return approach;
     if (alarm == Alarm::Bridge)
         return Position(5128.0f, 2841.0f, 407.0f);
     if (x < 5252.0f)
@@ -1120,9 +1138,8 @@ void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObje
     // Leave the bastion on the outer road. The diagonal to the middle tower cuts across the wall.
     if (defending && base->GetPositionX() > 5105.0f && base->GetPositionX() < 5286.0f && offset > 95.0f)
     {
-        float const y = base->GetPositionY() < 2841.0f ? 2580.0f : 3102.0f;
-        float const z = base->GetMap()->GetHeight(base->GetPhaseMask(), 5100.0f, y, 430.0f, true, 160.0f);
-        if (z <= INVALID_HEIGHT || !Advance(base, Position(5100.0f, y, z)))
+        Position const road = BastionRoad(base);
+        if (road.GetPositionZ() <= INVALID_HEIGHT || !Advance(base, road))
             retry = now + 6;
         return;
     }
@@ -1230,7 +1247,10 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
                           (x >= 5165.0f || (x > 5146.0f && player->GetPositionZ() > 415.0f));
         // The keep graveyard is on a ridge. The western descent ends above the outer wall.
         bool const defending = field.GetDefenderTeam() == player->GetTeamId();
-        if (defending && x > 5500.0f && y > 2780.0f && player->GetPositionZ() > 500.0f)
+        Position road;
+        if (defending && !guard && flag.GetPositionX() > 4800.0f && LeaveWesternBank(player, road))
+            retry = now + (Advance(player, road) ? 2 : 6);
+        else if (defending && x > 5500.0f && y > 2780.0f && player->GetPositionZ() > 500.0f)
             retry = now + (Advance(player, Position(5526.0f, 2747.0f, 511.0f)) ? 2 : 6);
         else if (defending && x > 5410.0f && y < 2780.0f && player->GetPositionZ() > 410.0f)
             retry = now + (Advance(player, Position(5342.0f, 2759.0f, 409.3f)) ? 2 : 6);
