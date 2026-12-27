@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 #include "DungeonGuide.h"
 #include "DungeonNav.h"
@@ -263,18 +264,51 @@ bool SelectSpireLeg(Unit* drake, Position& goal)
     if (ClearSpireLeg(drake, goal))
         return true;
 
-    // At most one turn. Both segments must be visible at cruise altitude before starting the detour.
+    // Prefer one turn and keep the visible endpoints for a possible second turn.
+    constexpr size_t count = std::size(turns);
+    bool reachable[count] = {};
+    bool exits[count] = {};
     Position const* best = nullptr;
     float shortest = 360.0f;
-    for (Position const& turn : turns)
+    for (size_t i = 0; i < count; ++i)
     {
+        Position const& turn = turns[i];
         float const first = drake->GetExactDist(turn);
         float const distance = first + turn.GetExactDist(goal);
-        if (first < 2.0f || distance >= shortest || !ClearSpireLeg(drake, turn) || !ClearSpireLeg(drake, goal, &turn))
+        if (first < 2.0f || distance >= shortest)
+            continue;
+
+        reachable[i] = ClearSpireLeg(drake, turn);
+        exits[i] = ClearSpireLeg(drake, goal, &turn);
+        if (!reachable[i] || !exits[i])
             continue;
 
         shortest = distance;
         best = &turn;
+    }
+
+    // Two constructs can die on the same pull. Check only adjacent corners of the ring.
+    if (!best)
+    {
+        for (size_t i = 0; i < count; ++i)
+        {
+            if (!reachable[i])
+                continue;
+
+            for (size_t j : {(i + count - 1) % count, (i + 1) % count})
+            {
+                if (!exits[j])
+                    continue;
+
+                float const distance =
+                    drake->GetExactDist(turns[i]) + turns[i].GetExactDist(turns[j]) + turns[j].GetExactDist(goal);
+                if (distance >= shortest || !ClearSpireLeg(drake, turns[j], &turns[i]))
+                    continue;
+
+                shortest = distance;
+                best = &turns[i];
+            }
+        }
     }
     if (!best)
         return false;
@@ -320,12 +354,26 @@ void FlyTo(Unit* drake, Position const& stop)
         {
             point.m_positionX = drake->GetPositionX();
             point.m_positionY = drake->GetPositionY();
-            // A melee chase can leave a rider under an overhang. Return to the last clear landing to climb.
-            if (killed >= 7 && killed <= 10 && drake->GetExactDist(ConstructLandings[killed - 7]) < 30.0f &&
+            // A chase or a double pull can leave the rider under a different platform's overhang.
+            if (killed >= 7 && killed <= 10 &&
                 !drake->IsWithinLOS(point.GetPositionX(), point.GetPositionY(), cruise + 1.0f))
             {
-                point = ConstructLandings[killed - 7];
-                point.m_positionZ += 5.0f;
+                float nearest = 30.0f;
+                for (uint32 i = 0; i < killed - 6; ++i)
+                {
+                    Position pad = ConstructLandings[i];
+                    float const distance = drake->GetExactDist(pad);
+                    if (distance >= nearest)
+                        continue;
+
+                    pad.m_positionZ += 5.0f;
+                    Position const above(pad.GetPositionX(), pad.GetPositionY(), cruise);
+                    if (ClearSpireLeg(drake, pad) && ClearSpireLeg(drake, above, &pad))
+                    {
+                        nearest = distance;
+                        point = pad;
+                    }
+                }
             }
         }
         else if (inner)
