@@ -1253,6 +1253,14 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
         Position road;
         if (defending && !guard && flag.GetPositionX() > 4800.0f && LeaveWesternBank(player, road))
             retry = now + (Advance(player, road) ? 2 : 6);
+        // Recovery after combat can start on the cliff above the west yard. Retrace the ridge
+        // to the graveyard road instead of repeatedly trying to descend the face of the wall.
+        else if (defending && x > 5400.0f && y >= 2960.0f && y < 3150.0f && player->GetPositionZ() > 460.0f)
+        {
+            Position const turn =
+                y > 3030.0f ? Position(5495.42f, 3002.92f, 475.72f) : Position(5537.46f, 2904.91f, 517.66f);
+            retry = now + (Advance(player, turn) ? 2 : 6);
+        }
         // A fight on the ridge can interrupt the descent and leave a volunteer behind the workshop.
         // Rejoin the bend on its north side before approaching the ramp again.
         else if (defending && x > 5408.0f && x < 5440.0f && y > 2700.0f && y < 2740.0f)
