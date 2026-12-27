@@ -877,7 +877,8 @@ void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObje
         bool const ranged = base->GetEntry() == NPC_WINTERGRASP_DEMOLISHER;
         float const x = objective->GetPositionX() - (ranged ? 35.0f : 9.0f);
         float const y = objective->GetPositionY();
-        Position const aim(x, y, objective->GetEntry() == SouthGate ? 407.0f : (ranged ? 409.3f : 418.7f));
+        Position const aim(
+            x, y, objective->GetEntry() == SouthGate ? (ranged ? 407.0f : 409.1f) : (ranged ? 409.3f : 418.7f));
         if (base->GetExactDist2d(aim) > (ranged ? 4.0f : 1.5f))
             retry = now + (Advance(base, aim) ? 2 : 6);
         return;
@@ -929,6 +930,37 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
     }
 }
 
+// The static mesh connects the lower floor to the wrong level. Trace the actual stairs from the courtyard.
+bool ClimbToRelic(Player* player, GameObject* relic)
+{
+    float const end = relic->GetPositionX();
+    float const y = relic->GetPositionY();
+    if (player->GetPositionX() < 5364.0f || std::abs(player->GetPositionY() - y) > 2.5f)
+    {
+        if (player->GetPositionX() > 5370.0f)
+            return Advance(player, Position(player->GetPositionX(), y, player->GetPositionZ()));
+        return Advance(player, Position(5366.0f, y, 409.24f));
+    }
+
+    Map* map = player->GetMap();
+    uint32 const phase = player->GetPhaseMask();
+    Movement::PointsArray path = {{player->GetPositionX(), player->GetPositionY(), player->GetPositionZ()}};
+    while (path.back().x < end - 0.4f && path.size() < 90)
+    {
+        auto const& a = path.back();
+        float const x = std::min(end, a.x + 1.0f);
+        float const z = map->GetHeight(phase, x, y, a.z + 1.3f, true, 2.5f);
+        if (std::abs(z - a.z) > 1.1f || !map->isInLineOfSight(a.x, a.y, a.z + 1.4f, x, y, z + 1.4f, phase,
+                                                              LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
+            break;
+        path.emplace_back(x, y, z);
+    }
+    if (path.size() < 2)
+        return false;
+    player->GetMotionMaster()->MoveSplinePath(&path, FORCED_MOVEMENT_RUN);
+    return true;
+}
+
 // Follow the bridge through the south gate. The keep has a second level above the hallway.
 void StormKeep(Battlefield& field, Player* player, GameObject* objective, time_t now)
 {
@@ -949,7 +981,20 @@ void StormKeep(Battlefield& field, Player* player, GameObject* objective, time_t
         Contest(field, player, Position(5128.0f, 2841.0f, 407.0f), now);
         return;
     }
-    if (!unlocked || player->GetPositionX() < 5350.0f)
+    if (x < 5252.0f)
+    {
+        Contest(field, player, Position(5262.0f, 2841.0f, 409.2f), now);
+        return;
+    }
+    if (x < 5286.0f && offset > 1.5f && !player->IsInCombat() && !player->isMoving() &&
+        !player->IsNonMeleeSpellCast(false) && GET_PLAYERBOT_AI(player)->CanMove())
+    {
+        time_t& retry = war.nextMove[player->GetGUID()];
+        if (now >= retry)
+            retry = now + (Advance(player, Position(5269.0f, 2841.0f, 409.2f)) ? 2 : 6);
+        return;
+    }
+    if (!unlocked || x < 5350.0f)
     {
         Contest(field, player, Position(5366.0f, 2841.0f, 409.3f), now);
         return;
@@ -969,8 +1014,8 @@ void StormKeep(Battlefield& field, Player* player, GameObject* objective, time_t
     retry = now + 2;
     if (!objective->IsAtInteractDistance(player, spell))
     {
-        if (!player->isMoving())
-            Advance(player, objective->GetPosition());
+        if (!player->isMoving() && !ClimbToRelic(player, objective))
+            retry = now + 6;
         return;
     }
 
