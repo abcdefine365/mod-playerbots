@@ -1092,18 +1092,12 @@ void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObje
         }
     }
 
-    if (alarm != Alarm::None && !tower && (alarm != Alarm::Bridge || !InKeepCourtyard(base)))
-    {
-        Position const next = GuardPoint(base, alarm);
-        if (next.GetPositionZ() > INVALID_HEIGHT && base->GetExactDist2d(next) > 2.0f && !Advance(base, next))
-            retry = now + 6;
-        return;
-    }
-
     // The normal route to a flag misses the pad for small vehicles and ends at the outer wall.
     // Stop on the pad and let the defender teleporter check the driver and transport the crew.
     constexpr uint32 vehicleTeleporter = 192951;
-    if (field.GetDefenderTeam() == player->GetTeamId() && InKeepCourtyard(base))
+    bool const defending = field.GetDefenderTeam() == player->GetTeamId();
+    float const offset = std::abs(base->GetPositionY() - 2841.0f);
+    if (defending && InKeepCourtyard(base) && (alarm == Alarm::None || tower || offset > 60.0f))
         if (GameObject* pad = base->FindNearestGameObject(vehicleTeleporter, 100.0f, true))
         {
             if (base->GetExactDist2d(pad) > 1.5f && !Advance(base, pad->GetPosition()))
@@ -1112,12 +1106,20 @@ void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObje
         }
 
     // Leave the bastion on the outer road. The diagonal to the middle tower cuts across the wall.
-    if (field.GetDefenderTeam() == player->GetTeamId() && base->GetPositionX() > 5105.0f &&
-        base->GetPositionX() < 5286.0f && std::abs(base->GetPositionY() - 2841.0f) > 95.0f)
+    if (defending && base->GetPositionX() > 5105.0f && base->GetPositionX() < 5286.0f && offset > 95.0f)
     {
         float const y = base->GetPositionY() < 2841.0f ? 2580.0f : 3102.0f;
         float const z = base->GetMap()->GetHeight(base->GetPhaseMask(), 5100.0f, y, 430.0f, true, 160.0f);
         if (z <= INVALID_HEIGHT || !Advance(base, Position(5100.0f, y, z)))
+            retry = now + 6;
+        return;
+    }
+
+    // A recall must still clear the bastion. A direct path from the pad runs into its wall.
+    if (alarm != Alarm::None && !tower)
+    {
+        Position const next = GuardPoint(base, alarm);
+        if (next.GetPositionZ() > INVALID_HEIGHT && base->GetExactDist2d(next) > 2.0f && !Advance(base, next))
             retry = now + 6;
         return;
     }
