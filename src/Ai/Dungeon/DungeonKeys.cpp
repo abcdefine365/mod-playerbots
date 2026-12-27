@@ -264,9 +264,13 @@ public:
 
         if (instance.GetData(0) != DONE)
         {
-            // The introduction keeps Svala immune for over a minute. Let it finish without using up route retries.
+            // The trigger is on the balcony, over 60 yards from the altar. Descend before the first sacrifice.
             Creature* svala = bot->FindNearestCreature(Svala.Boss, 100.0f);
-            return instance.GetData(0) == IN_PROGRESS && (!svala || svala->IsImmuneToPC());
+            if (instance.GetData(0) != IN_PROGRESS || (svala && !svala->IsImmuneToPC()))
+                return false;
+
+            Approach({293.2f, -352.6f, 90.3f}, 5.0f);
+            return true;
         }
 
         if (instance.GetData(1) == NOT_STARTED)
