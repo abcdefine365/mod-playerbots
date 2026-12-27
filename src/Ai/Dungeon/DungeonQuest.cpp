@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "AreaDefines.h"
+#include "AttackAction.h"
 #include "Creature.h"
 #include "DungeonGuide.h"
 #include "DungeonNav.h"
@@ -73,10 +74,10 @@ bool AllStarted(Members const& members, uint32 id)
     return std::all_of(members.begin(), members.end(), [id](Player* player) { return HasQuestOrReward(player, id); });
 }
 
-class QuestRoute final
+class QuestRoute final : public AttackAction
 {
 public:
-    explicit QuestRoute(PlayerbotAI* ai) : botAI(ai), bot(ai->GetBot()) {}
+    explicit QuestRoute(PlayerbotAI* ai) : AttackAction(ai, "dungeon quest") {}
 
     bool Update(Chain const& chain, Members const& members, InstanceScript* instance)
     {
@@ -131,9 +132,6 @@ public:
     }
 
 private:
-    PlayerbotAI* const botAI;
-    Player* const bot;
-
     bool Visit(uint32 entry, uint32 turnIn, uint32 next)
     {
         if (next && HasQuestOrReward(bot, next))
@@ -218,8 +216,14 @@ private:
         for (uint32 slot : {FirstNecrolyte, SecondNecrolyte})
         {
             Creature* enemy = bot->GetMap()->GetCreature(instance->GetGuidData(slot));
-            if (enemy && enemy->IsAlive() && bot->IsValidAttackTarget(enemy))
-                return DungeonGuide::WalkStep(bot, enemy->GetPosition());
+            if (!enemy || !enemy->IsAlive() || !bot->IsValidAttackTarget(enemy))
+                continue;
+
+            // The channeling necrolytes ignore proximity. A normal attack starts their encounter.
+            if (bot->IsWithinMeleeRange(enemy) && bot->IsWithinLOSInMap(enemy))
+                return Attack(enemy);
+
+            return DungeonGuide::WalkStep(bot, enemy->GetPosition());
         }
 
         return false;
