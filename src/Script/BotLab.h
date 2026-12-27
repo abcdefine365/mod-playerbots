@@ -368,6 +368,25 @@ private:
             health(AV_CPLACE_A_BOSS, true);
             out << ',';
             health(AV_CPLACE_H_BOSS, true);
+            out << "],\"valleyGenerals\":[";
+            for (auto const slot : {AV_CPLACE_A_BOSS, AV_CPLACE_H_BOSS})
+            {
+                if (slot == AV_CPLACE_H_BOSS)
+                    out << ',';
+
+                if (Creature* general = valley->GetBGCreature(slot))
+                {
+                    // Use the same horizontal distance as the five-second evade checks in both boss scripts.
+                    Position const& home = general->GetHomePosition();
+                    Unit* victim = general->GetVictim();
+                    out << "{\"combat\":" << int(general->IsInCombat())
+                        << ",\"evade\":" << int(general->IsInEvadeMode())
+                        << ",\"distance\":" << general->GetDistance2d(home.GetPositionX(), home.GetPositionY())
+                        << ",\"victim\":\"" << (victim ? JsonEscape(victim->GetName()) : "") << "\"}";
+                }
+                else
+                    out << "null";
+            }
             out << "],\"mines\":[" << uint32(valley->GetMineOwner(0)) << ',' << uint32(valley->GetMineOwner(1))
                 << "],\"controlPoints\":[";
             for (uint32 i = 0; i < BG_AV_NODES_MAX; ++i)
