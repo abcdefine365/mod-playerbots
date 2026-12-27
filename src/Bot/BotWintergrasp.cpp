@@ -877,7 +877,14 @@ bool GetBridgeApproach(Unit* unit, Position& next)
     if (x >= 5166.0f || (x >= 5120.0f && offset <= 10.0f))
         return false;
 
-    if (offset > 55.0f)
+    // Infantry returning from the east graveyard need the road above the workshop.
+    // A straight bridge approach from the flag below it also ends at the bank.
+    if (unit->IsPlayer() && x > 5050.0f && y > 2100.0f && y < 2400.0f)
+        next.Relocate(5025.0f, 2389.0f, 359.0f);
+    else if (unit->IsPlayer() && x > 4870.0f && x < 5010.0f && y > 2350.0f && y < 2540.0f &&
+             unit->GetPositionZ() < 350.0f)
+        next.Relocate(4972.0f, 2561.0f, 359.0f);
+    else if (offset > 55.0f)
     {
         float const side = y < 2841.0f ? 2805.0f : 2878.0f;
         float const z = unit->GetMap()->GetHeight(unit->GetPhaseMask(), 5060.0f, side, 430.0f, true, 150.0f);
