@@ -283,6 +283,8 @@ struct StrandPlan final : DataMap::Base
         };
 
         // Factory vehicles do not exist until the corresponding side graveyard changes hands.
+        std::vector<std::pair<Creature*, float>> available;
+        size_t drivers = 0;
         for (uint32 i = BG_SA_DEMOLISHER_1; i <= BG_SA_DEMOLISHER_8; ++i)
         {
             if (i >= BG_SA_DEMOLISHER_5 && state.graveyards[i >= BG_SA_DEMOLISHER_7 ? 1 : 0] != state.attackers)
@@ -291,8 +293,10 @@ struct StrandPlan final : DataMap::Base
             if (!engine || !engine->IsAlive())
                 continue;
             engines.push_back(engine->GetGUID());
-            if (west != BG_SA_TITAN_RELIC && Available(engine))
-                assign(engine, true, i < BG_SA_DEMOLISHER_5 ? 102.0f : 125.0f);
+            if (Available(engine))
+                available.emplace_back(engine, i < BG_SA_DEMOLISHER_5 ? 102.0f : 125.0f);
+            else if (engine->GetVehicleKit() && engine->GetVehicleKit()->GetPassenger(0))
+                ++drivers;
         }
 
         if (west == BG_SA_TITAN_RELIC)
@@ -309,6 +313,13 @@ struct StrandPlan final : DataMap::Base
                     runners[n++] = guid;
             return;
         }
+
+        // Fill the initial assault first. Once a full wave is driving through a breach,
+        // let the closest infantry cover it before recruiting more drivers from the same lane.
+        bool const reinforce = drivers >= 4 && (breached[BG_SA_GREEN_GATE] || breached[BG_SA_BLUE_GATE]);
+        if (!reinforce)
+            for (auto const& [engine, range] : available)
+                assign(engine, true, range);
 
         for (size_t i = 0; i < Flags.size(); ++i)
             if (state.graveyards[i] != state.attackers)
@@ -396,6 +407,9 @@ struct StrandPlan final : DataMap::Base
                 orders[pair.guard].escort = pair.engine;
             covered.push_back(pair.engine);
         }
+        if (reinforce)
+            for (auto const& [engine, range] : available)
+                assign(engine, true, range);
 
         for (uint32 i = BG_SA_GUN_1; i <= BG_SA_GUN_10; ++i)
             if (!breached[i / 2])
