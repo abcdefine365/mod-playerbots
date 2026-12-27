@@ -54,6 +54,7 @@ namespace
 {
 constexpr uint32 WintergraspZone = 4197;
 constexpr uint32 MaxVolunteers = 120;
+constexpr uint32 DefaultVolunteers = 40;
 constexpr uint32 DefaultReserve = 20;
 constexpr uint32 OpeningSeconds = 30;
 constexpr uint32 TravelSeconds = 15;
@@ -1669,7 +1670,7 @@ void BotWintergrasp::Configure()
     if (!sPlayerbotAIConfig.Enabled || !sPlayerbotAIConfig.RandomBotAutologin)
         return;
 
-    targetPerTeam = ReadCount("Playerbots.WintergraspBotsPerTeam", 0, 0);
+    targetPerTeam = ReadCount("Playerbots.WintergraspBotsPerTeam", 0, DefaultVolunteers);
     reserve = ReadCount("Playerbots.WintergraspReserve", 1, DefaultReserve);
     if (targetPerTeam)
         LOG_INFO("playerbots", "Wintergrasp volunteers per faction: {}. Reserved places: {}.", targetPerTeam, reserve);
