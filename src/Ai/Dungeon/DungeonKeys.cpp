@@ -178,9 +178,27 @@ bool RejoinOldKingdom(PlayerbotAI* ai, Player* tank)
     Player* bot = ai->GetBot();
     if (!bot->GetMap()->IsHeroic() || bot == tank || !bot->IsAlive() || bot->GetVehicle() || bot->GetTransport() ||
         bot->IsFalling() || bot->IsBeingTeleported() || !tank->IsAlive() || tank->IsInCombat() ||
-        tank->GetPositionY() < -865.0f || tank->GetPositionZ() > 30.0f || bot->GetPositionX() < 320.0f ||
+        !Done(bot, Nadox.Boss) || !DungeonGuide::HasActiveParty(ai))
+        return false;
+
+    // If the tank released first, survivors on the device platforms have to take the return stairs.
+    // Use the cleared bends in reverse to keep each path request within the navigation mesh budget.
+    float const x = bot->GetPositionX(), y = bot->GetPositionY();
+    if (tank->GetExactDist(333.4f, -1109.9f, 69.8f) < 35.0f && x > 440.0f && x < 705.0f && y > -1040.0f &&
+        y < -760.0f && bot->GetPositionZ() > -6.0f && bot->GetPositionZ() < 45.0f)
+    {
+        if (y > -865.0f)
+            return DungeonGuide::WalkStep(bot, {655.7f, -872.7f, 21.7f});
+        if (y > -903.0f && x > 565.0f)
+            return DungeonGuide::WalkStep(bot, {549.8f, -912.7f, 23.2f});
+        if (y > -984.0f)
+            return DungeonGuide::WalkStep(bot, {546.6f, -989.5f, 38.2f});
+        return DungeonGuide::WalkStep(bot, {424.0f, -1052.2f, 30.1f});
+    }
+
+    if (tank->GetPositionY() < -865.0f || tank->GetPositionZ() > 30.0f || bot->GetPositionX() < 320.0f ||
         bot->GetPositionX() > 575.0f || bot->GetPositionY() < -1125.0f || bot->GetPositionY() > -905.0f ||
-        bot->GetPositionZ() < 18.0f || !Done(bot, Nadox.Boss) || !DungeonGuide::HasActiveParty(ai))
+        bot->GetPositionZ() < 18.0f)
         return false;
 
     // A surviving tank at Taldaram's spheres can be over 700 yards away by road. Retrace the same
