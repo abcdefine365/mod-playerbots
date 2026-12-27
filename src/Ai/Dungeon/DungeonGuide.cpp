@@ -336,6 +336,9 @@ bool Pull(PlayerbotAI* ai, Unit* unit)
     if (tank->isMoving())
         tank->StopMoving();
 
+    if (DungeonDepths::PullAtRange(ai, unit))
+        return true;
+
     if (PullStrategy* pull = PullStrategy::Get(ai); pull && pull->CanDoPullAction(unit))
         return PullMyTargetAction(ai).Execute(Event("attack anything", unit->GetGUID()));
 

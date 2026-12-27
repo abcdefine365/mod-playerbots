@@ -10,12 +10,49 @@
 #include <span>
 
 #include "DungeonRoute.h"
+#include "Map.h"
 #include "Player.h"
+#include "PlayerbotAI.h"
 #include "Timer.h"
 
 namespace DungeonDepths
 {
 inline constexpr Landmark PatrolBridge = {1264.8f, 32.0f, 33.6f};
+
+inline bool PullAtRange(PlayerbotAI* ai, Unit* target)
+{
+    Player* tank = ai ? ai->GetBot() : nullptr;
+    if (!tank || tank->GetMapId() != 600 || !tank->GetMap()->IsHeroic() || tank->IsInCombat() ||
+        tank->GetPositionX() < -355.0f || tank->GetPositionX() > -295.0f || tank->GetPositionY() > -620.0f ||
+        tank->GetPositionY() < -655.0f || tank->GetPositionZ() > 15.0f || !target || !target->IsInMap(tank) ||
+        !target->IsAlive() || target->IsInCombat() || !tank->IsValidAttackTarget(target) ||
+        target->HasBreakableByDamageCrowdControlAura() || tank->GetDistance(target) < 8.0f ||
+        !tank->IsWithinLOSInMap(target))
+        return false;
+
+    // The two ghoul packs in front of Trollgore overlap when the tank closes for melee.
+    // Use a single-target opener from the ramp and leave the normal pull strategy as a fallback.
+    if (!target->EntryEquals(26621, 26624, 26635, 26636, 27871))
+        return false;
+
+    auto cast = [ai, target](char const* spell)
+    {
+        return ai->CanCastSpell(spell, target) && ai->CastSpell(spell, target);
+    };
+    switch (tank->getClass())
+    {
+        case CLASS_WARRIOR:
+            return cast("heroic throw") || cast("taunt");
+        case CLASS_PALADIN:
+            return cast("hand of reckoning");
+        case CLASS_DEATH_KNIGHT:
+            return cast("death grip") || cast("icy touch") || cast("dark command");
+        case CLASS_DRUID:
+            return cast("faerie fire (feral)") || cast("growl");
+        default:
+            return false;
+    }
+}
 
 inline bool WaitForPatrol(Player* tank, Landmark const& point, uint32& wait)
 {
