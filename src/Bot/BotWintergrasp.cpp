@@ -1295,7 +1295,17 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
         bool const gate = x < 5397.0f && y > 2771.0f && y < 2909.0f &&
                           (x >= 5165.0f || (x > 5146.0f && player->GetPositionZ() > 415.0f));
         Position road;
-        if (defending && !guard && flag.GetPositionX() > 4800.0f && LeaveWesternBank(player, road))
+        // A chase can end in the pocket below the east gun. Retrace the ground approach
+        // to the bridge before requesting a route to the current objective.
+        if (defending && x > 5153.0f && x < 5165.0f && y > 2795.0f && y < 2816.0f && player->GetPositionZ() > 407.0f &&
+            player->GetPositionZ() < 410.0f)
+        {
+            bool const moved = Advance(player, Position(5145.9f, 2821.9f, 409.3f));
+            if (moved)
+                LOG_DEBUG("playerbots", "Wintergrasp: retrace east gun approach for {}", player->GetGUID().ToString());
+            retry = now + (moved ? 2 : 6);
+        }
+        else if (defending && !guard && flag.GetPositionX() > 4800.0f && LeaveWesternBank(player, road))
             retry = now + (Advance(player, road) ? 2 : 6);
         // Recovery after combat can start on the cliff above the west yard. Retrace the ridge
         // to the graveyard road instead of repeatedly trying to descend the face of the wall.
