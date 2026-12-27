@@ -52,6 +52,7 @@ struct State
     uint32 ReadyStep = 0;
     uint32 PatrolWait = 0;
     uint32 QuietSince = 0;
+    uint32 RegroupSince = 0;
     uint32 LastPull = 0;
     Mode Control = Mode::Waiting;
     bool Human = false;

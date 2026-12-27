@@ -1002,6 +1002,20 @@ bool Update(PlayerbotAI* ai)
             CancelOrder(ai, state);
             state = {};
         }
+        // A released rider leaves the map. Keep survivors on the cleared platform
+        // until the same autonomous party can coordinate its next takeoff.
+        if (bot->GetMapId() == MAP_THE_OCULUS && HasActiveParty(ai))
+        {
+            uint32 const now = getMSTime();
+            if (!state.RegroupSince)
+                state.RegroupSince = now;
+            if (getMSTimeDiff(state.RegroupSince, now) < 10 * MINUTE * IN_MILLISECONDS)
+            {
+                if (!bot->GetVehicle() && !bot->GetTransport() && !bot->IsFalling() && bot->isMoving())
+                    bot->StopMoving();
+                return true;
+            }
+        }
         // Do not roam out of the portal while the rest of the released party is still running back.
         return state.Return.Started && bot->GetGroup() && bot->GetGroup()->GetGUID() == state.Return.Group &&
                bot->GetGroup()->GetMembersCount() == state.Return.Roster.size() && !ai->HasGameClientMaster() &&
@@ -1009,6 +1023,7 @@ bool Update(PlayerbotAI* ai)
     }
 
     Progress(ai).QuietSince = 0;
+    Progress(ai).RegroupSince = 0;
     Player* tank = party.Leader;
     if (bot != tank && Progress(ai).Group)
         Progress(ai) = {};
