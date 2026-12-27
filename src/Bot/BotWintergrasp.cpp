@@ -1435,6 +1435,14 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
                           player->GetGUID().ToString());
             retry = now + (moved ? 2 : 6);
         }
+        else if (!defending && x > 4340.0f && x < 4370.0f && y > 3190.0f && y < 3225.0f &&
+                 player->GetPositionZ() > 380.0f && flag.GetPositionX() > 4400.0f)
+        {
+            // A post-resurrection chase can stop below the southwest graveyard, off the normal descent.
+            Position const bend(4376.4f, 3215.0f, 382.1f);
+            Position const landing(4355.7f, 3218.7f, 382.5f);
+            retry = now + (Advance(player, bend) || Advance(player, landing) ? 2 : 6);
+        }
         else if (!defending && x < 4860.0f && y > 2930.0f && y < 3350.0f && flag.GetPositionX() > 4900.0f)
         {
             // A long diagonal from the southwest graveyard ends in deep water. Rejoin the northern road in stages.
