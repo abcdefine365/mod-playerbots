@@ -22,6 +22,7 @@
 #include "DungeonEvent.h"
 #include "DungeonKeys.h"
 #include "DungeonMount.h"
+#include "DungeonQuest.h"
 #include "DungeonRoute.h"
 #include "Event.h"
 #include "GameTime.h"
@@ -521,6 +522,9 @@ bool Update(PlayerbotAI* ai)
 
     if (state.Control == Mode::Waiting || state.Control == Mode::Follow)
         return false;
+
+    if (state.Control == Mode::Active && !party.Human && DungeonQuest::Update(ai))
+        return true;
 
     if (state.Control == Mode::Active && bot->GetMapId() == 578 && DungeonMount::Update(ai))
         return true;
