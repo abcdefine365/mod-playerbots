@@ -5,53 +5,39 @@
  */
 
 #include "ANMultipliers.h"
-#include "ANActions.h"
+
 #include "ANTriggers.h"
 #include "ChooseTargetActions.h"
-#include "GenericSpellActions.h"
-#include "MovementActions.h"
+#include "Creature.h"
+#include "InstanceScript.h"
 #include "Playerbots.h"
 
 float KrikthirMultiplier::GetValue(Action* action)
 {
-    if (!PlayerbotAI::IsDps(bot)) { return 1.0f; }
+    bool const assist = dynamic_cast<DpsAssistAction*>(action) != nullptr;
+    bool const area = action->getThreatType() == Action::ActionThreatType::Aoe;
+    if ((!assist && !area) || !Krikthir::InRoom(bot) || !PlayerbotAI::IsDps(bot))
+        return 1.0f;
 
-    Unit* boss = nullptr;
-    Unit* watcher = nullptr;
-
-    GuidVector targets = AI_VALUE(GuidVector, "possible targets no los");
-    for (auto& target : targets)
+    // Let the party assist the tank on the approach. Only preserve a live watcher or web focus.
+    if (assist)
     {
-        Unit* unit = botAI->GetUnit(target);
-        if (!unit) { continue; }
-
-        switch (unit->GetEntry())
-        {
-            case NPC_KRIKTHIR:
-                boss = unit;
-                continue;
-            case NPC_WATCHER_SILTHIK:
-            case NPC_WATCHER_GASHRA:
-            case NPC_WATCHER_NARJIL:
-            case NPC_WATCHER_SKIRMISHER:
-            case NPC_WATCHER_SHADOWCASTER:
-            case NPC_WATCHER_WARRIOR:
-                watcher = unit;
-                continue;
-        }
+        Unit* current = AI_VALUE(Unit*, "current target");
+        if (current && current->IsAlive() &&
+            (current->GetEntry() == NPC_WEB_WRAP ||
+             (current->IsInCombat() && Krikthir::WatcherPriority(current->GetEntry()))))
+            return 0.0f;
     }
 
-    if (boss && watcher)
+    if (area)
     {
-        // Do not target swap
-        if (dynamic_cast<DpsAssistAction*>(action))
+        // Instance slots 4, 5 and 6 are Gashra, Narjil and Silthik.
+        InstanceScript* instance = bot->GetInstanceScript();
+        for (uint32 const slot : {4u, 5u, 6u})
         {
-            return 0.0f;
-        }
-
-        if (action->getThreatType() == Action::ActionThreatType::Aoe)
-        {
-            return 0.0f;
+            Creature* watcher = instance->GetCreature(slot);
+            if (watcher && watcher->IsAlive() && !watcher->IsInCombat())
+                return 0.0f;
         }
     }
     return 1.0f;

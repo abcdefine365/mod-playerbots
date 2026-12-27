@@ -11,6 +11,39 @@
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
 
+namespace Krikthir
+{
+bool InRoom(Player* player)
+{
+    constexpr uint32 krikthirSlot = 0;
+    if (player->GetMapId() != 601 || !player->IsInCombat() || player->GetPositionZ() < 760.0f ||
+        player->GetPositionY() < 625.0f || player->GetPositionY() > 735.0f)
+        return false;
+
+    InstanceScript* instance = player->GetInstanceScript();
+    return instance && !instance->IsBossDone(krikthirSlot);
+}
+
+uint32 WatcherPriority(uint32 entry)
+{
+    switch (entry)
+    {
+        case NPC_WATCHER_SKIRMISHER:
+            return 4;
+        case NPC_WATCHER_SHADOWCASTER:
+            return 3;
+        case NPC_WATCHER_SILTHIK:
+        case NPC_WATCHER_GASHRA:
+        case NPC_WATCHER_NARJIL:
+            return 2;
+        case NPC_WATCHER_WARRIOR:
+            return 1;
+        default:
+            return 0;
+    }
+}
+}  // namespace Krikthir
+
 bool AnubarakBurrowTrigger::IsActive()
 {
     constexpr uint32 anubarakSlot = 2;
@@ -24,14 +57,16 @@ bool AnubarakBurrowTrigger::IsActive()
 
 bool KrikthirWebWrapTrigger::IsActive()
 {
-    if (!PlayerbotAI::IsDps(bot)) { return false; }
+    // A Webspinner also patrols the approach above the watcher room.
+    if (!bot->IsInCombat() || !PlayerbotAI::IsDps(bot))
+        return false;
 
     GuidVector targets = AI_VALUE(GuidVector, "possible targets no los");
 
     for (auto i = targets.begin(); i != targets.end(); ++i)
     {
         Unit* unit = botAI->GetUnit(*i);
-        if (unit && unit->GetEntry() == NPC_WEB_WRAP)
+        if (unit && unit->GetEntry() == NPC_WEB_WRAP && unit->IsAlive() && unit->IsInMap(bot))
         {
             return true;
         }
@@ -40,22 +75,7 @@ bool KrikthirWebWrapTrigger::IsActive()
     return false;
 }
 
-bool KrikthirWatchersTrigger::IsActive()
-{
-    if (!PlayerbotAI::IsDps(bot)) { return false; }
-
-    GuidVector targets = AI_VALUE(GuidVector, "possible targets no los");
-
-    for (auto i = targets.begin(); i != targets.end(); ++i)
-    {
-        Unit* unit = botAI->GetUnit(*i);
-        if (unit && unit->GetEntry() == NPC_KRIKTHIR)
-        {
-            return true;
-        }
-    }
-    return false;
-}
+bool KrikthirWatchersTrigger::IsActive() { return Krikthir::InRoom(bot) && !PlayerbotAI::IsTank(bot); }
 
 bool AnubarakPoundTrigger::IsActive()
 {

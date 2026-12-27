@@ -30,6 +30,12 @@ enum AzjolNerubIDs
 
 #define SPELL_POUND                 DUNGEON_MODE(bot, SPELL_POUND_N, SPELL_POUND_H)
 
+namespace Krikthir
+{
+bool InRoom(Player* player);
+uint32 WatcherPriority(uint32 entry);
+}  // namespace Krikthir
+
 class AnubarakBurrowTrigger : public Trigger
 {
 public:

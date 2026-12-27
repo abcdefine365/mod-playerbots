@@ -58,7 +58,8 @@ bool AttackWebWrapAction::Execute(Event /*event*/)
     for (auto i = targets.begin(); i != targets.end(); ++i)
     {
         Unit* unit = botAI->GetUnit(*i);
-        if (unit && unit->GetEntry() == NPC_WEB_WRAP)
+        if (unit && unit->GetEntry() == NPC_WEB_WRAP && unit->IsAlive() && unit->IsInMap(bot) &&
+            bot->IsValidAttackTarget(unit) && bot->IsWithinLOSInMap(unit))
         {
             webWrap = unit;
             break;
@@ -72,69 +73,52 @@ bool AttackWebWrapAction::Execute(Event /*event*/)
     return Attack(webWrap);
 }
 
-bool WatchersTargetAction::isUseful() { return !PlayerbotAI::IsHeal(bot); }
+bool WatchersTargetAction::isUseful() { return Krikthir::InRoom(bot) && !PlayerbotAI::IsTank(bot); }
+
 bool WatchersTargetAction::Execute(Event /*event*/)
 {
-    // Always prioritise web wraps
-    Unit* currTarget = AI_VALUE(Unit*, "current target");
-    if (currTarget && currTarget->GetEntry() == NPC_WEB_WRAP) { return false; }
+    Unit* current = AI_VALUE(Unit*, "current target");
+    if ((current && current->IsAlive() && current->GetEntry() == NPC_WEB_WRAP) ||
+        !AI_VALUE(GuidVector, "prioritized targets").empty())
+        return false;
 
-    // Do not search all units in range!
-    // There are many adds we don't want to aggro in close proximity,
-    // only check in-combat adds now.
-    GuidVector attackers = AI_VALUE(GuidVector, "attackers");
-    Unit* priorityTargets[4] = {nullptr, nullptr, nullptr, nullptr};
+    // The three watcher packs stand side by side. Do not run past the tank into the next formation.
+    Unit* tank = AI_VALUE(Unit*, "main tank");
+    if (tank && tank != bot && tank->IsAlive() && tank->IsInMap(bot) && tank->GetPositionY() > 660.0f &&
+        bot->GetPositionY() + 8.0f < tank->GetPositionY() && bot->IsWithinDistInMap(tank, 45.0f) &&
+        !bot->IsNonMeleeSpellCast(false) && !bot->IsCrowdControlled() && !bot->IsRooted())
+        return MoveTo(tank, 2.0f, MovementPriority::MOVEMENT_COMBAT);
 
-    for (auto& attacker : attackers)
+    if (!PlayerbotAI::IsDps(bot))
+        return false;
+
+    Unit* focus = nullptr;
+    uint32 best = 0;
+    for (ObjectGuid const guid : AI_VALUE(GuidVector, "attackers"))
     {
-        Unit* npc = botAI->GetUnit(attacker);
-        if (!npc)
-        {
+        Unit* npc = botAI->GetUnit(guid);
+        if (!npc || !npc->IsAlive() || !npc->IsInCombat() || !npc->IsInMap(bot))
             continue;
-        }
-        switch (npc->GetEntry())
+
+        uint32 priority = Krikthir::WatcherPriority(npc->GetEntry());
+        if (!priority || npc->HasBreakableByDamageCrowdControlAura() || !bot->IsValidAttackTarget(npc) ||
+            !bot->IsWithinLOSInMap(npc))
+            continue;
+
+        // Protect the healer first, even when the other pack still has a skirmisher.
+        Unit* victim = npc->GetVictim();
+        Player* player = victim ? victim->ToPlayer() : nullptr;
+        if (player && bot->GetGroup() && player->GetGroup() == bot->GetGroup() && PlayerbotAI::IsHeal(player))
+            priority += 4;
+
+        if (priority > best || (priority == best && npc == current))
         {
-            // Focus skirmishers first
-            case NPC_WATCHER_SKIRMISHER:
-                priorityTargets[0] = npc;
-                break;
-            // Then shadowcaster. This doesn't work so well for the shadowcaster
-            // + skirmisher pack - ideally we would kill the watcher second.
-            // But don't want to make this unnecessarily complex and rigid...
-            // Will revisit if this causes problems in heroic.
-            case NPC_WATCHER_SHADOWCASTER:
-                priorityTargets[1] = npc;
-                break;
-            // Named watcher next
-            case NPC_WATCHER_SILTHIK:
-            case NPC_WATCHER_GASHRA:
-            case NPC_WATCHER_NARJIL:
-                priorityTargets[2] = npc;
-                break;
-            // Warrior last
-            case NPC_WATCHER_WARRIOR:
-                priorityTargets[3] = npc;
-                break;
+            focus = npc;
+            best = priority;
         }
     }
 
-    for (Unit* target : priorityTargets)
-    {
-        // Attack the first valid split target in the priority list
-        if (target)
-        {
-            if (currTarget != target)
-            {
-                return Attack(target);
-            }
-            // Don't continue loop here, the target exists so we don't
-            // want to move down the prio list. We just don't need to send attack
-            // command again, just return false and exit the loop that way
-            return false;
-        }
-    }
-
-    return false;
+    return focus && focus != current && Attack(focus);
 }
 
 bool AnubarakDodgePoundAction::isUseful() { return !AI_VALUE2(bool, "behind", "current target"); }
