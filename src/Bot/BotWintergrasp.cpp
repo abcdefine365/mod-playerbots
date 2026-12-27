@@ -321,7 +321,19 @@ bool ExitKeep(Player* player)
         return true;
     }
 
-    if (player->GetPositionX() >= 5265.0f)
+    // A defender returning from the keep graveyard can enter either side courtyard.
+    float const x = player->GetPositionX();
+    float const y = player->GetPositionY();
+    if (x >= 5286.0f && (y <= 2778.0f || y >= 2902.0f))
+    {
+        bool const east = y <= 2778.0f;
+        if (std::abs(x - 5342.0f) > 3.0f)
+            return Advance(player, Position(5342.0f, east ? 2759.0f : 2921.0f, 409.3f));
+        return Advance(player, Position(5342.0f, east ? 2794.0f : 2887.0f, 409.3f));
+    }
+    if (x >= 5290.0f && std::abs(y - 2841.0f) > 6.0f)
+        return Advance(player, Position(5325.0f, 2841.0f, 409.3f));
+    if (x >= 5265.0f)
         return Advance(player, arch);
     if (player->GetExactDist(foot) > 2.5f && player->GetPositionZ() < 410.0f)
         return Advance(player, foot);
@@ -379,11 +391,20 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
     time_t& retry = war.nextMove[player->GetGUID()];
     if (now >= retry)
     {
-        bool const inside = field.GetDefenderTeam() == player->GetTeamId() && player->GetPositionY() > 2771.0f &&
-                            player->GetPositionY() < 2909.0f && player->GetPositionX() <= 5397.0f &&
-                            (player->GetPositionX() >= 5165.0f ||
-                             (player->GetPositionX() > 5146.0f && player->GetPositionZ() > 415.0f));
-        retry = now + ((inside ? ExitKeep(player) : Advance(player, flag)) ? 2 : 6);
+        float const x = player->GetPositionX();
+        float const y = player->GetPositionY();
+        bool const courtyard = x >= 5286.0f && x < 5405.0f && y > 2634.0f && y < 3040.0f;
+        bool const gate = x < 5397.0f && y > 2771.0f && y < 2909.0f &&
+                          (x >= 5165.0f || (x > 5146.0f && player->GetPositionZ() > 415.0f));
+        if (field.GetDefenderTeam() == player->GetTeamId() && (courtyard || gate))
+            retry = now + (ExitKeep(player) ? 2 : 6);
+        else if (x > 5100.0f && x < 5165.0f && y > 2800.0f && y < 2935.0f && flag.GetPositionY() > 3000.0f)
+        {
+            float const z = player->GetMap()->GetHeight(player->GetPhaseMask(), 5075.0f, 2880.0f, 430.0f, true, 120.0f);
+            retry = now + (Advance(player, Position(5075.0f, 2880.0f, z)) ? 2 : 6);
+        }
+        else
+            retry = now + (Advance(player, flag) ? 2 : 6);
     }
 }
 
