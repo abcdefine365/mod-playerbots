@@ -308,8 +308,10 @@ bool Done(Player* tank, Landmark const& point)
     if (tank->GetMapId() == Keep)
     {
         // Dalronn can grant his bit before the other member of the pair dies.
-        uint32 const id = point.Boss == 23953 ? 0 : point.Boss == 24201 ? 1 : 2;
-        return instance->GetData(id) == DONE;
+        if (point.Boss == 23953)
+            return instance->GetBossState(0) == DONE;
+
+        return instance->GetData(point.Boss == 24201 ? 1 : 2) == DONE;
     }
     if (tank->GetMapId() == 658)
         return instance->GetData(point.Boss == 36494 ? 0 : point.Boss == 36476 ? 1 : 2) == DONE;
