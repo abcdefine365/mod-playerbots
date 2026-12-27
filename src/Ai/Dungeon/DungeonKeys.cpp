@@ -325,8 +325,14 @@ std::span<Landmark const> Route(Player* player)
     static constexpr auto nexus = NexusRoute(0);
     static constexpr auto alliance = NexusRoute(Kolurg);
     static constexpr auto horde = NexusRoute(Stoutbeard);
-    static constexpr Landmark kingdom[] = {Nadox, Taldaram, Jedoga, Volazj};
-    static constexpr Landmark heroicKingdom[] = {Nadox, Taldaram, Amanitar, Jedoga, Volazj};
+    // Take the near side of the landing. The path across its middle pulls two patrols and the swarmers together.
+    static constexpr Landmark landing{526.0f, -1002.0f, 38.1f};
+    static constexpr Landmark bend{544.5f, -996.7f, 38.1f};
+    static constexpr Landmark ramp{551.0f, -944.3f, 38.3f};
+    static constexpr Landmark bottom{568.0f, -907.5f, 22.7f};
+    static constexpr Landmark kingdom[] = {landing, bend, ramp, bottom, Nadox, Taldaram, Jedoga, Volazj};
+    static constexpr Landmark heroicKingdom[] = {landing,  bend,     ramp,   bottom, Nadox,
+                                                 Taldaram, Amanitar, Jedoga, Volazj};
     static constexpr auto northGundrak = GundrakRoute<false>(true);
     static constexpr auto southGundrak = GundrakRoute<false>(false);
     static constexpr auto heroicNorth = GundrakRoute<true>(true);
