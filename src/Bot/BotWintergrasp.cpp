@@ -1799,15 +1799,20 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
                 FireVehicleWeapon(*field, player, target);
                 continue;
             }
-            // A lingering chase can keep the combat engine active after the player has left combat.
-            // Recover before selecting another task, including construction and cannon duty.
-            if (defending && !player->IsInFlight() && !player->GetTransport() && !player->IsNonMeleeSpellCast(false) &&
-                UnsafeGateMove(player, coverBridge))
+            // A point path can outlive combat and take an escort far off the road. Orders use spline paths.
+            bool const stalePursuit =
+                !defending && !player->IsInCombat() && !player->movespline->Finalized() &&
+                !player->HasUnitMovementFlag(MOVEMENTFLAG_FALLING) &&
+                player->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE &&
+                GET_PLAYERBOT_AI(player)->GetState() == BOT_STATE_NON_COMBAT;
+            if (!player->IsInFlight() && !player->GetTransport() && !player->IsNonMeleeSpellCast(false) &&
+                (stalePursuit || (defending && UnsafeGateMove(player, coverBridge))))
             {
                 PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
                 if (ai->CanMove())
                 {
-                    LOG_DEBUG("playerbots", "Wintergrasp: cancel unsafe gate move for {}", guid.ToString());
+                    LOG_DEBUG("playerbots", "Wintergrasp: cancel {} for {}",
+                              stalePursuit ? "stale pursuit" : "unsafe gate move", guid.ToString());
                     if (!player->IsInCombat() && ai->GetState() == BOT_STATE_COMBAT)
                         DropTargetAction(ai).Execute(Event());
                     player->GetMotionMaster()->Clear();
