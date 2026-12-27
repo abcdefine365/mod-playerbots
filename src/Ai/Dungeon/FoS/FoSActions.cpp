@@ -116,6 +116,50 @@ Unit* EngagedWatchman(PlayerbotAI* ai, bool peel)
     }
     return focus;
 }
+
+bool PrepareForSoulstormFear(PlayerbotAI* ai, Unit* boss)
+{
+    Player* bot = ai->GetBot();
+    if (bot->IsCrowdControlled() || bot->IsNonMeleeSpellCast(false, false, true))
+        return false;
+
+    // Fear is a two-second cast with no interrupt flag. Use normal class abilities before control is lost.
+    constexpr uint32 Fear = 68950;
+    constexpr uint32 FearWard = 6346;
+    bool const healer = PlayerbotAI::IsHeal(bot);
+    if (bot->getClass() == CLASS_DRUID && healer && boss->FindCurrentSpellBySpellId(Fear) &&
+        ai->CanCastSpell("barkskin", bot) && ai->CastSpell("barkskin", bot))
+        return true;
+
+    if (bot->getClass() != CLASS_PRIEST && bot->getClass() != CLASS_SHAMAN &&
+        !(bot->getClass() == CLASS_DRUID && healer))
+        return false;
+
+    Player* recipient = healer ? bot : nullptr;
+    for (Player* member : ai->GetAllPlayersInGroup())
+    {
+        if (!member || !member->IsAlive() || !member->IsInMap(bot))
+            continue;
+        if (healer && member->HealthBelowPct(65))
+            return false;
+        if (PlayerbotAI::IsHeal(member))
+            recipient = member;
+    }
+
+    if (bot->getClass() == CLASS_PRIEST && recipient && !recipient->HasAura(FearWard) &&
+        ai->CanCastSpell("fear ward", recipient))
+        return ai->CastSpell("fear ward", recipient);
+
+    if (bot->getClass() == CLASS_SHAMAN && boss->FindCurrentSpellBySpellId(Fear) &&
+        !ai->GetAiObjectContext()->GetValue<bool>("has totem", "tremor totem")->Get() &&
+        ai->CanCastSpell("tremor totem", bot))
+        return ai->CastSpell("tremor totem", bot);
+
+    // A pre-cast Rejuvenation keeps ticking through the three seconds of forced movement.
+    return bot->getClass() == CLASS_DRUID && bot->GetPowerPct(POWER_MANA) > 35.0f &&
+           !ai->HasAura("rejuvenation", bot) && ai->CanCastSpell("rejuvenation", bot) &&
+           ai->CastSpell("rejuvenation", bot);
+}
 }  // namespace
 
 bool InterruptSoulguardAction::Execute(Event /*event*/)
@@ -180,17 +224,23 @@ bool BronjahmGroupPositionAction::Execute(Event /*event*/)
 
     if (ForgeOfSouls::Soulstorm(boss))
     {
-        // Soulstorm excludes players inside ten yards. Leave room for ranged minimum distances.
+        // Stay well inside the ten-yard boundary so a healer caught by Fear has farther to run before taking
+        // storm damage. Keep ranged damage dealers at their usual distance for minimum-range attacks.
+        bool const healer = PlayerbotAI::IsHeal(bot);
         bool const melee = PlayerbotAI::IsMelee(bot);
-        if (bot->GetExactDist2d(boss) <= 8.5f && (!melee || bot->IsWithinMeleeRange(boss)))
+        float const distance = bot->GetExactDist2d(boss);
+        if (healer ? distance <= 3.0f : (distance <= 8.5f && (!melee || bot->IsWithinMeleeRange(boss))))
+            return PrepareForSoulstormFear(botAI, boss);
+        if (!IsMovingAllowed() || (healer && distance <= 8.5f && bot->IsNonMeleeSpellCast(false)))
             return false;
 
         float const angle = boss->GetAngle(bot);
-        float const radius = melee ? 3.0f : 7.0f;
+        float const radius = healer ? 1.5f : (melee ? 3.0f : 7.0f);
         float const x = boss->GetPositionX() + radius * std::cos(angle);
         float const y = boss->GetPositionY() + radius * std::sin(angle);
-        return MoveTo(bot->GetMapId(), x, y, boss->GetPositionZ(), false, false, true, false,
-                      MovementPriority::MOVEMENT_COMBAT);
+        return MoveTo(
+            bot->GetMapId(), x, y, boss->GetPositionZ(), false, false, true, false,
+            healer && distance > 8.5f ? MovementPriority::MOVEMENT_FORCED : MovementPriority::MOVEMENT_COMBAT);
     }
 
     if (PlayerbotAI::IsHeal(bot))
