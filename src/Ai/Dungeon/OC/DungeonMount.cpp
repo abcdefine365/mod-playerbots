@@ -372,15 +372,6 @@ bool GuideDrakes(PlayerbotAI* ai, Player* tank, InstanceScript* instance)
         if (bot->GetExactDist(stop) < 20.0f)
             return false;
 
-        // Verdisa stands beside a cage. The drake spawns ahead of the caster and flies back to board.
-        if (!ai->HasGameClientMaster() && OnDrakosPlatform(bot) && bot->HasItemCount(Emerald.item, 1))
-        {
-            Position const clearing(963.0f, 1047.0f, 359.97f);
-            if (bot->GetExactDist(clearing) > 3.0f &&
-                (bot->isMoving() || !bot->movespline->Finalized() || DungeonGuide::WalkStep(bot, clearing)))
-                return true;
-        }
-
         MountDrakeAction(ai).Execute(Event());
         return true;
     }
@@ -509,8 +500,18 @@ bool MountDrakeAction::Execute(Event /*event*/)
         if (!essence)
             continue;
 
-        if (bot->GetSpellHistory()->HasCooldown(drake.spell))
+        if (bot->GetSpellHistory()->HasCooldown(drake.spell, drake.item) || bot->IsInFlight() || bot->IsFlying() ||
+            bot->IsFalling())
             return false;
+
+        // A healer can mount while waiting for passengers to recover. Essence spells require dismounting first.
+        if (bot->IsMounted())
+        {
+            WorldPacket cancel(CMSG_CANCEL_MOUNT_AURA);
+            bot->GetSession()->HandleCancelMountAuraOpcode(cancel);
+            if (bot->IsMounted())
+                return false;
+        }
 
         botAI->RemoveShapeshift();
         bot->StopMoving();
