@@ -4701,8 +4701,9 @@ Player* PlayerbotAI::FindNewMaster()
 {
     // Ideally we want to have the leader as master.
     Group* group = bot->GetGroup();
-    // Only allow real players as masters unless in battleground.
-    if (!group)
+    // Group resets and leader changes also call this outside UpdateAIGroupMaster.
+    // A temporary battlefield raid never grants control of a random volunteer.
+    if (!group || group->isBFGroup())
         return nullptr;
 
     Player* groupLeader = GetGroupLeader();

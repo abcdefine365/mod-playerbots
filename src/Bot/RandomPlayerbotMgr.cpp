@@ -2965,7 +2965,8 @@ void RandomPlayerbotMgr::OnPlayerLogin(Player* player)
         // botsNearby++;
 
         Group* group = bot->GetGroup();
-        if (!group)
+        // Reconnecting to a battlefield raid must not claim its other members as companions.
+        if (!group || group->isBFGroup())
             continue;
 
         for (GroupReference* gref = group->GetFirstMember(); gref; gref = gref->next())
