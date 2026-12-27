@@ -1824,15 +1824,13 @@ std::vector<std::string> PlayerbotAI::GetStrategies(BotState type)
 
 void PlayerbotAI::ApplyInstanceStrategies(uint32 mapId, bool tellMaster)
 {
-    static const std::vector<std::string> allInstanceStrategies =
-    {
-        "aq20", "aq40", "blacktemple", "bwl", "gruulslair", "hyjal", "icc", "karazhan", "magtheridon",
-        "maraudon", "moltencore", "naxx", "onyxia", "rs", "ssc", "sunwell", "tbc-ac", "tbc-mech", "tbc-mgt",
-        "tbc-ramp", "tbc-seth", "tbc-ub", "tempestkeep", "ulduar", "voa", "wotlk-an", "wotlk-cos",
-        "wotlk-dtk", "wotlk-eoe", "wotlk-fos", "wotlk-gd", "wotlk-hol", "wotlk-hos", "wotlk-nex",
-        "wotlk-occ", "wotlk-ok", "wotlk-os", "wotlk-pos", "wotlk-toc", "wotlk-uk", "wotlk-up",
-        "wotlk-vh", "zulaman", "zulgurub"
-    };
+    static const std::vector<std::string> allInstanceStrategies = {
+        "aq20",        "aq40",      "blacktemple", "bwl",       "gruulslair", "hyjal",     "icc",         "karazhan",
+        "magtheridon", "maraudon",  "moltencore",  "naxx",      "onyxia",     "rs",        "ssc",         "sunwell",
+        "tbc-ac",      "tbc-mech",  "tbc-mgt",     "tbc-ramp",  "tbc-seth",   "tbc-ub",    "tempestkeep", "ulduar",
+        "voa",         "wotlk-an",  "wotlk-cos",   "wotlk-dtk", "wotlk-eoe",  "wotlk-fos", "wotlk-gd",    "wotlk-hol",
+        "wotlk-hor",   "wotlk-hos", "wotlk-nex",   "wotlk-occ", "wotlk-ok",   "wotlk-os",  "wotlk-pos",   "wotlk-toc",
+        "wotlk-uk",    "wotlk-up",  "wotlk-vh",    "zulaman",   "zulgurub"};
 
     for (std::string const& strat : allInstanceStrategies)
     {
@@ -1971,6 +1969,9 @@ void PlayerbotAI::ApplyInstanceStrategies(uint32 mapId, bool tellMaster)
             break;
         case 658:
             strategyName = "wotlk-pos";  // Pit of Saron
+            break;
+        case 668:
+            strategyName = "wotlk-hor";  // Halls of Reflection
             break;
         case 724:
             strategyName = "rs";  // Ruby Sanctum

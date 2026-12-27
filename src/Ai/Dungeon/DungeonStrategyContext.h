@@ -15,6 +15,7 @@
 #include "FoSStrategy.h"
 #include "GDStrategy.h"
 #include "HoLStrategy.h"
+#include "HoRStrategy.h"
 #include "HoSStrategy.h"
 #include "MaraStrategy.h"
 #include "MechStrategy.h"
@@ -57,6 +58,7 @@ public:
         creators["wotlk-gd"] = &DungeonStrategyContext::wotlk_gd;       // Gundrak
         creators["wotlk-hos"] = &DungeonStrategyContext::wotlk_hos;     // Halls of Stone
         creators["wotlk-hol"] = &DungeonStrategyContext::wotlk_hol;     // Halls of Lightning
+        creators["wotlk-hor"] = &DungeonStrategyContext::wotlk_hor;     // Halls of Reflection
         creators["wotlk-occ"] = &DungeonStrategyContext::wotlk_occ;     // The Oculus
         creators["wotlk-up"] = &DungeonStrategyContext::wotlk_up;       // Utgarde Pinnacle
         creators["wotlk-cos"] = &DungeonStrategyContext::wotlk_cos;     // The Culling of Stratholme
@@ -82,6 +84,7 @@ private:
     static Strategy* wotlk_gd(PlayerbotAI* botAI) { return new WotlkDungeonGDStrategy(botAI); }
     static Strategy* wotlk_hos(PlayerbotAI* botAI) { return new WotlkDungeonHoSStrategy(botAI); }
     static Strategy* wotlk_hol(PlayerbotAI* botAI) { return new WotlkDungeonHoLStrategy(botAI); }
+    static Strategy* wotlk_hor(PlayerbotAI* botAI) { return new WotlkDungeonHoRStrategy(botAI); }
     static Strategy* wotlk_occ(PlayerbotAI* botAI) { return new WotlkDungeonOccStrategy(botAI); }
     static Strategy* wotlk_up(PlayerbotAI* botAI) { return new WotlkDungeonUPStrategy(botAI); }
     static Strategy* wotlk_cos(PlayerbotAI* botAI) { return new WotlkDungeonCoSStrategy(botAI); }

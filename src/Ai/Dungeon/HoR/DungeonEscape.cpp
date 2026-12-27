@@ -1,0 +1,297 @@
+/*
+ * This file is part of the mod-playerbots module for AzerothCore. See AUTHORS file for Copyright
+ * information; released under GNU GPL v2 license, redistribute/modify under version 2 of the License,
+ * or (at your option) any later version.
+ */
+
+#include "DungeonEscape.h"
+
+#include <algorithm>
+#include <array>
+
+#include "Creature.h"
+#include "GossipDef.h"
+#include "HoRData.h"
+#include "HoRStrategy.h"
+#include "InstanceScript.h"
+#include "MovementActions.h"
+#include "ObjectMgr.h"
+#include "Opcodes.h"
+#include "Player.h"
+#include "PlayerbotAI.h"
+#include "PoSStrategy.h"
+#include "ScriptedGossip.h"
+#include "Timer.h"
+#include "WorldPacket.h"
+#include "WorldSession.h"
+
+namespace DungeonEscape
+{
+namespace
+{
+constexpr uint32 PitOfSaron = 658;
+constexpr uint32 Garfrost = 0;
+constexpr uint32 Ick = 1;
+constexpr uint32 Tyrannus = 2;
+constexpr uint32 PitProgress = 4;
+constexpr uint32 KrickSceneDone = 2;
+constexpr uint32 FirstAmbush = 3;
+constexpr uint32 SecondAmbush = 4;
+constexpr uint32 TunnelOpen = 5;
+constexpr uint32 TyrannusIntro = 6;
+
+constexpr uint32 AmbushOneTrigger = 5578;
+constexpr uint32 AmbushTwoTrigger = 5579;
+constexpr uint32 TunnelTrigger = 5580;
+constexpr uint32 TyrannusTriggerId = 5633;
+constexpr uint32 ThroneTrigger = 5605;
+constexpr uint32 EscapeMenu = 10909;
+constexpr uint32 IntroOption = GOSSIP_ACTION_INFO_DEF + 1;
+constexpr uint32 RetryDelayMs = 5000;
+constexpr float WaypointRadius = 7.0f;
+constexpr float LeaderDistance = 3.0f;
+constexpr float CenterRadius = 16.0f;
+
+// Keep the tank on the ramp and inside the tunnel. A direct path cuts across the pit.
+std::array<Position, 2> const Ramp = {{
+    {880.0f, 55.0f, 528.0f},
+    {914.0f, 75.0f, 553.0f},
+}};
+std::array<Position, 3> const UpperRoad = {{
+    {937.8f, 21.2f, 574.6f},
+    {926.1f, -46.63f, 591.2f},
+    {927.11f, -72.6f, 592.2f},
+}};
+std::array<Position, 7> const Tunnel = {{
+    {999.66f, -137.53f, 616.74f},
+    {1045.06f, -116.86f, 628.81f},
+    {1060.01f, -71.27f, 633.75f},
+    {1069.47f, -39.89f, 633.69f},
+    {1068.65f, -9.91f, 633.79f},
+    {1071.36f, 71.42f, 631.02f},
+    {1064.38f, 99.1f, 631.0f},
+}};
+Position const Arena = {1009.29f, 163.15f, 628.16f};
+Position const FirstLeaderSpawn = {5263.22f, 1950.96f, 707.70f};
+Position const WaveCenter = {5306.99f, 1998.10f, 709.34f};
+Position const GeneralSpawn = {5413.92f, 2116.50f, 707.70f};
+Position const EscapeStart = {5576.81f, 2235.55f, 733.01f};
+
+class FrozenHallsRoute : public MovementAction
+{
+public:
+    FrozenHallsRoute(PlayerbotAI* ai, Progress& state) : MovementAction(ai, "frozen halls route"), progress(state)
+    {
+        if (progress.instanceId != bot->GetInstanceId())
+            progress = {bot->GetInstanceId()};
+    }
+
+    bool Pit(InstanceScript& instance)
+    {
+        if (instance.GetData(Garfrost) != DONE || instance.GetData(Ick) != DONE)
+            return false;
+
+        if (instance.GetData(Tyrannus) == DONE)
+            return true;
+
+        // Only the instance can advance a checkpoint. Each ambush has its own kill counter.
+        uint32 const stage = instance.GetData(PitProgress);
+        Checkpoint(stage);
+        switch (stage)
+        {
+            case KrickSceneDone:
+                Area(AmbushOneTrigger);
+                break;
+            case FirstAmbush:
+                if (Traverse(Ramp))
+                    Area(AmbushTwoTrigger);
+                break;
+            case SecondAmbush:
+                if (Traverse(UpperRoad))
+                    Area(TunnelTrigger);
+                break;
+            case TunnelOpen:
+                if (Traverse(Tunnel))
+                    Area(TyrannusTriggerId);
+                break;
+            case TyrannusIntro:
+                Approach(Arena, CenterRadius);
+                break;
+            default:
+                break;
+        }
+        return true;
+    }
+
+    void Halls(InstanceScript& instance)
+    {
+        using namespace HallsOfReflection;
+        if (instance.GetBossState(LichKing) == DONE)
+            return;
+
+        if (instance.GetBossState(Marwyn) != DONE)
+        {
+            Creature* leader = instance.GetCreature(FirstLeader);
+            if (instance.GetPersistentData(IntroComplete) ||
+                (progress.checkpoint == IntroOption && (!leader || !leader->HasNpcFlag(UNIT_NPC_FLAG_GOSSIP))))
+                Approach(WaveCenter, CenterRadius);
+            else if (!leader || !leader->IsVisible())
+                Approach(FirstLeaderSpawn, WaypointRadius);
+            else if (leader->HasNpcFlag(UNIT_NPC_FLAG_GOSSIP))
+            {
+                if (Speak(*leader, false))
+                    Checkpoint(IntroOption);
+            }
+            else if (leader->GetExactDist(&WaveCenter) <= CenterRadius)
+                Approach(WaveCenter, CenterRadius);
+            return;
+        }
+
+        if (!instance.GetPersistentData(GeneralDefeated))
+        {
+            Approach(GeneralSpawn, WaypointRadius);
+            return;
+        }
+
+        if (!instance.GetPersistentData(ThroneIntro))
+        {
+            Checkpoint(ThroneTrigger);
+            Area(ThroneTrigger);
+            return;
+        }
+
+        Creature* leader = instance.GetCreature(EscapeLeader);
+        if (leader && leader->IsAlive() && leader->IsVisible())
+        {
+            if (instance.GetBossState(LichKing) == IN_PROGRESS)
+                Approach(*leader, WaypointRadius);
+            else if (leader->HasNpcFlag(UNIT_NPC_FLAG_GOSSIP))
+                Speak(*leader, true);
+        }
+        else
+            Approach(EscapeStart, WaypointRadius);
+    }
+
+private:
+    Progress& progress;
+
+    void Checkpoint(uint32 stage)
+    {
+        if (progress.checkpoint != stage)
+            progress = {bot->GetInstanceId(), stage};
+    }
+
+    bool CanRequest()
+    {
+        uint32 const now = getMSTime();
+        if (progress.lastRequest && getMSTimeDiff(progress.lastRequest, now) < RetryDelayMs)
+            return false;
+        progress.lastRequest = now;
+        return true;
+    }
+
+    bool Approach(Position const& point, float radius)
+    {
+        if (bot->GetExactDist(&point) <= radius)
+            return true;
+        MoveTo(bot->GetMapId(), point.GetPositionX(), point.GetPositionY(), point.GetPositionZ(), false, false, true);
+        return false;
+    }
+
+    template <std::size_t N>
+    bool Traverse(std::array<Position, N> const& path)
+    {
+        while (progress.waypoint < N)
+        {
+            if (!Approach(path[progress.waypoint], WaypointRadius))
+                return false;
+            ++progress.waypoint;
+        }
+        return true;
+    }
+
+    void Area(uint32 id)
+    {
+        AreaTrigger const* trigger = sObjectMgr->GetAreaTrigger(id);
+        if (!trigger || trigger->map != bot->GetMapId())
+            return;
+        if (!bot->IsInAreaTriggerRadius(trigger))
+        {
+            MoveTo(trigger->map, trigger->x, trigger->y, trigger->z, false, false, true);
+            return;
+        }
+        if (!CanRequest())
+            return;
+
+        WorldPacket request(CMSG_AREATRIGGER);
+        request << id;
+        bot->GetSession()->HandleAreaTriggerOpcode(request);
+    }
+
+    bool Speak(Creature& leader, bool escape)
+    {
+        ObjectGuid const guid = leader.GetGUID();
+        if (!bot->PlayerTalkClass)
+            return false;
+        if (!bot->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_GOSSIP))
+        {
+            Approach(leader, LeaderDistance);
+            return false;
+        }
+        if (!CanRequest())
+            return false;
+
+        WorldPacket hello(CMSG_GOSSIP_HELLO);
+        hello << guid;
+        bot->GetSession()->HandleGossipHelloOpcode(hello);
+
+        GossipMenu const& menu = bot->PlayerTalkClass->GetGossipMenu();
+        if (menu.GetSenderGUID() != guid || (escape && menu.GetMenuId() != EscapeMenu))
+            return false;
+
+        // The intro is scripted. The second leader has a database menu with sender zero.
+        auto const& choices = menu.GetMenuItems();
+        auto const choice =
+            std::find_if(choices.begin(), choices.end(),
+                         [escape](auto const& entry)
+                         {
+                             auto const& item = entry.second;
+                             if (item.IsCoded || item.BoxMoney)
+                                 return false;
+                             if (escape)
+                                 return entry.first == 0 && item.Sender == 0 && item.OptionType == GOSSIP_OPTION_GOSSIP;
+                             return item.Sender == GOSSIP_SENDER_MAIN && item.OptionType == IntroOption;
+                         });
+        if (choice == choices.end())
+            return false;
+
+        WorldPacket select(CMSG_GOSSIP_SELECT_OPTION);
+        select << guid << menu.GetMenuId() << uint32(choice->first);
+        bot->GetSession()->HandleGossipSelectOptionOpcode(select);
+        return true;
+    }
+};
+}  // namespace
+
+bool Update(PlayerbotAI* ai)
+{
+    Player* bot = ai ? ai->GetBot() : nullptr;
+    if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || !bot->GetSession() ||
+        (bot->GetMapId() != PitOfSaron && bot->GetMapId() != HallsOfReflection::MapId))
+        return false;
+
+    InstanceScript* instance = bot->GetInstanceScript();
+    if (!instance)
+        return false;
+    if (bot->GetMapId() == PitOfSaron)
+    {
+        auto* strategy = dynamic_cast<WotlkDungeonPoSStrategy*>(ai->GetStrategy("wotlk-pos", BOT_STATE_NON_COMBAT));
+        return strategy && FrozenHallsRoute(ai, strategy->escape).Pit(*instance);
+    }
+    auto* strategy = dynamic_cast<WotlkDungeonHoRStrategy*>(ai->GetStrategy("wotlk-hor", BOT_STATE_NON_COMBAT));
+    if (!strategy)
+        return false;
+    FrozenHallsRoute(ai, strategy->escape).Halls(*instance);
+    return true;
+}
+}  // namespace DungeonEscape

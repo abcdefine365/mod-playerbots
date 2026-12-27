@@ -7,6 +7,7 @@
 #ifndef PLAYERBOTS_POSSTRATEGY_H
 #define PLAYERBOTS_POSSTRATEGY_H
 
+#include "DungeonEscape.h"
 #include "Strategy.h"
 
 class WotlkDungeonPoSStrategy : public Strategy
@@ -16,6 +17,8 @@ public:
     std::string const getName() override { return "wotlk-pos"; }
     void InitTriggers(std::vector<TriggerNode*>& triggers) override;
     void InitMultipliers(std::vector<Multiplier*>& multipliers) override;
+
+    DungeonEscape::Progress escape;
 };
 
 #endif
