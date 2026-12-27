@@ -637,6 +637,11 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
         for (ObjectGuid guid : roster)
         {
             Player* player = GetPlayerBot(guid);
+            // A registered bot still occupies its place during resurrection, a teleport or a raid transition.
+            // Only a ready volunteer may be assigned work or asked to leave.
+            if (player || war.leaving.contains(guid))
+                ++counts[team];
+
             if (war.leaving.contains(guid) || BotWintergrasp::IsVolunteer(player))
             {
                 volunteers.push_back(guid);
@@ -644,8 +649,6 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
                     fleet.Count(player);
             }
         }
-        counts[team] = uint32(volunteers.size());
-
         // A teleport or release can change membership. Only iterate the local snapshot here.
         bool waiting = !field->GetPlayersQueueSet(team).empty();
         for (auto const& [guid, expiry] : field->GetInvitedPlayersMap(team))
@@ -662,7 +665,8 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
         // Stable assignments survive death and the unordered roster's iteration order.
         std::sort(volunteers.begin(), volunteers.end());
         WorkshopOrder& order = war.orders[team];
-        bool const production = !waiting && war.leaving.empty() && fleet.CanBuild(*field, team, counts[team]);
+        bool const production =
+            !waiting && war.leaving.empty() && fleet.CanBuild(*field, team, uint32(volunteers.size()));
         if (!order.builder.IsEmpty() && (!production || order.deadline <= now || !roster.contains(order.builder)))
             order = {};
         for (uint32 slot = 0; slot < volunteers.size(); ++slot)
