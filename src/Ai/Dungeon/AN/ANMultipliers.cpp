@@ -10,10 +10,17 @@
 #include "ChooseTargetActions.h"
 #include "Creature.h"
 #include "InstanceScript.h"
+#include "MageActions.h"
 #include "Playerbots.h"
 
 float KrikthirMultiplier::GetValue(Action* action)
 {
+    // Blink can land on the entrance tunnel roof instead of the ramp back to the party.
+    if (bot->getClass() == CLASS_MAGE && bot->GetMapId() == 601 && bot->GetPositionZ() > 770.0f &&
+        bot->GetPositionY() > 715.0f && bot->GetPositionY() < 752.0f && bot->GetPositionX() > 520.0f &&
+        bot->GetPositionX() < 565.0f && dynamic_cast<CastBlinkBackAction*>(action))
+        return 0.0f;
+
     bool const assist = dynamic_cast<DpsAssistAction*>(action) != nullptr;
     bool const area = action->getThreatType() == Action::ActionThreatType::Aoe;
     if ((!assist && !area) || !Krikthir::InRoom(bot) || !PlayerbotAI::IsDps(bot))
