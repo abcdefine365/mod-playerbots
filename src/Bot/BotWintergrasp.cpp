@@ -325,13 +325,33 @@ bool Advance(Unit* player, Position const& flag)
 
 // The southern gate stays closed. The eastern stair beside it passes over the wall to the cannon platform.
 // The navmesh only includes the static floor below it. Validate the stair and landing against live geometry.
-bool ExitKeep(Player* player)
+bool ExitKeep(Player* player, bool coverBridge)
 {
     Position const arch(5261.0f, 2841.0f, 409.3f);
     Position const foot(5172.0f, 2834.0f, 409.16f);
     Position const lip(5150.0f, 2822.0f, 421.62f);
     if (player->GetExactDist(lip) < 2.0f)
     {
+        // The east gun is beside the top step. Do not move a volunteer past a free seat.
+        if (coverBridge)
+        {
+            Creature* gun = player->FindNearestCreature(NPC_WINTERGRASP_TOWER_CANNON, INTERACTION_DISTANCE);
+            if (gun && gun->GetVehicleKit() && gun->GetVehicleKit()->HasEmptySeat(0) &&
+                gun->HasNpcFlag(UNIT_NPC_FLAG_SPELLCLICK) && !player->IsHostileTo(gun) &&
+                player->GetExactDist(gun) <= INTERACTION_DISTANCE && player->CanSeeOrDetect(gun) &&
+                player->IsWithinLOSInMap(gun))
+            {
+                if (player->IsMounted())
+                {
+                    WorldPacket cancel(CMSG_CANCEL_MOUNT_AURA);
+                    player->GetSession()->HandleCancelMountAuraOpcode(cancel);
+                    return true;
+                }
+                if (gun->HandleSpellClick(player))
+                    return true;
+            }
+        }
+
         float const x = 5150.0f;
         float const y = 2831.0f;
         float const z = player->GetMap()->GetHeight(player->GetPhaseMask(), x, y, 414.0f, true, 10.0f);
@@ -731,6 +751,32 @@ GameObject* SiegeObjective(BattlefieldWG& field)
     return nullptr;
 }
 
+// Look for occupied siege vehicles only in the gun's local grid.
+Creature* SiegeThreat(Battlefield& field, Player* player, Unit* weapon, float range)
+{
+    static std::vector<uint32> const entries = {NPC_WINTERGRASP_DEMOLISHER, NPC_WINTERGRASP_SIEGE_ENGINE_ALLIANCE,
+                                                NPC_WINTERGRASP_SIEGE_ENGINE_HORDE, NPC_WINTERGRASP_CATAPULT};
+    std::list<Creature*> vehicles;
+    weapon->GetCreatureListWithEntryInGrid(vehicles, entries, range);
+    Creature* best = nullptr;
+    for (Creature* base : vehicles)
+    {
+        Vehicle* kit = base->GetVehicleKit();
+        Unit* driver = kit ? kit->GetPassenger(0) : nullptr;
+        if (!driver || !driver->IsPlayer() || !driver->IsAlive() ||
+            driver->ToPlayer()->GetTeamId() == player->GetTeamId() || !field.IsPlayerInBattlefield(driver->GetGUID()) ||
+            !base->IsAlive() || !weapon->IsValidAttackTarget(base))
+            continue;
+
+        float const distance = weapon->GetExactDist(base);
+        if (distance < 11.0f || distance > range || !player->CanSeeOrDetect(base) || !weapon->IsWithinLOSInMap(base))
+            continue;
+        best = base;
+        range = distance;
+    }
+    return best;
+}
+
 void DefendWorkshop(Battlefield& field, Player* player, GameObject* door)
 {
     Unit* vehicle = player->GetVehicleBase();
@@ -742,9 +788,13 @@ void DefendWorkshop(Battlefield& field, Player* player, GameObject* door)
     constexpr uint32 hurlBoulder = 50896;
     constexpr uint32 fireCannon = 57609;
     constexpr uint32 ram = 54109;
+    constexpr uint32 towerShot = 51421;
     uint32 spell;
     switch (vehicle->GetEntry())
     {
+        case NPC_WINTERGRASP_TOWER_CANNON:
+            spell = towerShot;
+            break;
         case NPC_WINTERGRASP_CATAPULT:
             spell = plagueBarrel;
             break;
@@ -784,6 +834,11 @@ void DefendWorkshop(Battlefield& field, Player* player, GameObject* door)
     }
 
     // Let the vehicle's local grid and the ordinary spell path enforce detection, range and trajectory.
+    if (spell != ram && field.GetDefenderTeam() == player->GetTeamId())
+        if (Creature* threat = SiegeThreat(field, player, vehicle, 66.0f))
+            if (ai->CanCastVehicleSpell(spell, threat) && ai->CastVehicleSpell(spell, threat))
+                return;
+
     Unit* target = vehicle->ToCreature()->SelectNearestTarget(spell == ram ? 7.0f : 45.0f, true);
     if (!target || !target->IsPlayer() || !field.IsPlayerInBattlefield(target->GetGUID()) ||
         target->ToPlayer()->GetTeamId() == player->GetTeamId() || !player->CanSeeOrDetect(target) ||
@@ -920,7 +975,7 @@ void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObje
         retry = now + (Advance(base, *flag) ? 2 : 6);
 }
 
-void Contest(Battlefield& field, Player* player, Position const& flag, time_t now)
+void Contest(Battlefield& field, Player* player, Position const& flag, time_t now, bool coverBridge = false)
 {
     PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
     if (player->IsInCombat() || player->GetVehicle() || player->GetTransport() || player->IsInFlight() ||
@@ -948,7 +1003,7 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
         bool const gate = x < 5397.0f && y > 2771.0f && y < 2909.0f &&
                           (x >= 5165.0f || (x > 5146.0f && player->GetPositionZ() > 415.0f));
         if (field.GetDefenderTeam() == player->GetTeamId() && (InKeepCourtyard(player) || gate))
-            retry = now + (ExitKeep(player) ? 2 : 6);
+            retry = now + (ExitKeep(player, coverBridge) ? 2 : 6);
         else if (x > 4870.0f && x < 5140.0f && y > 3357.0f && y < 3750.0f && flag.GetPositionY() < 3357.0f)
         {
             // The northwest workshop blocks the direct route from the camp and its graveyard.
@@ -1175,9 +1230,10 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
             order = {};
         ObjectGuid const crew =
             !waiting && war.leaving.empty() ? StaffVehicle(team, volunteers, now) : ObjectGuid::Empty;
-        GameObject* objective = field->GetAttackerTeam() == team && !volunteers.empty()
-                                    ? SiegeObjective(*static_cast<BattlefieldWG*>(field))
-                                    : nullptr;
+        bool const defending = team == field->GetDefenderTeam();
+        GameObject* keep = volunteers.empty() ? nullptr : SiegeObjective(*static_cast<BattlefieldWG*>(field));
+        bool const coverBridge = defending && keep && keep->GetEntry() == SouthGate && volunteers.size() >= 6;
+        GameObject* objective = defending ? nullptr : keep;
         bool const unlocked = objective && objective->GetEntry() == GO_WINTERGRASP_TITAN_S_RELIC;
         GameObject* door = unlocked ? nullptr : objective;
         uint32 runners = unlocked ? uint32(volunteers.size()) : uint32(volunteers.size() / 3);
@@ -1198,6 +1254,13 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
 
             if (player->GetVehicle())
             {
+                if (defending && !coverBridge && player->GetVehicleBase() &&
+                    player->GetVehicleBase()->GetEntry() == NPC_WINTERGRASP_TOWER_CANNON)
+                {
+                    WorldPacket exit(CMSG_REQUEST_VEHICLE_EXIT);
+                    player->GetSession()->HandleRequestVehicleExit(exit);
+                    continue;
+                }
                 DriveVehicle(*field, player, now, objective);
                 DefendWorkshop(*field, player, door);
                 continue;
@@ -1216,7 +1279,7 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
                 order = {};
 
             uint32 const index = front.Objective(team, field->GetAttackerTeam() == team, slot);
-            Contest(*field, player, WorkshopFlags[index], now);
+            Contest(*field, player, WorkshopFlags[index], now, coverBridge && !waiting);
         }
     }
 
