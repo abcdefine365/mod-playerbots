@@ -667,7 +667,9 @@ static Position EntranceApproach(Player* ghost, ReturnRoute& route, AreaTrigger 
                                       {3707.9f, 2129.3f, 58.1f}, {3735.7f, 2143.0f, 51.6f}, {3743.7f, 2124.1f, 44.8f},
                                       {3721.0f, 2138.3f, 39.0f}, {3693.5f, 2136.8f, 33.0f}, {3679.8f, 2114.9f, 26.6f},
                                       {3656.5f, 2095.1f, 14.2f}, {3636.3f, 2069.8f, 3.1f},  {3642.0f, 2038.8f, 2.1f}};
-    static Position const prison[] = {{5751.5f, 605.6f, 649.9f}, {5747.7f, 570.6f, 651.8f}, {5725.6f, 544.4f, 653.1f},
+    // Follow the inside street before turning toward the prison. The outside corner clips a stall.
+    static Position const prison[] = {{5741.0f, 642.0f, 648.1f}, {5745.4f, 621.0f, 648.7f}, {5747.9f, 602.1f, 648.9f},
+                                      {5749.2f, 581.2f, 650.1f}, {5741.4f, 569.5f, 651.8f}, {5725.6f, 544.4f, 653.1f},
                                       {5705.2f, 520.4f, 651.6f}, {5695.3f, 506.4f, 652.9f}, {5678.8f, 485.0f, 652.5f}};
     // Both returning mages followed the lower road. The upper terrain seam strands a wisp in place.
     static Position const stone[] = {{9012.8f, -1160.1f, 1059.3f}, {9004.0f, -1153.5f, 1059.0f},
