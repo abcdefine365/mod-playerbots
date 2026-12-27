@@ -21,6 +21,7 @@
 #include "DungeonDescent.h"
 #include "DungeonEscape.h"
 #include "DungeonEvent.h"
+#include "DungeonFlight.h"
 #include "DungeonKeys.h"
 #include "DungeonMount.h"
 #include "DungeonNav.h"
@@ -731,8 +732,12 @@ bool ReturnToDungeon(PlayerbotAI* ai)
         packet << route.Portal;
         ghost->GetSession()->HandleAreaTriggerOpcode(packet);
     }
-    else if (!Walk(ghost, EntranceApproach(ghost, route, *at)))
-        ++route.Attempts;
+    else
+    {
+        Position const approach = EntranceApproach(ghost, route, *at);
+        if (!FlyToFrozenHalls(ghost, route.Portal, approach) && !Walk(ghost, approach))
+            ++route.Attempts;
+    }
 
     return true;
 }
