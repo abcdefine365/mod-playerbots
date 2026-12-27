@@ -1125,7 +1125,10 @@ private:
             for (size_t i = 0; i < limit; ++i)
                 _rally.emplace(ready[i].second, node);
         }
-        if (!arriving)
+        // Replenish the escort at the firing line even after the last engine has arrived.
+        // Send only free infantry, leaving drivers, healers and assigned defenders in place.
+        bool const exposed = std::ranges::any_of(convoy, [](Unit* base) { return !base->getAttackers().empty(); });
+        if (!arriving && !exposed)
             return;
 
         _meetingPoint = Park();
@@ -1143,11 +1146,11 @@ private:
         for (Player* foot : infantry)
         {
             float const distance = foot->GetExactDist(_meetingPoint);
-            if (distance < 480.0f && available(foot))
+            if (distance < 540.0f && available(foot))
                 ahead.emplace_back(distance, foot->GetGUID());
         }
         std::sort(ahead.begin(), ahead.end());
-        for (size_t i = 0; i < std::min<size_t>(2, ahead.size()); ++i)
+        for (size_t i = 0; i < std::min<size_t>(exposed ? 4 : 3, ahead.size()); ++i)
             _advance.push_back(ahead[i].second);
     }
 
@@ -2669,6 +2672,11 @@ bool IsleEscortAction::Execute(Event /*event*/)
     if (!IsSiegeVehicle(vehicle) || !vehicle->IsAlive() || !vehicle->IsFriendlyTo(bot) || !vehicle->GetVehicleKit() ||
         !vehicle->GetVehicleKit()->GetPassenger(0) || !bot->IsWithinDistInMap(vehicle, EscortRange))
         return false;
+
+    // Close the last mounted stretch before taking a fight on the edge of the escort leash.
+    if (bot->IsMounted() && !bot->IsInCombat() && !bot->GetVictim() && !vehicle->getAttackers().empty() &&
+        bot->GetExactDist(vehicle) > 12.0f && bot->GetExactDist(vehicle) <= EscortLeash)
+        return MoveNear(vehicle, 3.0f, MovementPriority::MOVEMENT_COMBAT) || bot->isMoving();
 
     // Meet close attackers at the vehicle. Do not chase a ranged attacker away from the convoy.
     if (Unit* nearest = ConvoyThreat(bot, vehicle))
