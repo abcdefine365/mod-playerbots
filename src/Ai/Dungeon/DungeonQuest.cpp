@@ -18,6 +18,7 @@
 #include "GameObject.h"
 #include "Group.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -54,6 +55,10 @@ constexpr uint32 RequiredPrisoners = 15;
 constexpr uint32 Devourer = 1;
 constexpr uint32 Garfrost = 0;
 constexpr uint32 Tyrannus = 2;
+constexpr uint32 PitProgress = 4;
+constexpr uint32 FirstNecrolyte = 7;
+constexpr uint32 SecondNecrolyte = 8;
+constexpr uint32 PitLeader = 11;
 
 using Members = std::array<Player*, 5>;
 
@@ -93,7 +98,17 @@ public:
             return false;
 
         if (!AllStarted(members, chain.path))
+        {
+            // The first player can arrive before the leader's grid is loaded. Engaging an entrance
+            // necrolyte also starts the introduction. Follow the tank until the questgiver appears.
+            if (!instance->GetData(PitProgress))
+            {
+                Creature* leader = bot->GetMap()->GetCreature(instance->GetGuidData(PitLeader));
+                if (!leader || !leader->IsVisible())
+                    return ApproachNecrolyte(members, instance);
+            }
             return Visit(chain.pitEntrance, chain.pit, chain.path);
+        }
 
         if (!AllStarted(members, chain.deliverance))
         {
@@ -174,23 +189,49 @@ private:
         return true;
     }
 
-    bool Rescue(Members const& members)
+    bool CanLead(Members const& members) const
     {
-        // The instance credits nearby group members. One opener keeps the party together.
-        if (!PlayerbotAI::IsTank(bot) || DungeonGuide::Tank(bot) != bot)
+        if (DungeonGuide::Tank(bot) != bot || !botAI->CanMove())
             return false;
 
-        if (bot->isMoving() || !botAI->CanMove())
-            return true;
-
         for (Player* member : members)
-        {
             if (member->GetHealthPct() < 65.0f || !member->IsStandState() ||
                 (PlayerbotAI::IsHeal(member) && member->GetPowerPct(POWER_MANA) < 35.0f))
                 return false;
-            if (bot->GetExactDist(member) > 24.0f || member->IsInCombat())
-                return true;
+
+        return true;
+    }
+
+    bool WaitForParty(Members const& members) const
+    {
+        return bot->isMoving() || std::any_of(members.begin(), members.end(),
+                                              [this](Player* member) { return bot->GetExactDist(member) > 24.0f; });
+    }
+
+    bool ApproachNecrolyte(Members const& members, InstanceScript* instance)
+    {
+        if (!CanLead(members))
+            return false;
+        if (WaitForParty(members))
+            return true;
+
+        for (uint32 slot : {FirstNecrolyte, SecondNecrolyte})
+        {
+            Creature* enemy = bot->GetMap()->GetCreature(instance->GetGuidData(slot));
+            if (enemy && enemy->IsAlive() && bot->IsValidAttackTarget(enemy))
+                return DungeonGuide::WalkStep(bot, enemy->GetPosition());
         }
+
+        return false;
+    }
+
+    bool Rescue(Members const& members)
+    {
+        // The instance credits nearby group members. One opener keeps the party together.
+        if (!CanLead(members))
+            return false;
+        if (WaitForParty(members))
+            return true;
 
         botAI->SetNextCheckDelay(500);
         std::list<GameObject*> candidates;
