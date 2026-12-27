@@ -268,7 +268,12 @@ void FlyTo(Unit* drake, Position const& stop)
         else if (killed == 8 && drake->GetPositionX() < 1038.0f && drake->GetPositionY() > 970.0f)
             point.Relocate(1040.0f, 968.0f, cruise);
         else if (killed == 8 && drake->GetPositionY() > 1051.0f)
+        {
             point.Relocate(1205.0f, 1050.0f, cruise);
+            // A rider leaving the inner edge of the eighth platform must clear the pillar before turning.
+            if (!drake->IsWithinLOS(point.GetPositionX(), point.GetPositionY(), cruise + 1.0f))
+                point.m_positionY = 1100.0f;
+        }
         else if (killed == 10 && drake->GetPositionX() < 1139.0f)
             point.Relocate(1140.0f, 965.0f, cruise);
     }
