@@ -7,6 +7,7 @@
 #include "FoSMultipliers.h"
 
 #include "ChooseTargetActions.h"
+#include "DungeonGuide.h"
 #include "FoSActions.h"
 #include "FoSTriggers.h"
 #include "GenericSpellActions.h"
@@ -39,6 +40,14 @@ float MirroredSoulMultiplier::GetValue(Action* action)
 
 float BronjahmMultiplier::GetValue(Action* action)
 {
+    // Beside the Animator pack a short sideways retreat can land below the raised walkway.
+    // Keep guided ranged bots on the deck while still allowing them to reach spell and healing range.
+    if (bot->GetMapId() == 632 && bot->IsInCombat() && bot->GetPositionZ() > 667.0f &&
+        bot->GetExactDist(5149.2f, 2344.8f, 668.2f) < 18.0f && dynamic_cast<MovementAction*>(action) &&
+        !dynamic_cast<AttackAction*>(action) && !dynamic_cast<ReachTargetAction*>(action) &&
+        PlayerbotAI::IsRanged(bot) && !PlayerbotAI::IsTank(bot) && DungeonGuide::HasActiveParty(botAI))
+        return 0.0f;
+
     if (dynamic_cast<DpsAssistAction*>(action))
     {
         Unit* current = AI_VALUE(Unit*, "current target");
