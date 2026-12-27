@@ -368,10 +368,32 @@ void FlyTo(Unit* drake, Position const& stop)
 
                     pad.m_positionZ += 5.0f;
                     Position const above(pad.GetPositionX(), pad.GetPositionY(), cruise);
-                    if (ClearSpireLeg(drake, pad) && ClearSpireLeg(drake, above, &pad))
+                    if (!ClearSpireLeg(drake, above, &pad))
+                        continue;
+
+                    if (ClearSpireLeg(drake, pad))
                     {
                         nearest = distance;
                         point = pad;
+                        continue;
+                    }
+
+                    // On a sloping pad the first body ray can hit the floor at the drake's feet.
+                    // Lift straight up only if the entire space is clear, then recheck the crossing.
+                    if (!drake->IsWithinLOS(pad.GetPositionX(), pad.GetPositionY(), pad.GetPositionZ() + 1.0f))
+                        continue;
+
+                    Position lift = drake->GetPosition();
+                    lift.m_positionZ += 3.0f;
+                    float const floor =
+                        drake->GetMap()->GetHeight(drake->GetPhaseMask(), lift.GetPositionX(), lift.GetPositionY(),
+                                                   lift.GetPositionZ(), true, 4.0f);
+                    if (std::abs(floor - drake->GetPositionZ()) < 0.25f &&
+                        drake->IsWithinLOS(lift.GetPositionX(), lift.GetPositionY(), lift.GetPositionZ() + 1.0f) &&
+                        ClearSpireLeg(drake, pad, &lift))
+                    {
+                        nearest = distance;
+                        point = lift;
                     }
                 }
             }
