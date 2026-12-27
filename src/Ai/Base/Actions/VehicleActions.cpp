@@ -605,6 +605,13 @@ struct CounterFire
     }
 };
 
+// A fighter leaving the depot can still have a combat flag after the last opponent dies.
+bool CanCloseConvoyGap(Player* guard, Unit* vehicle)
+{
+    return !guard->GetVictim() && guard->getAttackers().empty() && guard->GetHealthPct() >= 55.0f &&
+           !guard->IsNonMeleeSpellCast(false) && guard->GetExactDist(vehicle) <= EscortSupportRange;
+}
+
 Unit* ConvoyThreat(Player* guard, Unit* vehicle)
 {
     if (!guard->IsWithinDistInMap(vehicle, EscortLeash) || vehicle->getAttackers().empty())
@@ -1159,14 +1166,14 @@ private:
 
                 // Idle escorts can follow. An occupied fighter must be able to counterattack now.
                 bool const threat = ConvoyThreat(foot, base) != nullptr;
-                if (!threat && foot->IsInCombat() && range > EscortLeash)
+                if (!threat && foot->IsInCombat() && range > EscortLeash && !CanCloseConvoyGap(foot, base))
                     continue;
 
                 bool const glaive =
                     base->GetEntry() == NPC_GLAIVE_THROWER_A || base->GetEntry() == NPC_GLAIVE_THROWER_H;
                 bool const continuing = last != previous.end() && last->second == base->GetGUID();
-                float const cost =
-                    range - (glaive ? 15.0f : 0.0f) - (threat ? 45.0f : 0.0f) - (continuing ? 25.0f : 0.0f);
+                float const cost = range - (glaive ? 15.0f : 0.0f) - (threat ? 45.0f : 0.0f) -
+                                   (continuing ? 25.0f : 0.0f) - (range <= 15.0f ? 30.0f : 0.0f);
                 candidates.push_back({cost, foot->GetGUID(), base->GetGUID(), !base->getAttackers().empty(),
                                       range <= EscortSupportRange});
             }
@@ -1176,19 +1183,22 @@ private:
         // Give each occupied engine a chance to leave with a guard. Keep extra support local.
         size_t const limit = std::clamp<size_t>(convoy.size(), EscortCount, 5);
         std::vector<ObjectGuid> covered;
-        for (bool urgent : {true, false})
-        {
-            for (Candidate const& candidate : candidates)
+        // Cover nearby drivers before calling a guard away to a remote battle.
+        for (bool local : {true, false})
+            for (bool urgent : {true, false})
             {
-                if (candidate.threatened != urgent || std::ranges::find(covered, candidate.vehicle) != covered.end() ||
-                    !_escorts.emplace(candidate.player, candidate.vehicle).second)
-                    continue;
+                for (Candidate const& candidate : candidates)
+                {
+                    if (candidate.nearby != local || candidate.threatened != urgent ||
+                        std::ranges::find(covered, candidate.vehicle) != covered.end() ||
+                        !_escorts.emplace(candidate.player, candidate.vehicle).second)
+                        continue;
 
-                covered.push_back(candidate.vehicle);
-                if (_escorts.size() == limit)
-                    return;
+                    covered.push_back(candidate.vehicle);
+                    if (_escorts.size() == limit)
+                        return;
+                }
             }
-        }
 
         for (Candidate const& candidate : candidates)
         {
@@ -2663,7 +2673,9 @@ bool IsleEscortAction::Execute(Event /*event*/)
     }
 
     if (bot->IsInCombat() || botAI->GetState() == BOT_STATE_COMBAT)
-        return false;
+        return CanCloseConvoyGap(bot, vehicle) && !AI_VALUE(Unit*, "current target") &&
+               bot->GetExactDist(vehicle) > 8.0f &&
+               (MoveNear(vehicle, 3.0f, MovementPriority::MOVEMENT_COMBAT) || bot->isMoving());
 
     // A guard already ahead on the docks route should not double back to a distant driver.
     if (plan.Target(island) && vehicle->GetPositionY() > -550.0f && bot->GetExactDist(vehicle) > EscortSupportRange &&
@@ -2677,7 +2689,7 @@ bool IsleEscortAction::Execute(Event /*event*/)
         return true;
     }
 
-    if (!bot->IsMounted() && !bot->GetVictim() && bot->GetExactDist(vehicle) > 35.0f &&
+    if (!bot->IsMounted() && !bot->GetVictim() && bot->GetExactDist(vehicle) > 23.0f &&
         botAI->DoSpecificAction("check mount state", Event(), true))
         return true;
 
