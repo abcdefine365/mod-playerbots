@@ -15,6 +15,7 @@
 #include "Map.h"
 #include "Playerbots.h"
 #include "RogueActions.h"
+#include "WarriorActions.h"
 
 float KrikthirMultiplier::GetValue(Action* action)
 {
@@ -27,8 +28,9 @@ float KrikthirMultiplier::GetValue(Action* action)
     bool const assist = dynamic_cast<DpsAssistAction*>(action) != nullptr;
     bool const area = action->getThreatType() == Action::ActionThreatType::Aoe;
     bool const leap =
-        (dynamic_cast<CastFeralChargeBearAction*>(action) || dynamic_cast<CastKillingSpreeAction*>(action)) &&
-        bot->GetMap()->IsHeroic();
+        bot->GetMap()->IsHeroic() &&
+        (dynamic_cast<CastFeralChargeBearAction*>(action) || dynamic_cast<CastKillingSpreeAction*>(action) ||
+         dynamic_cast<CastChargeAction*>(action) || dynamic_cast<CastInterceptAction*>(action));
     if ((!assist && !area && !leap) || !Krikthir::InRoom(bot) || (!leap && !PlayerbotAI::IsDps(bot)))
         return 1.0f;
 
@@ -44,13 +46,15 @@ float KrikthirMultiplier::GetValue(Action* action)
 
     if (area || leap)
     {
+        // A distant shadowcaster may be closer to an untouched pack than to the pulling tank.
+        Unit* target = leap ? AI_VALUE(Unit*, "current target") : nullptr;
         // Instance slots 4, 5 and 6 are Gashra, Narjil and Silthik.
         InstanceScript* instance = bot->GetInstanceScript();
         for (uint32 const slot : {4u, 5u, 6u})
         {
             Creature* watcher = instance->GetCreature(slot);
             if (watcher && watcher->IsAlive() && !watcher->IsInCombat() &&
-                (area || watcher->GetExactDist2d(bot) < 35.0f))
+                (area || watcher->GetExactDist2d(bot) < 35.0f || (target && watcher->GetExactDist2d(target) < 22.0f)))
                 return 0.0f;
         }
     }
