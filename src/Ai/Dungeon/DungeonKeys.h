@@ -20,9 +20,10 @@ namespace DungeonKeys
 std::span<Landmark const> Route(Player* player);
 bool Done(Player* player, uint32 bossEntry);
 
-// The guide calls Update for its ready tank and FollowBridge for its followers.
+// The guide calls Update for its ready tank and the rejoin helpers for its followers.
 bool Update(PlayerbotAI* ai);
 bool RecoverLanding(Player* player);
+bool RejoinPinnacle(PlayerbotAI* ai, Player* tank);
 bool FollowBridge(PlayerbotAI* ai, Player* tank);
 bool UseObject(Player* player, GameObject* object);
 }  // namespace DungeonKeys

@@ -150,6 +150,23 @@ bool CrossBridge(Player* player, float limit)
     return true;
 }
 
+// Re-entering players must take the balcony and descend the stairs. The mesh treats the shortcut
+// to Ymiron's room as the shortest path to the rest of the dungeon even when the door is closed.
+bool PinnacleDetour(Player* player)
+{
+    float const x = player->GetPositionX(), y = player->GetPositionY();
+    if (x > 440.0f && y > -365.0f && y < -275.0f)
+        return DungeonGuide::WalkStep(player, {480.6f, -264.7f, 104.9f});
+
+    if (x > 338.0f && y >= -275.0f)
+        return DungeonGuide::WalkStep(player, {327.7f, -246.0f, 105.0f});
+
+    if (x > 284.0f && x < 345.0f && y > -295.0f)
+        return DungeonGuide::WalkStep(player, {273.8f, -303.7f, 100.6f});
+
+    return false;
+}
+
 struct Device
 {
     uint32 Entry;
@@ -272,6 +289,9 @@ public:
             Approach({293.2f, -352.6f, 90.3f}, 5.0f);
             return true;
         }
+
+        if (instance.GetData(3) != DONE && PinnacleDetour(bot))
+            return true;
 
         if (instance.GetData(1) == NOT_STARTED)
             return Activate({188593, {238.52f, -460.83f, 105.48f}});
@@ -480,6 +500,20 @@ bool RecoverLanding(Player* player)
 
     player->GetMotionMaster()->MoveFall();
     return true;
+}
+
+bool RejoinPinnacle(PlayerbotAI* ai, Player* tank)
+{
+    Player* bot = ai ? ai->GetBot() : nullptr;
+    if (!bot || !tank || bot == tank || bot->GetMapId() != MAP_UTGARDE_PINNACLE || !bot->IsInMap(tank) ||
+        !bot->GetGroup() || bot->GetGroup() != tank->GetGroup() || !ai->CanMove() || bot->GetExactDist(tank) < 40.0f)
+        return false;
+
+    InstanceScript* instance = bot->GetInstanceScript();
+    if (!instance || instance->GetData(3) == DONE || (instance->GetData(0) != DONE && tank->GetPositionY() > -305.0f))
+        return false;
+
+    return PinnacleDetour(bot);
 }
 
 bool FollowBridge(PlayerbotAI* ai, Player* tank)
