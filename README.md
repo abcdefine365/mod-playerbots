@@ -1,11 +1,46 @@
 # DragonCore Playerbots
 
-The **DragonCore** fork of mod-playerbots adds coordinated battleground tactics to Wrath of the Lich King 3.3.5a.
-Bots share objectives and change roles as the fight moves. After a gate falls on Strand of the Ancients,
-mounted reinforcements can ride past a skirmish to catch the lead demolisher while nearby guards protect its driver.
+The **DragonCore** fork of mod-playerbots coordinates attacks and defenses in Wintergrasp and six
+battlegrounds for Wrath of the Lich King 3.3.5a.
 
-[Get the matching server][dc-tag-core] · [Build DragonCore 0.1.0](#build-dragoncore) ·
+[Get the matching server][dc-tag-core] · [Build DragonCore 0.2.0](#build-dragoncore) ·
 [Try a bot match](#try-strand-of-the-ancients)
+
+## Wintergrasp
+
+**New in 0.2.0** · Eligible random bots volunteer through the Dalaran recruiters after the opening
+invitations. They compete for workshops, earn ranks, build vehicles and fill crew seats. Infantry
+protect the southern towers and accompany siege engines to the bridge. Defenders use cannons, attack
+the towers and return to the keep. Once both doors fall, attackers dismount and go for the relic.
+
+Recruitment is **on by default**. Enable Wintergrasp in `worldserver.conf` and keep the module and
+random bot autologin enabled. These are the defaults in the server's `modules/playerbots.conf`.
+
+```ini
+Playerbots.Enabled = 1
+Playerbots.RandomBotAutologin = 1
+Playerbots.WintergraspBotsPerTeam = 40
+Playerbots.WintergraspReserve = 20
+```
+
+- The target accepts 0 to 120 per faction. Set it to **0** to disable recruitment. An older config
+  without these entries uses 40 and 20. Edit existing entries only once and restart `worldserver`.
+- The reserve accepts 1 to 120. With a cap of 120 and a reserve of 20, at most 100 places per
+  faction can go to volunteers. Players and pending invitations count toward occupancy. Bots can
+  leave to restore the reserve as players arrive. A reserve at or above the cap stops recruitment.
+- The target depends on available bots. Bots in a party, in a dungeon queue or under a player's
+  control are ineligible. Recruitment stops in the last two minutes. Seat releases continue.
+
+See [the recruitment and siege logic](src/Bot/BotWintergrasp.cpp), [seat rules](src/Bot/WintergraspSeats.h)
+and [configuration template](conf/playerbots.conf.dist). The Alliance won six of six final accelerated
+trials. The trials used different starting conditions and do not establish a balanced win rate.
+
+## Battleground changes in 0.2.0
+
+Eligible mages and warlocks can organize refreshment tables and soulwells during preparation.
+Nearby teammates help finish the rituals. After the match, bots on both sides delay leaving while
+a connected player reviews the scoreboard. The matching server also fixes boarding a moving Isle
+of Conquest gunship and removes the extra Dungeon Finder penalty for a declined or expired proposal.
 
 ## What the bots do
 
@@ -68,19 +103,19 @@ See [playerbots.conf.dist](conf/playerbots.conf.dist) for each map's bracket IDs
 
 ## Build DragonCore
 
-Use both `v0.1.0` tags to reproduce **DragonCore 0.1.0**. To follow ongoing updates, choose the two
+Use both `v0.2.0` tags to reproduce **DragonCore 0.2.0**. To follow ongoing updates, choose the two
 branches from the same row. Keep stable and development builds in separate directories.
 
 | Version | Server | Bot module |
 | --- | --- | --- |
-| 0.1.0 | [v0.1.0][dc-tag-core] | [v0.1.0][dc-tag-bots] |
+| 0.2.0 | [v0.2.0][dc-tag-core] | [v0.2.0][dc-tag-bots] |
 | Stable | [Playerbot][dc-release-core] | [master][dc-release-bots] |
 | Development | [dragon-dev][dc-core] | [dragon-dev][dc-bots] |
 
 ```sh
-git clone -b v0.1.0 https://github.com/abcdefine365/dragoncore.git
+git clone -b v0.2.0 https://github.com/abcdefine365/dragoncore.git
 cd dragoncore
-git clone -b v0.1.0 https://github.com/abcdefine365/mod-playerbots.git modules/mod-playerbots
+git clone -b v0.2.0 https://github.com/abcdefine365/mod-playerbots.git modules/mod-playerbots
 ```
 
 Install the [platform prerequisites][dc-install] and configure CMake with both repositories in place.
@@ -92,8 +127,8 @@ DragonCore takes updates from the Playerbots team's [stable core][dc-base-core] 
 Our former `test-staging` branches are frozen. Use the DragonCore commands above for this fork.
 The build badges and installation instructions in the original README refer to upstream.
 
-[dc-tag-core]: https://github.com/abcdefine365/dragoncore/tree/v0.1.0
-[dc-tag-bots]: https://github.com/abcdefine365/mod-playerbots/tree/v0.1.0
+[dc-tag-core]: https://github.com/abcdefine365/dragoncore/tree/v0.2.0
+[dc-tag-bots]: https://github.com/abcdefine365/mod-playerbots/tree/v0.2.0
 [dc-core]: https://github.com/abcdefine365/dragoncore/tree/dragon-dev
 [dc-bots]: https://github.com/abcdefine365/mod-playerbots/tree/dragon-dev
 [dc-release-core]: https://github.com/abcdefine365/dragoncore/tree/Playerbot
