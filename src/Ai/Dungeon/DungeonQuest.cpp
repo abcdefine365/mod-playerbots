@@ -121,6 +121,7 @@ private:
             return true;
 
         // The two outro NPCs are not available until their scripted walks finish.
+        botAI->SetNextCheckDelay(500);
         Creature* npc = bot->FindNearestCreature(entry, 145.0f);
         if (!npc || !npc->IsQuestGiver())
             return true;
@@ -176,11 +177,13 @@ private:
             if (bot->GetExactDist(member) > 24.0f || member->IsInCombat())
                 return true;
 
+        botAI->SetNextCheckDelay(500);
         std::list<GameObject*> candidates;
         bot->GetGameObjectListWithEntryInGrid(candidates, BallAndChain, 155.0f);
         // Some chains have no prisoner. The rescue spell ignores prisoners whose emote was already cleared.
         static std::vector<uint32> const prisonerEntries = {36764, 36765, 36766, 36767, 36770, 36771, 36772, 36773};
-        candidates.sort([this](GameObject* a, GameObject* b) { return bot->GetExactDistSq(a) < bot->GetExactDistSq(b); });
+        candidates.sort([this](GameObject* a, GameObject* b)
+                        { return bot->GetExactDistSq(a) < bot->GetExactDistSq(b); });
         GameObject* closest = nullptr;
         for (GameObject* object : candidates)
         {
@@ -190,8 +193,8 @@ private:
 
             std::list<Creature*> prisoners;
             object->GetCreatureListWithEntryInGrid(prisoners, prisonerEntries, 4.0f);
-            if (std::any_of(prisoners.begin(), prisoners.end(), [](Creature* npc)
-                            { return npc->IsAlive() && npc->GetUInt32Value(UNIT_NPC_EMOTESTATE); }))
+            if (std::any_of(prisoners.begin(), prisoners.end(),
+                            [](Creature* npc) { return npc->IsAlive() && npc->GetUInt32Value(UNIT_NPC_EMOTESTATE); }))
             {
                 closest = object;
                 break;
@@ -235,7 +238,8 @@ bool Update(PlayerbotAI* ai)
     {
         Player* player = ref->GetSource();
         if (count == members.size() || !player || !player->IsInWorld() || !player->IsInMap(bot) || !player->IsAlive() ||
-            !player->GetSession() || !player->GetSession()->IsHeadless() || player->GetTeamId(true) != team)
+            player->IsInCombat() || !player->GetSession() || !player->GetSession()->IsHeadless() ||
+            player->GetTeamId(true) != team)
             return false;
 
         members[count++] = player;
