@@ -389,7 +389,7 @@ struct StrandPlan final : DataMap::Base
         // Let a rider catch the leading driver before the rear wave takes all the reinforcements.
         for (Pair& pair : pairs)
             if (pair.rider && std::ranges::find(leaders, pair.engine) != leaders.end())
-                pair.cost = std::max(-EscortLeash, pair.cost - EscortRange);
+                pair.cost = (pair.cost - EscortRange) * (EscortLeash / EscortRange);
         std::ranges::sort(pairs, {}, &Pair::cost);
         std::vector<ObjectGuid> covered;
         for (Pair const& pair : pairs)
