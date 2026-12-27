@@ -9,6 +9,13 @@
 
 #include "Multiplier.h"
 
+class DrakTharonRampMultiplier : public Multiplier
+{
+public:
+    DrakTharonRampMultiplier(PlayerbotAI* botAI) : Multiplier(botAI, "draktharon ramp") {}
+    float GetValue(Action* action) override;
+};
+
 class NovosMultiplier : public Multiplier
 {
 public:
