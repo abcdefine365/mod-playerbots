@@ -57,6 +57,7 @@ constexpr uint32 MaxVolunteers = 120;
 constexpr uint32 DefaultReserve = 20;
 constexpr uint32 OpeningSeconds = 30;
 constexpr uint32 TravelSeconds = 15;
+constexpr uint32 BuildOrderSeconds = 24;
 constexpr uint32 RetrySeconds = 60;
 constexpr uint32 SouthGate = 190375;
 constexpr uint32 RelicDoor = 191810;
@@ -98,6 +99,7 @@ struct War
     std::map<ObjectGuid, time_t> retryAfter;
     std::map<ObjectGuid, time_t> leaving;
     std::map<ObjectGuid, time_t> nextMove;
+    std::map<ObjectGuid, time_t> buildRetry;
     std::array<WorkshopOrder, PVP_TEAMS_COUNT> orders{};
     std::array<std::map<ObjectGuid, time_t>, PVP_TEAMS_COUNT> vehicles;
     std::array<ObjectGuid, 2> doors{};
@@ -598,7 +600,7 @@ bool BuildVehicle(Player* player, Fleet const& fleet, time_t now)
         return false;
 
     uint32 const action = fleet.Option(player);
-    if (!action)
+    if (!action || war.buildRetry.contains(player->GetGUID()))
         return false;
 
     constexpr uint32 gnomishEngineer = 30499;
@@ -611,7 +613,7 @@ bool BuildVehicle(Player* player, Fleet const& fleet, time_t now)
         return false;
 
     if (order.builder.IsEmpty())
-        order = {player->GetGUID(), engineer->GetGUID(), now + 24, now};
+        order = {player->GetGUID(), engineer->GetGUID(), now + BuildOrderSeconds, now};
 
     if (player->IsMounted())
     {
@@ -628,6 +630,8 @@ bool BuildVehicle(Player* player, Fleet const& fleet, time_t now)
             if (FollowRamp(player, workshop, RampRoute::Engineer))
                 return true;
 
+        // A bad approach must not let the first volunteer in GUID order block every other builder.
+        war.buildRetry[player->GetGUID()] = now + BuildOrderSeconds;
         order = {};
         order.next = now + 3;
         return false;
@@ -1699,6 +1703,7 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
         war.recruitAfter = now + OpeningSeconds;
 
     std::erase_if(war.retryAfter, [now](auto const& pair) { return pair.second <= now; });
+    std::erase_if(war.buildRetry, [now](auto const& pair) { return pair.second <= now; });
     std::erase_if(war.leaving, [field, now](auto const& pair)
                   { return pair.second <= now || !field->IsPlayerInBattlefield(pair.first); });
     std::erase_if(war.traveling, [field, now](auto const& pair)
@@ -1751,7 +1756,11 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
         bool const production =
             !waiting && war.leaving.empty() && fleet.CanBuild(*field, team, uint32(volunteers.size()));
         if (!order.builder.IsEmpty() && (!production || order.deadline <= now || !roster.contains(order.builder)))
+        {
+            if (order.deadline <= now)
+                war.buildRetry[order.builder] = now + BuildOrderSeconds;
             order = {};
+        }
         ObjectGuid const crew =
             !waiting && war.leaving.empty() ? StaffVehicle(team, volunteers, now) : ObjectGuid::Empty;
         bool const defending = team == field->GetDefenderTeam();
