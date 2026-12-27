@@ -99,6 +99,7 @@ struct War
     std::array<std::map<ObjectGuid, time_t>, PVP_TEAMS_COUNT> vehicles;
     std::array<ObjectGuid, 2> doors{};
     std::array<bool, WG_MAX_ATTACKTOWERS> lost{};
+    std::array<ObjectGuid, WG_MAX_ATTACKTOWERS> raiders{};
 };
 
 uint32 targetPerTeam = 0;
@@ -423,6 +424,7 @@ struct Fleet
     uint32 catapults = 0;
     uint32 demolishers = 0;
     uint32 engines = 0;
+    uint32 catapultLimit = 1;
 
     void Count(Player* player, time_t now)
     {
@@ -471,7 +473,7 @@ struct Fleet
             if (catapults)
                 return GOSSIP_ACTION_INFO_DEF + (demolishers <= engines ? 1 : 2);
         }
-        else if (catapults || !player->HasAura(SPELL_CORPORAL))
+        else if (catapults >= catapultLimit || !player->HasAura(SPELL_CORPORAL))
             return 0;
         return GOSSIP_ACTION_INFO_DEF;
     }
@@ -972,10 +974,13 @@ Position TowerWaypoint(Unit* base, TowerRoute const& tower)
 // Read the map icons only after a tower falls. A vehicle resolves its target in its own grid.
 struct Counterattack
 {
-    std::array<bool, WG_MAX_ATTACKTOWERS> assigned{};
+    std::array<ObjectGuid, WG_MAX_ATTACKTOWERS> previous{};
 
     void Refresh(BattlefieldWG& field)
     {
+        // Hold each route for its driver. A lost vehicle frees its slot on the following update.
+        previous = war.raiders;
+        war.raiders = {};
         uint32 const fallen = field.GetData(BATTLEFIELD_WG_DATA_BROKEN_TOWER_ATT);
         if (fallen == uint32(std::count(war.lost.begin(), war.lost.end(), true)))
             return;
@@ -997,7 +1002,14 @@ struct Counterattack
         std::size_t best = SouthernTowers.size();
         for (std::size_t i = 0; i < SouthernTowers.size(); ++i)
         {
-            if (war.lost[i] || assigned[i])
+            if (war.lost[i] || !war.raiders[i].IsEmpty())
+                continue;
+            if (previous[i] == base->GetGUID())
+            {
+                best = i;
+                break;
+            }
+            if (!previous[i].IsEmpty())
                 continue;
             if (best == SouthernTowers.size() ||
                 base->GetExactDist2d(SouthernTowers[i].aim) < base->GetExactDist2d(SouthernTowers[best].aim))
@@ -1006,7 +1018,7 @@ struct Counterattack
         if (best == SouthernTowers.size())
             return nullptr;
 
-        assigned[best] = true;
+        war.raiders[best] = base->GetGUID();
         return &SouthernTowers[best];
     }
 };
@@ -1472,7 +1484,13 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
         GameObject* door = unlocked ? nullptr : objective;
         Counterattack counter;
         if (coverBridge)
+        {
             counter.Refresh(*static_cast<BattlefieldWG*>(field));
+            // Two corporals can split the southern front before the first lieutenant is available.
+            if (volunteers.size() >= 12 && !fleet.demolishers &&
+                std::count(war.lost.begin(), war.lost.end(), false) > 1)
+                fleet.catapultLimit = 2;
+        }
         uint32 runners = unlocked ? uint32(volunteers.size()) : uint32(volunteers.size() / 3);
         for (uint32 slot = 0; slot < volunteers.size(); ++slot)
         {
