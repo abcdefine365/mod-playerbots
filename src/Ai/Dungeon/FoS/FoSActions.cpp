@@ -269,6 +269,10 @@ bool DevourerOfSoulsAction::Execute(Event /*event*/)
         return stopped;
     }
 
+    // Leave the beam during its windup. An exposed caster cannot safely finish a long cast.
+    if (bot->IsNonMeleeSpellCast(false, false, true))
+        bot->InterruptNonMeleeSpells(false);
+
     float const angle = boss->GetOrientation() + (boss->GetRelativeAngle(bot) <= halfCircle ? flankAngle : -flankAngle);
     float const x = boss->GetPositionX() + flankRange * std::cos(angle);
     float const y = boss->GetPositionY() + flankRange * std::sin(angle);
