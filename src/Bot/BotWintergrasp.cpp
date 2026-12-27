@@ -801,6 +801,27 @@ bool InKeepCourtyard(Unit const* unit)
     return x >= 5286.0f && x < 5405.0f && y > 2634.0f && y < 3040.0f;
 }
 
+// A diagonal path to either door can hit the outer wall of a bastion.
+bool GetBridgeApproach(Unit* unit, Position& next)
+{
+    float const x = unit->GetPositionX();
+    float const y = unit->GetPositionY();
+    float const offset = std::abs(y - 2841.0f);
+    if (x >= 5166.0f || (x >= 5120.0f && offset <= 10.0f))
+        return false;
+
+    if (offset > 55.0f)
+    {
+        float const side = y < 2841.0f ? 2805.0f : 2878.0f;
+        float const z = unit->GetMap()->GetHeight(unit->GetPhaseMask(), 5060.0f, side, 430.0f, true, 150.0f);
+        next.Relocate(5060.0f, side, z);
+    }
+    else
+        next.Relocate(5128.0f, 2841.0f, 407.0f);
+
+    return true;
+}
+
 void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObject* objective)
 {
     Unit* base = player->GetVehicleBase();
@@ -873,6 +894,14 @@ void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObje
         // Cover the runners from the inner courtyard once the relic is available.
         if (objective->GetEntry() == GO_WINTERGRASP_TITAN_S_RELIC)
             return;
+
+        Position approach;
+        if (GetBridgeApproach(base, approach))
+        {
+            if (approach.GetPositionZ() <= INVALID_HEIGHT || !Advance(base, approach))
+                retry = now + 6;
+            return;
+        }
 
         bool const ranged = base->GetEntry() == NPC_WINTERGRASP_DEMOLISHER;
         float const x = objective->GetPositionX() - (ranged ? 35.0f : 9.0f);
@@ -975,18 +1004,11 @@ void StormKeep(Battlefield& field, Player* player, GameObject* objective, time_t
     bool const unlocked = objective->GetEntry() == GO_WINTERGRASP_TITAN_S_RELIC;
     float const x = player->GetPositionX();
     float const offset = std::abs(player->GetPositionY() - 2841.0f);
-    // Approach the bridge from below the two bastions. A diagonal path hits their outside walls.
-    if (x < 5166.0f && offset > 55.0f)
+    Position approach;
+    if (GetBridgeApproach(player, approach))
     {
-        float const y = player->GetPositionY() < 2841.0f ? 2805.0f : 2878.0f;
-        float const z = player->GetMap()->GetHeight(player->GetPhaseMask(), 5060.0f, y, 430.0f, true, 150.0f);
-        if (z > INVALID_HEIGHT)
-            Contest(field, player, Position(5060.0f, y, z), now);
-        return;
-    }
-    if (x < 5120.0f || (x < 5166.0f && offset > 10.0f))
-    {
-        Contest(field, player, Position(5128.0f, 2841.0f, 407.0f), now);
+        if (approach.GetPositionZ() > INVALID_HEIGHT)
+            Contest(field, player, approach, now);
         return;
     }
     if (x < 5252.0f)
