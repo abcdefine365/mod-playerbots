@@ -645,6 +645,37 @@ Player* Tank(Player* member)
     return member && Inspect(member, party) ? party.Leader : nullptr;
 }
 
+static Position EntranceApproach(Player* ghost, ReturnRoute& route, AreaTrigger const& portal)
+{
+    // The overland entrance to Ahn'kahet is at the bottom of a second, winding tunnel.
+    static Position const cavern[] = {{3765.8f, 2058.7f, 91.9f}, {3740.5f, 2078.5f, 91.0f}, {3721.3f, 2104.0f, 85.0f},
+                                      {3694.6f, 2109.0f, 69.7f}, {3704.1f, 2131.1f, 59.1f}, {3729.3f, 2144.1f, 52.0f},
+                                      {3743.7f, 2124.1f, 44.8f}, {3721.0f, 2138.3f, 39.0f}, {3693.5f, 2136.8f, 33.0f},
+                                      {3679.8f, 2114.9f, 26.6f}, {3656.5f, 2095.1f, 14.2f}, {3636.3f, 2069.8f, 3.1f},
+                                      {3642.0f, 2038.8f, 2.1f}};
+    static Position const prison[] = {{5751.5f, 605.6f, 649.9f}, {5747.7f, 570.6f, 651.8f}, {5725.6f, 544.4f, 653.1f},
+                                      {5705.2f, 520.4f, 651.6f}, {5695.3f, 506.4f, 652.9f}, {5678.8f, 485.0f, 652.5f}};
+    std::span<Position const> approach;
+    if (route.Portal == 5215)
+        approach = cavern;
+    if (route.Portal == 5209)
+        approach = prison;
+    while (route.Approach < approach.size() && ghost->GetExactDist(approach[route.Approach]) < 5.0f)
+        ++route.Approach;
+    if (route.Approach < approach.size())
+        return approach[route.Approach];
+
+    // A trigger's center may be high above the walkable floor of its box.
+    float z = portal.z;
+    if (portal.height > 0.0f)
+    {
+        float const floor = ghost->GetMapHeight(portal.x, portal.y, z, true, portal.height / 2.0f);
+        if (std::abs(floor - z) < portal.height / 2.0f)
+            z = floor;
+    }
+    return Position(portal.x, portal.y, z);
+}
+
 bool ReturnToDungeon(PlayerbotAI* ai)
 {
     Player* ghost = ai->GetBot();
@@ -697,7 +728,7 @@ bool ReturnToDungeon(PlayerbotAI* ai)
         packet << route.Portal;
         ghost->GetSession()->HandleAreaTriggerOpcode(packet);
     }
-    else if (!Walk(ghost, Position(at->x, at->y, at->z)))
+    else if (!Walk(ghost, EntranceApproach(ghost, route, *at)))
         ++route.Attempts;
 
     return true;

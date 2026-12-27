@@ -34,6 +34,7 @@ struct ReturnRoute
     uint32 Map = 0;
     uint32 Started = 0;
     uint32 Portal = 0;
+    uint32 Approach = 0;
     uint32 Attempts = 0;
 };
 
