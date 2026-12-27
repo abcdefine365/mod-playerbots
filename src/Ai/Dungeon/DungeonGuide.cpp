@@ -880,6 +880,29 @@ bool Update(PlayerbotAI* ai)
         if (PlayerbotAI::IsTank(bot))
             Progress(ai).Request.Clear();
 
+        // Krick keeps the party in combat during his speech even after the combat engine has
+        // lost its last target. Do not start outdoor travel while the ambush trigger is closed.
+        if (bot->GetMapId() == MAP_PIT_OF_SARON && ai->GetState() == BOT_STATE_NON_COMBAT)
+        {
+            constexpr uint32 garfrost = 0, ick = 1, tyrannus = 2, progress = 4, krickScene = 2;
+            InstanceScript* script = bot->GetInstanceScript();
+            Party party;
+            if (script && script->GetData(progress) == krickScene && script->GetData(garfrost) == DONE &&
+                script->GetData(ick) == DONE && script->GetData(tyrannus) != DONE && Inspect(bot, party) &&
+                !party.Human &&
+                std::all_of(party.Members.begin(), party.Members.end(), [](Player* member)
+                            { return member->IsAlive() && !member->GetVictim() && member->getAttackers().empty(); }))
+            {
+                PlayerbotAI* driver = GET_PLAYERBOT_AI(party.Leader);
+                if (driver && Current(Progress(driver), party) && Progress(driver).Control == Mode::Active)
+                {
+                    if (bot->isMoving() && !bot->IsFalling() && !bot->GetVehicle())
+                        bot->StopMoving();
+                    return true;
+                }
+            }
+        }
+
         if (bot->GetMapId() == MAP_THE_OCULUS && bot->GetVehicle())
         {
             Party landing;
