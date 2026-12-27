@@ -29,6 +29,7 @@
 #include "Playerbots.h"
 #include "RandomPlayerbotMgr.h"
 #include "ScriptedGossip.h"
+#include "WintergraspSeats.h"
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -39,7 +40,6 @@ constexpr uint32 WintergraspZone = 4197;
 constexpr uint32 MaxVolunteers = 120;
 constexpr uint32 DefaultReserve = 20;
 constexpr uint32 OpeningSeconds = 30;
-constexpr uint32 StopRecruitmentMs = 120000;
 constexpr uint32 TravelSeconds = 15;
 constexpr uint32 RetrySeconds = 60;
 
@@ -68,6 +68,7 @@ struct War
     time_t recruitAfter = 0;
     std::map<ObjectGuid, Trip> traveling;
     std::map<ObjectGuid, time_t> retryAfter;
+    std::map<ObjectGuid, time_t> leaving;
 };
 
 uint32 targetPerTeam = 0;
@@ -177,6 +178,41 @@ void ReleaseSpirit(Battlefield& field, Player* player)
     }
 }
 
+// The group and the invitation list are core-owned. Wait for actual removal before reusing a seat.
+bool MakeRoom(Battlefield& field, TeamId team, std::vector<ObjectGuid> const& roster, time_t now)
+{
+    uint32 leaving = 0;
+    for (ObjectGuid guid : roster)
+        if (war.leaving.contains(guid))
+            ++leaving;
+
+    uint32 const count = field.GetPlayersInWarCount(team);
+    BotWintergrasp::Seats const seats{field.GetMaxPlayersPerTeam(), reserve, count, uint32(roster.size()), leaving};
+    uint32 needed = std::min(seats.Releases(), 4u);
+    if (!needed)
+        return leaving || count > seats.Capacity();
+
+    for (ObjectGuid guid : roster)
+    {
+        if (war.leaving.contains(guid))
+            continue;
+
+        Player* player = sRandomPlayerbotMgr.GetPlayerBot(guid);
+        if (!Ready(player) || !BotWintergrasp::IsVolunteer(player) || !player->IsAlive() || player->IsInCombat() ||
+            player->IsInFlight() || player->GetVehicle() || player->GetTransport() ||
+            player->IsNonMeleeSpellCast(false))
+            continue;
+
+        // Use the same homebind departure as a client. It may take another update to leave the roster.
+        war.leaving[guid] = now + TravelSeconds;
+        war.retryAfter[guid] = now + RetrySeconds;
+        field.PlayerAskToLeave(player);
+        if (!--needed)
+            break;
+    }
+    return true;
+}
+
 uint32 ReadCount(char const* name, int32 minimum, int32 fallback)
 {
     int32 const value = sConfigMgr->GetOption<int32>(name, fallback);
@@ -201,7 +237,7 @@ void BotWintergrasp::Configure()
 
 bool BotWintergrasp::IsVolunteer(Player* player)
 {
-    return targetPerTeam && player && player->GetGroup() && player->GetGroup()->isBFGroup() &&
+    return targetPerTeam && Ready(player) && player->GetGroup() && player->GetGroup()->isBFGroup() &&
            player->GetZoneId() == WintergraspZone && Autonomous(player);
 }
 
@@ -240,50 +276,59 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
         war.recruitAfter = now + OpeningSeconds;
 
     std::erase_if(war.retryAfter, [now](auto const& pair) { return pair.second <= now; });
+    std::erase_if(war.leaving, [field, now](auto const& pair)
+                  { return pair.second <= now || !field->IsPlayerInBattlefield(pair.first); });
+    std::erase_if(war.traveling, [field, now](auto const& pair)
+                  { return pair.second.deadline <= now || field->IsPlayerInBattlefield(pair.first); });
+
     uint32 const limit = field->GetMaxPlayersPerTeam();
-    uint32 const capacity = limit > reserve ? limit - reserve : 0;
     std::array<uint32, PVP_TEAMS_COUNT> counts{};
+    std::array<std::vector<ObjectGuid>, PVP_TEAMS_COUNT> offersToAccept;
     for (TeamId team : {TEAM_ALLIANCE, TEAM_HORDE})
     {
         auto const& roster = field->GetPlayersInWarSet(team);
+        std::vector<ObjectGuid> volunteers;
+        volunteers.reserve(roster.size());
         for (ObjectGuid guid : roster)
         {
             Player* player = GetPlayerBot(guid);
-            if (!Ready(player) || !BotWintergrasp::IsVolunteer(player))
-                continue;
+            if (war.leaving.contains(guid) || BotWintergrasp::IsVolunteer(player))
+                volunteers.push_back(guid);
+        }
+        counts[team] = uint32(volunteers.size());
 
-            ++counts[team];
-            if (player->isDead())
+        // A teleport or release can change membership. Only iterate the local snapshot here.
+        bool waiting = !field->GetPlayersQueueSet(team).empty();
+        for (auto const& [guid, expiry] : field->GetInvitedPlayersMap(team))
+        {
+            Player* player = GetPlayerBot(guid);
+            if (!Ready(player) || !Autonomous(player))
+                waiting = true;
+            else if (expiry > now && !war.retryAfter.contains(guid))
+                offersToAccept[team].push_back(guid);
+        }
+        if (MakeRoom(*field, team, volunteers, now) || waiting)
+            war.recruitAfter = now + OpeningSeconds;
+
+        for (ObjectGuid guid : volunteers)
+        {
+            Player* player = GetPlayerBot(guid);
+            if (!war.leaving.contains(guid) && BotWintergrasp::IsVolunteer(player) && player->isDead())
                 ReleaseSpirit(*field, player);
         }
     }
 
-    // Do not compete with the opening queue, or add new commitments during the last two minutes.
-    if (now < war.recruitAfter || field->GetTimer() <= StopRecruitmentMs)
-        return;
-
+    // Release places for humans until the end. The last two minutes only restrict new bots.
     for (TeamId team : {TEAM_ALLIANCE, TEAM_HORDE})
     {
         auto const& offers = field->GetInvitedPlayersMap(team);
-        auto const& queued = field->GetPlayersQueueSet(team);
         uint32 const target = std::min(targetPerTeam, counts[field->GetOtherTeam(team)] + 2);
-        if (counts[team] >= target || !queued.empty() || field->GetPlayersInWarCount(team) > capacity)
+        BotWintergrasp::Seats const seats{limit, reserve, field->GetPlayersInWarCount(team), counts[team],
+                                          uint32(war.leaving.size())};
+        if (counts[team] >= target || !seats.CanEnter(now >= war.recruitAfter, field->GetTimer(), true))
             continue;
 
-        // An entrant may have obtained an invitation through the zone instead of a recruiter.
-        std::vector<ObjectGuid> candidates;
-        bool humanPending = false;
-        for (auto const& [guid, expiry] : offers)
-        {
-            Player* player = GetPlayerBot(guid);
-            if (!player || !Autonomous(player))
-                humanPending = true;
-            else if (expiry > now && !war.retryAfter.contains(guid))
-                candidates.push_back(guid);
-        }
-        if (humanPending)
-            continue;
-
+        auto const& candidates = offersToAccept[team];
         for (ObjectGuid guid : candidates)
         {
             if (counts[team] >= target)
@@ -294,6 +339,10 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
                 ++counts[team];
         }
 
+        if (!seats.CanEnter(now >= war.recruitAfter, field->GetTimer(), false))
+            continue;
+
+        uint32 const capacity = seats.Capacity();
         Recruiter const& npc = Recruiters[team];
         for (auto it = war.traveling.begin(); it != war.traveling.end();)
         {
@@ -304,11 +353,6 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
             }
 
             Player* player = GetPlayerBot(it->first);
-            if (!player || it->second.deadline <= now || field->IsPlayerInBattlefield(it->first))
-            {
-                it = war.traveling.erase(it);
-                continue;
-            }
             if (!Ready(player))
             {
                 ++it;
@@ -325,6 +369,11 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
         }
 
         if (counts[team] >= target || field->GetPlayersInWarCount(team) >= capacity)
+            continue;
+
+        // Count a trip until arrival, cancellation or expiry. A slow teleport must not start a second batch.
+        if (std::any_of(war.traveling.begin(), war.traveling.end(),
+                        [team](auto const& pair) { return pair.second.team == team; }))
             continue;
 
         // Limit travel to one free bot per side per second. Use normal random-bot travel checks.
