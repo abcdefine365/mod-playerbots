@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <map>
 #include <vector>
 
@@ -297,6 +298,64 @@ bool Advance(Player* player, Position const& flag)
     return true;
 }
 
+// The southern gate stays closed. The eastern stair beside it passes over the wall to the cannon platform.
+// The navmesh only includes the static floor below it. Validate the stair and landing against live geometry.
+bool ExitKeep(Player* player)
+{
+    Position const arch(5261.0f, 2841.0f, 409.3f);
+    Position const foot(5172.0f, 2834.0f, 409.16f);
+    Position const lip(5150.0f, 2822.0f, 421.62f);
+    if (player->GetExactDist(lip) < 2.0f)
+    {
+        float const x = 5150.0f;
+        float const y = 2831.0f;
+        float const z = player->GetMap()->GetHeight(player->GetPhaseMask(), x, y, 414.0f, true, 10.0f);
+        if (z < 408.0f || z > 411.0f || !player->IsWithinLOS(x, y, z + 1.5f))
+            return false;
+
+        // A running jump onto the bridge. Keep horizontal speed within the player's run speed.
+        float const flight = 1.5f;
+        if (player->GetExactDist2d(x, y) > flight * player->GetSpeed(MOVE_RUN))
+            return false;
+        player->GetMotionMaster()->MoveJump(x, y, z, player->GetExactDist(x, y, z) / flight, 14.47f, 1);
+        return true;
+    }
+
+    if (player->GetPositionX() >= 5265.0f)
+        return Advance(player, arch);
+    if (player->GetExactDist(foot) > 2.5f && player->GetPositionZ() < 410.0f)
+        return Advance(player, foot);
+
+    Movement::PointsArray stairs = {{5172.0f, 2834.0f, 409.16f}, {5172.0f, 2830.0f, 410.03f},
+                                    {5172.0f, 2826.0f, 412.99f}, {5172.0f, 2822.0f, 414.93f},
+                                    {5170.0f, 2822.0f, 414.98f}, {5166.0f, 2822.0f, 417.01f},
+                                    {5162.0f, 2822.0f, 419.04f}, {5158.0f, 2822.0f, 421.04f},
+                                    {5156.0f, 2822.0f, 421.62f}, {5150.0f, 2822.0f, 421.62f}};
+    auto distance = [player](auto const& p) { return player->GetExactDist(p.x, p.y, p.z); };
+    auto const nearest = std::min_element(stairs.begin(), stairs.end(),
+                                          [&](auto const& a, auto const& b) { return distance(a) < distance(b); });
+    if (distance(*nearest) > 4.0f)
+        return Advance(player, foot);
+
+    stairs.erase(stairs.begin(), nearest);
+    stairs.front() = {player->GetPositionX(), player->GetPositionY(), player->GetPositionZ()};
+    for (std::size_t i = 1; i < stairs.size(); ++i)
+    {
+        auto const& a = stairs[i - 1];
+        auto const& b = stairs[i];
+        Map* map = player->GetMap();
+        float const height = map->GetHeight(player->GetPhaseMask(), b.x, b.y, b.z + 0.8f, true, 2.0f);
+        if (std::abs(height - b.z) > 0.8f ||
+            !map->isInLineOfSight(a.x, a.y, a.z + 1.4f, b.x, b.y, b.z + 1.4f, player->GetPhaseMask(),
+                                  LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
+            return false;
+    }
+    if (stairs.size() < 2)
+        return false;
+    player->GetMotionMaster()->MoveSplinePath(&stairs, FORCED_MOVEMENT_RUN);
+    return true;
+}
+
 void Contest(Battlefield& field, Player* player, Position const& flag, time_t now)
 {
     PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
@@ -320,12 +379,11 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
     time_t& retry = war.nextMove[player->GetGUID()];
     if (now >= retry)
     {
-        // The central inner wall has a permanent arch. Approach it head-on from the keep.
-        Position goal = flag;
-        if (field.GetDefenderTeam() == player->GetTeamId() && player->GetPositionX() >= 5265.0f &&
-            player->GetPositionY() > 2771.0f && player->GetPositionY() < 2909.0f)
-            goal = {5261.0f, 2841.0f, 409.3f};
-        retry = now + (Advance(player, goal) ? 2 : 6);
+        bool const inside = field.GetDefenderTeam() == player->GetTeamId() && player->GetPositionY() > 2771.0f &&
+                            player->GetPositionY() < 2909.0f && player->GetPositionX() <= 5397.0f &&
+                            (player->GetPositionX() >= 5165.0f ||
+                             (player->GetPositionX() > 5146.0f && player->GetPositionZ() > 415.0f));
+        retry = now + ((inside ? ExitKeep(player) : Advance(player, flag)) ? 2 : 6);
     }
 }
 
