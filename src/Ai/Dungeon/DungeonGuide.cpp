@@ -793,6 +793,14 @@ bool Update(PlayerbotAI* ai)
         if (PlayerbotAI::IsTank(bot))
             Progress(ai).Request.Clear();
 
+        if (bot->GetMapId() == MAP_THE_OCULUS && bot->GetVehicle())
+        {
+            Party landing;
+            if (Inspect(bot, landing) && !landing.Human)
+                if (PlayerbotAI* pilot = GET_PLAYERBOT_AI(landing.Leader);
+                    pilot && Current(Progress(pilot), landing) && Progress(pilot).Control == Mode::Active)
+                    return DungeonMount::FinishLanding(ai);
+        }
         return false;
     }
 
@@ -845,6 +853,10 @@ bool Update(PlayerbotAI* ai)
 
     if (std::any_of(party.Members.begin(), party.Members.end(), [](Player* member) { return member->IsInCombat(); }))
     {
+        if (bot->GetMapId() == MAP_THE_OCULUS && state.Control == Mode::Active && !party.Human &&
+            DungeonMount::FinishLanding(ai))
+            return true;
+
         // The healer or a damage dealer can be the first member on a patrol's threat list.
         if (bot == tank && state.Control == Mode::Active && Available(tank))
         {

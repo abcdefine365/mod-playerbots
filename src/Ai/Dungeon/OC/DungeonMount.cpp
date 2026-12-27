@@ -129,7 +129,14 @@ Position NextPlatform(Player* tank, InstanceScript* instance)
     return {1077.04f, 1086.21f, 639.0f};
 }
 
-bool FlightReady(PlayerbotAI* ai, Position const& destination, bool regroup)
+enum class Formation
+{
+    Boarding,
+    Landing,
+    Attacking
+};
+
+bool FlightReady(PlayerbotAI* ai, Position const& destination, Formation phase)
 {
     for (Player* member : ai->GetAllPlayersInGroup())
     {
@@ -137,10 +144,17 @@ bool FlightReady(PlayerbotAI* ai, Position const& destination, bool regroup)
             return false;
 
         // A faster rider may already be on foot when the last drake starts its descent.
-        if (!DungeonMount::Riding(member) && (regroup || member->GetExactDist(destination) > 20.0f))
-            return false;
+        if (!DungeonMount::Riding(member))
+        {
+            if (phase == Formation::Attacking || member->GetExactDist(destination) > 20.0f)
+                return false;
+            continue;
+        }
 
-        if (regroup && member->GetVehicleBase()->GetExactDist(destination) > 15.0f)
+        Unit* drake = member->GetVehicleBase();
+        if (phase == Formation::Landing && drake->GetExactDist2d(destination) > 8.0f)
+            return false;
+        if (phase == Formation::Attacking && drake->GetExactDist(destination) > 15.0f)
             return false;
     }
     return true;
@@ -160,7 +174,7 @@ void FlyTo(Unit* drake, Position const& stop)
     if (drake->GetExactDist2d(stop) > 8.0f)
     {
         // Climb clear of the current platform before crossing an open gap.
-        float cruise = stop.GetPositionZ() < 450.0f ? 461.0f : 551.0f;
+        float cruise = stop.GetPositionZ() < 450.0f ? 473.0f : 562.0f;
         cruise = std::max(cruise, stop.GetPositionZ());
         point.m_positionZ = cruise;
         if (drake->GetPositionZ() + 3.0f < cruise)
@@ -301,7 +315,9 @@ bool GuideDrakes(PlayerbotAI* ai, Player* tank, InstanceScript* instance)
 
     if (drake->GetExactDist(stop) > 2.5f)
     {
-        if (FlightReady(ai, stop, false))
+        // Gather above the landing before any one drake can pull a pack on the ground.
+        bool landing = instance->GetData(Urom) != DONE && drake->GetExactDist2d(stop) <= 8.0f;
+        if (FlightReady(ai, stop, landing ? Formation::Landing : Formation::Boarding))
             FlyTo(drake, stop);
         return true;
     }
@@ -313,7 +329,7 @@ bool GuideDrakes(PlayerbotAI* ai, Player* tank, InstanceScript* instance)
         return true;
     }
 
-    if (tank == bot && FlightReady(ai, stop, true))
+    if (tank == bot && FlightReady(ai, stop, Formation::Attacking))
     {
         Creature* boss = bot->GetMap()->GetCreature(instance->GetGuidData(Eregos));
         if (boss && boss->CanFly() && boss->IsAlive() && drake->IsValidAttackTarget(boss) &&
@@ -344,7 +360,7 @@ bool DungeonMount::Update(PlayerbotAI* ai)
         return false;
 
     if (bot->GetMapId() == Trial::MapId)
-        return tank == bot && ToCMountAction(ai).StartRound();
+        return ToCMountAction(ai).StartRound(tank);
 
     return bot->GetMapId() == OCULUS_MAP_ID && GuideDrakes(ai, tank, bot->GetInstanceScript());
 }
@@ -362,7 +378,7 @@ bool DungeonMount::FinishLanding(PlayerbotAI* ai)
     // A ground pull can start before the last drake reaches the platform.
     Position stop = NextPlatform(bot, instance);
     Unit* drake = bot->GetVehicleBase();
-    if (drake->GetExactDist(stop) > 35.0f)
+    if (drake->GetExactDist2d(stop) > 14.0f || std::abs(drake->GetPositionZ() - stop.GetPositionZ()) > 48.0f)
         return false;
     if (drake->GetExactDist(stop) > 2.5f)
         FlyTo(drake, stop);
