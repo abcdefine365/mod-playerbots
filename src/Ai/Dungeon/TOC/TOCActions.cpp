@@ -56,15 +56,22 @@ constexpr uint8 DEFEND_MAX_STACKS = 3;
 
 Position const ARENA_CENTER = {748.309f, 619.448f, 411.3f};
 
+bool OnArenaFloor(float x, float y)
+{
+    // After a wipe, the entrance puts the party just inside the east gate.
+    return ARENA_CENTER.GetExactDist2d(x, y) <= ARENA_RADIUS + ARENA_MARGIN ||
+           (x >= 790.0f && x <= 806.0f && y >= 613.0f && y <= 626.0f);
+}
+
 // DisableMgr excludes map 650 from pathfinding. Keep on-foot movement on the visible arena floor.
 bool ArenaStep(PlayerbotAI* ai, Position const& goal)
 {
     Player* player = ai->GetBot();
-    constexpr float limit = ARENA_RADIUS + ARENA_MARGIN;
     if (player->GetMapId() != Trial::MapId || !player->IsAlive() || player->IsInCombat() || player->GetVehicle() ||
         player->GetTransport() || player->IsFlying() || player->IsFalling() || !player->IsStandState() ||
-        player->IsNonMeleeSpellCast(false) || !ai->CanMove() || player->GetExactDist2d(ARENA_CENTER) > limit ||
-        goal.GetExactDist2d(ARENA_CENTER) > limit ||
+        player->IsNonMeleeSpellCast(false) || !ai->CanMove() ||
+        !OnArenaFloor(player->GetPositionX(), player->GetPositionY()) ||
+        goal.GetExactDist2d(ARENA_CENTER) > ARENA_RADIUS + ARENA_MARGIN ||
         std::abs(player->GetPositionZ() - ARENA_CENTER.GetPositionZ()) > 1.5f ||
         std::abs(goal.GetPositionZ() - ARENA_CENTER.GetPositionZ()) > 1.5f)
         return false;
@@ -89,7 +96,7 @@ bool ArenaStep(PlayerbotAI* ai, Position const& goal)
         float const y = player->GetPositionY() + dy;
         float const floor = player->GetMapHeight(x, y, z + 2.0f, true, 5.0f);
         if (!std::isfinite(mid) || !std::isfinite(floor) || std::abs(mid - z) > 1.0f || std::abs(floor - mid) > 1.0f ||
-            std::abs(floor - ARENA_CENTER.GetPositionZ()) > 1.5f || ARENA_CENTER.GetExactDist2d(x, y) > limit ||
+            std::abs(floor - ARENA_CENTER.GetPositionZ()) > 1.5f || !OnArenaFloor(x, y) ||
             !player->IsWithinLOS(x, y, floor + 1.0f))
             continue;
 
@@ -802,6 +809,9 @@ bool ToCMountAction::StartRound(Player* tank)
                  member->GetExactDist(tank) > 12.0f)
             ready = false;
     }
+
+    if (stage && bot->GetExactDist2d(ARENA_CENTER) > ARENA_RADIUS + ARENA_MARGIN && bot->GetHealthPct() >= 65.0f)
+        return ArenaStep(botAI, ARENA_CENTER);
 
     if (stage == Trial::Dismounted)
     {
