@@ -37,19 +37,11 @@ public:
     bool isUseful() override;
 };
 
-class DevourerOfSoulsAction : public AttackAction
+class DevourerOfSoulsAction : public MovementAction
 {
 public:
-    DevourerOfSoulsAction(PlayerbotAI* botAI, float distance = 10.0f, float delta_angle = M_PI / 8)
-        : AttackAction(botAI, "devourer of souls")
-    {
-        this->distance = distance;
-        this->delta_angle = delta_angle;
-    }
-    virtual bool Execute(Event event);
-
-protected:
-    float distance, delta_angle;
+    explicit DevourerOfSoulsAction(PlayerbotAI* botAI) : MovementAction(botAI, "devourer of souls") {}
+    bool Execute(Event event) override;
 };
 
 #endif

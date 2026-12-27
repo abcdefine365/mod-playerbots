@@ -5,8 +5,13 @@
  */
 
 #include "FoSActions.h"
+
+#include <cmath>
+
+#include "EncounterHelpers.h"
 #include "FoSTriggers.h"
 #include "Playerbots.h"
+#include "Spell.h"
 #include "ThreatHelpers.h"
 
 bool MoveFromBronjahmAction::Execute(Event /*event*/)
@@ -145,23 +150,47 @@ bool BronjahmGroupPositionAction::isUseful() { return true; }
 
 bool DevourerOfSoulsAction::Execute(Event /*event*/)
 {
-    Unit* boss = FindThreatTarget(bot, "devourer of souls");
+    Unit* boss = ForgeOfSouls::Devourer(bot);
     if (!boss)
         return false;
 
-    Aura* aura = botAI->GetAura("mirrored soul", boss);
-    bool hasAura = aura;
-
-    if (!PlayerbotAI::IsTank(bot) && !PlayerbotAI::IsHeal(bot) && hasAura)
+    bool stopped = false;
+    if (ForgeOfSouls::MirrorsDamage(boss))
     {
-        // Calculate the opposite direction
-        float angle = bot->GetAngle(boss);
-        float newAngle = Position::NormalizeOrientation(angle + M_PI);  // Add 180 degrees (PI radians)
+        stopped = EncounterHelpers::StopAttackingAndChanneling(bot);
+        if (Spell* cast = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+        {
+            if (cast->GetSpellInfo() && !cast->GetSpellInfo()->IsPositive())
+            {
+                bot->InterruptSpell(CURRENT_GENERIC_SPELL);
+                stopped = true;
+            }
+        }
 
-        // Set the bot's orientation to face away from DoS = no attacks
-        bot->SetFacingTo(newAngle);
-        return true;
+        // Recall controlled pets without a permanent change to their stances.
+        for (Unit* minion : bot->m_Controlled)
+        {
+            if (EncounterHelpers::IsControllableMinion(minion) &&
+                (minion->GetVictim() == boss || minion->IsNonMeleeSpellCast(false)))
+            {
+                EncounterHelpers::CallBackPets(bot);
+                stopped = true;
+                break;
+            }
+        }
     }
 
-    return false;
+    // The boss can rotate in either direction. Cross to the nearer rear flank as the arc approaches.
+    constexpr float halfCircle = static_cast<float>(M_PI);
+    constexpr float flankAngle = 0.75f * halfCircle;
+    constexpr float flankRange = 7.0f;
+    if (!ForgeOfSouls::Sweeps(boss) || !boss->HasInArc(halfCircle, bot))
+        return stopped;
+
+    float const angle = boss->GetOrientation() + (boss->GetRelativeAngle(bot) <= halfCircle ? flankAngle : -flankAngle);
+    float const x = boss->GetPositionX() + flankRange * std::cos(angle);
+    float const y = boss->GetPositionY() + flankRange * std::sin(angle);
+    return MoveTo(bot->GetMapId(), x, y, boss->GetPositionZ(), false, false, true, false,
+                  MovementPriority::MOVEMENT_COMBAT) ||
+           stopped;
 }

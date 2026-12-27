@@ -13,6 +13,20 @@
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
 
+float MirroredSoulMultiplier::GetValue(Action* action)
+{
+    if (!ForgeOfSouls::MirrorsDamage(ForgeOfSouls::Devourer(bot)))
+        return 1.0f;
+    if (dynamic_cast<CastHealingSpellAction*>(action) || dynamic_cast<CastBuffSpellAction*>(action))
+        return 1.0f;
+    if (dynamic_cast<AttackAction*>(action))
+        return 0.0f;
+    if (dynamic_cast<CastSpellAction*>(action) &&
+        (action->GetTargetName() == "current target" || action->getThreatType() == Action::ActionThreatType::Aoe))
+        return 0.0f;
+    return 1.0f;
+}
+
 float BronjahmMultiplier::GetValue(Action* action)
 {
     if (!FindThreatTarget(bot, "bronjahm"))

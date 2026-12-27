@@ -10,6 +10,16 @@
 #include "DungeonStrategyUtils.h"
 #include "Trigger.h"
 
+class Player;
+class Unit;
+
+namespace ForgeOfSouls
+{
+Unit* Devourer(Player* player);
+bool MirrorsDamage(Unit* boss);
+bool Sweeps(Unit* boss);
+}  // namespace ForgeOfSouls
+
 enum ForgeOfSoulsBronjahmIDs
 {
     // Bronjahm

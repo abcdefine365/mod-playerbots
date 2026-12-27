@@ -15,11 +15,11 @@ void WotlkDungeonFoSStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         { NextAction("attack corrupted soul fragment", ACTION_RAID + 2) }));
     triggers.push_back(new TriggerNode("bronjahm position",
         { NextAction("bronjahm group position", ACTION_RAID + 1) }));
-    triggers.push_back(new TriggerNode("devourer of souls",
-        { NextAction("devourer of souls", ACTION_RAID + 1) }));
+    triggers.push_back(new TriggerNode("devourer of souls", {NextAction("devourer of souls", ACTION_RAID + 8)}));
 }
 
 void WotlkDungeonFoSStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)
 {
     multipliers.push_back(new BronjahmMultiplier(botAI));
+    multipliers.push_back(new MirroredSoulMultiplier(botAI));
 }

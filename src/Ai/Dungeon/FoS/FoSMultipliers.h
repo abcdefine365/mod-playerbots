@@ -16,6 +16,13 @@ public:
     float GetValue(Action* action) override;
 };
 
+class MirroredSoulMultiplier : public Multiplier
+{
+public:
+    explicit MirroredSoulMultiplier(PlayerbotAI* botAI) : Multiplier(botAI, "mirrored soul") {}
+    float GetValue(Action* action) override;
+};
+
 class AttackFragmentMultiplier : public Multiplier
 {
 public:

@@ -5,8 +5,42 @@
  */
 
 #include "FoSTriggers.h"
+
+#include "Creature.h"
+#include "InstanceScript.h"
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
+
+namespace ForgeOfSouls
+{
+constexpr uint32 DungeonMap = 632;
+constexpr uint32 DevourerSlot = 1;
+constexpr uint32 MirroredSoul = 69051;
+constexpr uint32 WailingAura = 68875;
+constexpr uint32 WailingAuraAlt = 68876;
+
+Unit* Devourer(Player* player)
+{
+    if (!player || player->GetMapId() != DungeonMap || !player->IsInCombat())
+        return nullptr;
+    InstanceScript* instance = player->GetInstanceScript();
+    if (!instance || instance->GetBossState(DevourerSlot) != IN_PROGRESS)
+        return nullptr;
+    Creature* boss = instance->GetCreature(DevourerSlot);
+    return boss && boss->IsAlive() ? boss : nullptr;
+}
+
+bool MirrorsDamage(Unit* boss)
+{
+    return boss && (boss->HasAura(MirroredSoul) || boss->FindCurrentSpellBySpellId(MirroredSoul));
+}
+
+bool Sweeps(Unit* boss)
+{
+    return boss && (boss->FindCurrentSpellBySpellId(SPELL_WAILING_SOULS) || boss->HasAura(WailingAura) ||
+                    boss->HasAura(WailingAuraAlt));
+}
+}  // namespace ForgeOfSouls
 
 bool MoveFromBronjahmTrigger::IsActive()
 {
@@ -50,5 +84,6 @@ bool BronjahmPositionTrigger::IsActive()
 
 bool DevourerOfSoulsTrigger::IsActive()
 {
-    return FindThreatTarget(bot, "devourer of souls");
+    Unit* boss = ForgeOfSouls::Devourer(bot);
+    return ForgeOfSouls::MirrorsDamage(boss) || ForgeOfSouls::Sweeps(boss);
 }
