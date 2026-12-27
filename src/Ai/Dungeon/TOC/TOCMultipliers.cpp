@@ -6,7 +6,11 @@
 
 #include "TOCMultipliers.h"
 
+#include <algorithm>
+
 #include "Action.h"
+#include "ChooseTargetActions.h"
+#include "InstanceScript.h"
 #include "MovementActions.h"
 #include "Playerbots.h"
 #include "TOCActions.h"
@@ -21,8 +25,23 @@ constexpr uint32 SPARE_MOUNT_CHECK_MS = 500;
 
 float ToCJoustMultiplier::GetValue(Action* action)
 {
-    if (botAI->GetState() != BOT_STATE_COMBAT || !Trial::IsJoust(bot))
+    if (botAI->GetState() != BOT_STATE_COMBAT || bot->GetMapId() != Trial::MapId)
         return 1.0f;
+
+    if (!Trial::IsJoust(bot))
+    {
+        if (dynamic_cast<DpsAssistAction*>(action) && bot->GetInstanceScript() &&
+            bot->GetInstanceScript()->GetData(Trial::Progress) == Trial::Dismounted)
+        {
+            Unit* target = AI_VALUE(Unit*, "current target");
+            if (target && target->IsAlive() && bot->IsValidAttackTarget(target) &&
+                !target->HasBreakableByDamageCrowdControlAura() &&
+                std::find(availableChampions.begin(), availableChampions.end(), target->GetEntry()) !=
+                    availableChampions.end())
+                return 0.0f;
+        }
+        return 1.0f;
+    }
 
     Unit* vehicleBase = bot->GetVehicleBase();
     if (!vehicleBase)

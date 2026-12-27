@@ -19,13 +19,16 @@ public:
         creators["toc ue lance"] = &WotlkDungeonToCActionContext::toc_ue_lance;
         creators["toc mount"] = &WotlkDungeonToCActionContext::toc_mount;
         creators["toc mounted"] = &WotlkDungeonToCActionContext::toc_mounted;
+        creators["toc champions"] = &WotlkDungeonToCActionContext::toc_champions;
         creators["toc eadric"] = &WotlkDungeonToCActionContext::toc_eadric;
     }
+
 private:
     static Action* toc_lance(PlayerbotAI* botAI) { return new ToCLanceAction(botAI); }
     static Action* toc_ue_lance(PlayerbotAI* botAI) { return new ToCUELanceAction(botAI); }
     static Action* toc_mount(PlayerbotAI* botAI) { return new ToCMountAction(botAI); }
     static Action* toc_mounted(PlayerbotAI* botAI) { return new ToCMountedAction(botAI); }
+    static Action* toc_champions(PlayerbotAI* botAI) { return new ToCChampionsAction(botAI); }
     static Action* toc_eadric(PlayerbotAI* botAI) { return new ToCEadricAction(botAI); }
 };
 

@@ -983,7 +983,7 @@ bool Update(PlayerbotAI* ai)
             return false;
 
         uint32 const stage = script->GetData(4);
-        if (stage == 6 || stage == 8)
+        if (stage == 5 || stage == 6 || stage == 8)
             return DungeonMount::Update(ai);
         if (stage <= 4)
             return tank == bot && DungeonMount::Update(ai);

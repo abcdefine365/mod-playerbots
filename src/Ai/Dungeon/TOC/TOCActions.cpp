@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <list>
 
 #include "AttackersValue.h"
 #include "CellImpl.h"
@@ -715,7 +716,8 @@ bool ToCMountAction::StartRound(Player* tank)
         return false;
 
     uint32 stage = instance->GetData(Trial::Progress);
-    if (stage != 0 && stage != Trial::ChampionsDead && stage != Trial::ArgentChallengeDone)
+    if (stage != 0 && stage != Trial::Dismounted && stage != Trial::ChampionsDead &&
+        stage != Trial::ArgentChallengeDone)
         return false;
 
     constexpr uint32 announcerData = 5;
@@ -739,6 +741,25 @@ bool ToCMountAction::StartRound(Player* tank)
                  (PlayerbotAI::IsHeal(member) && member->GetPowerPct(POWER_MANA) < 45.0f) ||
                  member->GetExactDist(tank) > 12.0f)
             ready = false;
+    }
+
+    if (stage == Trial::Dismounted)
+    {
+        // The champions attack their nearest opponents fifteen seconds after dismounting.
+        // Put the tank between the three starting positions and the rest of the party.
+        if (!bot->IsStandState() || bot->GetHealthPct() < 65.0f)
+            return false;
+
+        Position rally(746.5f, 639.0f, 411.7f);
+        if (bot != tank)
+        {
+            rally.m_positionX += 4.0f * (botAI->GetGroupSlotIndex(bot) - 2);
+            rally.m_positionY = PlayerbotAI::IsMelee(bot) ? 628.0f : 619.0f;
+        }
+        if (bot->GetExactDist(rally) > 3.0f)
+            return DungeonGuide::WalkStep(bot, rally);
+
+        return false;
     }
 
     if (bot != tank)
@@ -780,6 +801,32 @@ bool ToCMountAction::StartRound(Player* tank)
 
     uint32 option = stage == 0 ? 0 : (stage == Trial::ChampionsDead ? 1 : 2);
     return DungeonMount::ChooseStage(bot, announcer, stageMenu, option);
+}
+
+bool ToCChampionsAction::Execute(Event /*event*/)
+{
+    // Focus the shaman before Healing Wave, then the mage before the next Polymorph.
+    static std::vector<uint32> const priority = {NPC_RUNOK, NPC_COLOSOS, NPC_ERESSEA, NPC_AMBROSE, NPC_VISCERI,
+                                                 NPC_LANA,  NPC_ZULTORE, NPC_JAELYNE, NPC_MOKRA,   NPC_JACOB};
+    std::list<Creature*> champions;
+    bot->GetCreatureListWithEntryInGrid(champions, priority, 85.0f);
+    Creature* focus = nullptr;
+    auto best = priority.end();
+    for (Creature* champion : champions)
+    {
+        if (!champion->IsAlive() || !champion->IsInCombat() || !bot->IsValidAttackTarget(champion) ||
+            champion->HasBreakableByDamageCrowdControlAura() || !bot->IsWithinLOSInMap(champion))
+            continue;
+
+        auto rank = std::find(priority.begin(), priority.end(), champion->GetEntry());
+        if (rank < best)
+        {
+            focus = champion;
+            best = rank;
+        }
+    }
+
+    return focus && AI_VALUE(Unit*, "current target") != focus && Attack(focus);
 }
 
 bool ToCEadricAction::Execute(Event /*event*/)

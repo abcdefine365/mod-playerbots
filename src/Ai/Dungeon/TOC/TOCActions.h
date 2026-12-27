@@ -90,6 +90,13 @@ public:
     bool StartRound(Player* tank);
 };
 
+class ToCChampionsAction : public AttackAction
+{
+public:
+    explicit ToCChampionsAction(PlayerbotAI* botAI) : AttackAction(botAI, "toc champions") {}
+    bool Execute(Event event) override;
+};
+
 class ToCEadricAction : public MovementAction
 {
 public:

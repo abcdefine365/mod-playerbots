@@ -147,6 +147,13 @@ public:
     bool IsActive() override;
 };
 
+class ToCChampionsTrigger : public Trigger
+{
+public:
+    explicit ToCChampionsTrigger(PlayerbotAI* botAI) : Trigger(botAI, "toc champions", 500) {}
+    bool IsActive() override;
+};
+
 class ToCEadricTrigger : public Trigger
 {
 public:

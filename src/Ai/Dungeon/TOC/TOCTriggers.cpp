@@ -39,4 +39,12 @@ bool ToCMountNearTrigger::IsActive()
     return !bot->GetVehicle() && Trial::IsJoust(bot) && bot->HasAura(Trial::LanceEquipped);
 }
 
+bool ToCChampionsTrigger::IsActive()
+{
+    InstanceScript* instance = bot->GetMapId() == Trial::MapId ? bot->GetInstanceScript() : nullptr;
+    return instance && instance->GetData(Trial::Progress) == Trial::Dismounted && bot->IsInCombat() &&
+           !bot->GetVehicle() && !PlayerbotAI::IsHeal(bot) && !PlayerbotAI::IsTank(bot) &&
+           !bot->HasItemOrGemWithIdEquipped(ITEM_LANCE, 1);
+}
+
 bool ToCEadricTrigger::IsActive() { return FindThreatTarget(bot, "eadric the pure"); }
