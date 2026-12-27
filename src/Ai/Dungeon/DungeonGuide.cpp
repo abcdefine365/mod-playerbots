@@ -55,16 +55,17 @@ constexpr float SearchRange = 23.0f;
 constexpr float StepSize = 11.0f;
 constexpr float Arrival = 5.0f;
 constexpr Landmark KeepRoute[] = {
-    {208.0f, -67.0f, 24.0f},         {262.0f, -59.0f, 24.0f},         {348.0f, -56.0f, 23.0f},
-    {349.0f, -39.0f, 24.0f},         {349.0f, 4.0f, 24.0f},           {336.0f, 100.0f, 30.0f},
-    {345.0f, 155.0f, 30.0f},         {338.0f, 210.0f, 30.0f},         {326.0f, 251.0f, 30.0f},
-    {217.0f, 203.0f, 40.0f},         {193.0f, 197.0f, 40.0f, 23953},  {150.0f, 278.0f, 42.0f},
-    {95.0f, 265.0f, 42.0f},          {70.0f, 216.0f, 49.0f},          {101.0f, 189.0f, 49.0f},
-    {108.0f, 88.0f, 65.0f},          {110.0f, 50.0f, 65.0f},          {90.0f, 98.0f, 87.0f},
-    {108.0f, 56.0f, 109.0f},         {33.0f, 24.0f, 115.0f},          {42.0f, -34.0f, 118.0f},
-    {112.0f, -40.0f, 118.0f, 24201}, {169.0f, -22.0f, 134.0f},        {239.0f, 18.0f, 135.0f},
-    {161.0f, -6.0f, 156.0f},         {232.0f, -8.0f, 178.0f},         {265.0f, -102.0f, 190.0f},
-    {243.0f, -230.0f, 180.0f},       {242.0f, -333.0f, 180.0f, 23954}};
+    {208.0f, -67.0f, 24.0f},         {262.0f, -59.0f, 24.0f},   {348.0f, -56.0f, 23.0f},
+    {349.0f, -39.0f, 24.0f},         {385.0f, -16.0f, 24.0f},   {347.0f, 4.0f, 24.0f},
+    {373.0f, 48.0f, 25.0f},          {362.0f, 102.0f, 30.0f},   {345.0f, 155.0f, 30.0f},
+    {338.0f, 210.0f, 30.0f},         {326.0f, 251.0f, 30.0f},   {217.0f, 203.0f, 40.0f},
+    {193.0f, 197.0f, 40.0f, 23953},  {150.0f, 278.0f, 42.0f},   {95.0f, 265.0f, 42.0f},
+    {70.0f, 216.0f, 49.0f},          {101.0f, 189.0f, 49.0f},   {108.0f, 88.0f, 65.0f},
+    {110.0f, 50.0f, 65.0f},          {90.0f, 98.0f, 87.0f},     {108.0f, 56.0f, 109.0f},
+    {33.0f, 24.0f, 115.0f},          {42.0f, -34.0f, 118.0f},   {112.0f, -40.0f, 118.0f, 24201},
+    {169.0f, -22.0f, 134.0f},        {239.0f, 18.0f, 135.0f},   {161.0f, -6.0f, 156.0f},
+    {232.0f, -8.0f, 178.0f},         {265.0f, -102.0f, 190.0f}, {243.0f, -230.0f, 180.0f},
+    {242.0f, -333.0f, 180.0f, 23954}};
 
 std::span<Landmark const> Route(Player* player)
 {
@@ -231,6 +232,16 @@ bool Walk(Player* player, Position const& goal)
 
 bool Eligible(Player* tank, Unit* unit)
 {
+    // Each forge master evades if the previous forge is active.
+    if (unit && tank->GetMapId() == Keep && unit->GetEntry() == 24079 && unit->IsCreature())
+    {
+        InstanceScript* keep = tank->GetInstanceScript();
+        Position const& home = unit->ToCreature()->GetHomePosition();
+        if (!keep || (home.GetPositionY() > -35.0f && !keep->GetData(100)) ||
+            (home.GetPositionY() > -12.0f && !keep->GetData(101)))
+            return false;
+    }
+
     return unit && unit->IsCreature() && unit->IsHostileTo(tank) && tank->IsValidAttackTarget(unit) &&
            std::abs(unit->GetPositionZ() - tank->GetPositionZ()) < 8.0f && tank->IsWithinDistInMap(unit, SearchRange) &&
            !unit->HasBreakableByDamageCrowdControlAura() && AttackersValue::IsPossibleTarget(unit, tank) &&
