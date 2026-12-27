@@ -15,6 +15,7 @@
 #include "GossipDef.h"
 #include "InstanceScript.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "OCActions.h"
 #include "OCMultipliers.h"
@@ -270,6 +271,27 @@ bool OnDrakosPlatform(Player* player)
     return player->GetPositionX() < 1000.0f && std::abs(player->GetPositionZ() - 360.0f) < 8.0f;
 }
 
+bool StepOffPortalRim(PlayerbotAI* ai)
+{
+    // A combat retreat can finish on the steep trim outside the last turn. There is no path down its face.
+    Player* bot = ai->GetBot();
+    float const z = bot->GetPositionZ();
+    if (z < 363.5f || z > 370.0f || bot->GetExactDist2d(1072.0f, 1135.8f) > 18.0f || bot->GetVehicle() ||
+        bot->GetTransport() || bot->IsBeingTeleported() || bot->IsFlying() || bot->IsFalling() || bot->isMoving() ||
+        !bot->movespline->Finalized() || bot->IsNonMeleeSpellCast(false) || !ai->CanMove())
+        return false;
+
+    float const angle = bot->GetAngle(1100.0f, 1050.0f);
+    float const x = bot->GetPositionX() + 8.0f * std::cos(angle);
+    float const y = bot->GetPositionY() + 8.0f * std::sin(angle);
+    float const floor = bot->GetMapHeight(x, y, z, true, 12.0f);
+    if (!std::isfinite(floor) || std::abs(floor - 361.07f) > 0.75f || !bot->IsWithinLOS(x, y, floor + 1.0f))
+        return false;
+
+    bot->GetMotionMaster()->MoveJump(x, y, floor, bot->GetSpeed(MOVE_RUN), 6.5f);
+    return true;
+}
+
 bool CrossNexusPortal(PlayerbotAI* ai, Player* tank)
 {
     // The entrance orb goes back outside. The far end of the eastern ring has the portal to Drakos.
@@ -317,7 +339,7 @@ bool GuideDrakes(PlayerbotAI* ai, Player* tank, InstanceScript* instance)
 {
     Player* bot = ai->GetBot();
     if (instance->GetData(Drakos) != DONE)
-        return instance->GetData(Drakos) != IN_PROGRESS && CrossNexusPortal(ai, tank);
+        return instance->GetData(Drakos) != IN_PROGRESS && (StepOffPortalRim(ai) || CrossNexusPortal(ai, tank));
 
     if (instance->GetData(Eregos) == DONE && DungeonMount::Riding(bot))
     {
