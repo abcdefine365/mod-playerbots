@@ -48,7 +48,6 @@ bool AvoidShadowCrashAction::Execute(Event /*event*/)
     Unit* unit = FindThreatTarget(bot, "forgotten one");
     if (!unit) { return false; }
 
-    Unit* victim = nullptr;
     float radius = 10.0f;
     float targetDist = radius + 2.0f;
 
@@ -57,12 +56,12 @@ bool AvoidShadowCrashAction::Execute(Event /*event*/)
     if (unit->HasUnitState(UNIT_STATE_CASTING))
     {
         // This doesn't seem to avoid casts very well, perhaps because this isn't checked while allies are casting.
-        victim = botAI->GetUnit(unit->GetTarget());
-        float distance = bot->GetExactDist2d(victim->GetPosition());
-
-        if (victim && distance < radius)
+        // The caster can lose its target before the spell finishes.
+        if (Unit* victim = botAI->GetUnit(unit->GetTarget()))
         {
-            return MoveAway(victim, targetDist - distance);
+            float const distance = bot->GetExactDist2d(victim);
+            if (distance < radius)
+                return MoveAway(victim, targetDist - distance);
         }
     }
 
@@ -77,10 +76,10 @@ bool AvoidShadowCrashAction::Execute(Event /*event*/)
         {
             continue;
         }
-        float currentDist = bot->GetExactDist2d(botAI->GetUnit(member));
+        float currentDist = bot->GetExactDist2d(unit);
         if (currentDist < radius)
         {
-            return MoveAway(botAI->GetUnit(member), targetDist - currentDist);
+            return MoveAway(unit, targetDist - currentDist);
         }
     }
     return false;
