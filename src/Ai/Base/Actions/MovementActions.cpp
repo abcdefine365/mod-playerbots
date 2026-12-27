@@ -45,6 +45,10 @@
 
 namespace
 {
+// The connected Halls of Stone floor runs from roughly Z 184 to 215. At the lip of the tunnel
+// an unrestricted height lookup can select disconnected terrain at Z 0 beneath the dungeon.
+bool OnStoneFloor(float z) { return z >= 175.0f && z <= 225.0f; }
+
 // The Pinnacle mesh includes the shortcut through Ymiron's exit even before that portcullis opens.
 // Check each segment against the live doors so paths which turn around the room are still allowed.
 bool PinnaclePathOpen(Player* player, G3D::Vector3 const& goal, Movement::PointsArray const& points)
@@ -266,6 +270,9 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
     }
     else if (exact_waypoint || disableMoveSplinePath || !generatePath)
     {
+        if (bot->GetMapId() == MAP_HALLS_OF_STONE && OnStoneFloor(bot->GetPositionZ()) && !OnStoneFloor(z))
+            return false;
+
         if (bot->GetMapId() == MAP_UTGARDE_PINNACLE)
         {
             PathGenerator path(bot);
@@ -303,6 +310,11 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
         if (modifiedZ == INVALID_HEIGHT ||
             (bot->GetMapId() == MAP_UTGARDE_PINNACLE && !PinnaclePathOpen(bot, {x, y, modifiedZ}, path)))
             return false;
+        if (bot->GetMapId() == MAP_HALLS_OF_STONE && OnStoneFloor(bot->GetPositionZ()) &&
+            (!OnStoneFloor(modifiedZ) ||
+             std::any_of(path.begin(), path.end(), [](auto const& point) { return !OnStoneFloor(point.z); })))
+            return false;
+
         float distance = bot->GetExactDist(x, y, modifiedZ);
         if (distance > 0.01f)
         {
