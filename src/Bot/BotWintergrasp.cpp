@@ -1234,19 +1234,27 @@ public:
     using AttackEnemyPlayerAction::AttackEnemyPlayerAction;
 };
 
-// Combat at the closed gate can leave an infantry path around the west wall and out of the zone.
-// Check only a moving defender on that approach, after combat and forced movement have ended.
-bool LeavesWestWall(Player* player)
+// Check a moving defender after combat and forced movement have ended.
+bool HasStaleGateMove(Player* player)
 {
     float const x = player->GetPositionX();
     float const y = player->GetPositionY();
-    if (x < 5140.0f || x > 5420.0f || y < 2870.0f || y > 3180.0f || player->GetPositionZ() > 425.0f ||
+    if (x < 5100.0f || x > 5420.0f || y < 2770.0f || y > 3180.0f || player->GetPositionZ() > 425.0f ||
         player->movespline->Finalized() || player->HasUnitMovementFlag(MOVEMENTFLAG_FALLING))
+        return false;
+
+    // Combat point moves can outlive the fight and carry infantry below either cannon.
+    // Stop on the bridge while the road is still reachable. Guard orders use spline paths.
+    auto const next = player->movespline->CurrentDestination();
+    if (x < 5167.0f && y < 2912.0f && player->GetPositionZ() < 415.0f && next.x > x &&
+        player->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
+        return true;
+
+    if (x < 5140.0f || y < 2870.0f)
         return false;
 
     // Chase generators can issue short segments without exposing the complete detour.
     // On the low west road all valid guard and workshop orders turn back toward the keep or south.
-    auto const next = player->movespline->CurrentDestination();
     if (x > 5250.0f && y > 2970.0f && next.x > x && next.y > y)
         return true;
 
@@ -1667,12 +1675,12 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
             // A lingering chase can keep the combat engine active after the player has left combat.
             // Recover before selecting another task, including construction and cannon duty.
             if (defending && !player->IsInCombat() && !player->IsInFlight() && !player->GetTransport() &&
-                !player->IsNonMeleeSpellCast(false) && LeavesWestWall(player))
+                !player->IsNonMeleeSpellCast(false) && HasStaleGateMove(player))
             {
                 PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
                 if (ai->CanMove())
                 {
-                    LOG_DEBUG("playerbots", "Wintergrasp: cancel west wall detour for {}", guid.ToString());
+                    LOG_DEBUG("playerbots", "Wintergrasp: cancel stale gate move for {}", guid.ToString());
                     if (ai->GetState() == BOT_STATE_COMBAT)
                         DropTargetAction(ai).Execute(Event());
                     player->GetMotionMaster()->Clear();
