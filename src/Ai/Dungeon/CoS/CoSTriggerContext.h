@@ -15,10 +15,12 @@ class WotlkDungeonCoSTriggerContext : public NamedObjectContext<Trigger>
 public:
     WotlkDungeonCoSTriggerContext()
     {
+        creators["culling escort regroup"] = &WotlkDungeonCoSTriggerContext::culling_escort_regroup;
         creators["explode ghoul"] = &WotlkDungeonCoSTriggerContext::explode_ghoul;
         creators["epoch ranged"] = &WotlkDungeonCoSTriggerContext::epoch_ranged;
     }
 private:
+    static Trigger* culling_escort_regroup(PlayerbotAI* botAI) { return new CullingEscortTrigger(botAI); }
     static Trigger* explode_ghoul(PlayerbotAI* botAI) { return new ExplodeGhoulTrigger(botAI); }
     static Trigger* epoch_ranged(PlayerbotAI* botAI) { return new EpochRangedTrigger(botAI); }
 };

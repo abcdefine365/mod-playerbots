@@ -8,6 +8,8 @@
 
 #include "CoSTriggers.h"
 #include "Creature.h"
+#include "MotionMaster.h"
+#include "PathGenerator.h"
 #include "Playerbots.h"
 #include "Spell.h"
 #include "ThreatHelpers.h"
@@ -25,6 +27,28 @@ bool IsDangerousGhoul(Player* player, Creature* ghoul, Unit* boss)
            player->IsWithinDistInMap(ghoul, GhoulClearance);
 }
 }  // namespace
+
+bool CullingEscortAction::Execute(Event /*event*/)
+{
+    Position goal;
+    if (!CullingEscortTrigger::Destination(botAI, goal))
+        return false;
+
+    float x, y, z;
+    if (bot->isMoving() && bot->GetMotionMaster()->GetDestination(x, y, z) &&
+        goal.GetExactDist(x, y, z) + 2.0f < bot->GetExactDist(goal))
+        return true;
+
+    PathGenerator path(bot);
+    if (!path.CalculatePath(goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ(), false) ||
+        path.GetPathType() != PATHFIND_NORMAL || path.getPathLength() > bot->GetExactDist(goal) * 2.0f + 15.0f)
+        return false;
+
+    if (bot->isMoving())
+        bot->StopMoving();
+    return MoveTo(bot->GetMapId(), goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ(), false, false, true,
+                  true, MovementPriority::MOVEMENT_COMBAT);
+}
 
 bool ExplodeGhoulSpreadAction::isUseful()
 {

@@ -10,6 +10,13 @@
 #include "MovementActions.h"
 #include "ObjectGuid.h"
 
+class CullingEscortAction : public MovementAction
+{
+public:
+    explicit CullingEscortAction(PlayerbotAI* botAI) : MovementAction(botAI, "rejoin culling escort") {}
+    bool Execute(Event event) override;
+};
+
 class ExplodeGhoulSpreadAction : public MovementAction
 {
 public:

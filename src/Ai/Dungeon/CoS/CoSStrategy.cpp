@@ -9,6 +9,9 @@
 
 void WotlkDungeonCoSStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
+    triggers.push_back(
+        new TriggerNode("culling escort regroup", {NextAction("rejoin culling escort", ACTION_RAID + 4)}));
+
     // Salramm the Fleshcrafter
     triggers.push_back(new TriggerNode("explode ghoul",
         { NextAction("explode ghoul spread", ACTION_MOVE + 5) }));

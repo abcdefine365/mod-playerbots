@@ -16,6 +16,14 @@ enum CullingOfStratholmeIDs
     NPC_GHOUL_MINION                   = 27733,
 };
 
+class CullingEscortTrigger : public Trigger
+{
+public:
+    explicit CullingEscortTrigger(PlayerbotAI* botAI) : Trigger(botAI, "culling escort regroup", 500) {}
+    bool IsActive() override;
+    static bool Destination(PlayerbotAI* ai, Position& goal);
+};
+
 class ExplodeGhoulTrigger : public Trigger
 {
 public:
