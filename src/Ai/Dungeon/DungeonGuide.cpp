@@ -362,7 +362,8 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
     while (state.Step < route.size())
     {
         Landmark const& point = route[state.Step];
-        if (point.Boss ? !Done(tank, point) : tank->GetExactDist(point.X, point.Y, point.Z) > Arrival)
+        bool const landed = tank->GetMapId() == 601 && point.Z > 600.0f && tank->GetPositionZ() < 350.0f;
+        if (point.Boss ? !Done(tank, point) : !landed && tank->GetExactDist(point.X, point.Y, point.Z) > Arrival)
             break;
 
         ++state.Step;
