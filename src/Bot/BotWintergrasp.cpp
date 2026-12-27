@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <list>
 #include <map>
 #include <vector>
 
@@ -20,6 +21,7 @@
 #include "Config.h"
 #include "Creature.h"
 #include "Event.h"
+#include "GameObject.h"
 #include "GameTime.h"
 #include "GossipDef.h"
 #include "Group.h"
@@ -436,6 +438,79 @@ struct Fleet
     }
 };
 
+// All six workshops use the same model at different rotations. Its floors and ramps
+// are absent from the static navigation mesh.
+GameObject* WorkshopNear(Unit* unit)
+{
+    static std::vector<uint32> const entries = {192028, 192029, 192030, 192031, 192032, 192033};
+    std::list<GameObject*> buildings;
+    unit->GetGameObjectListWithEntryInGrid(buildings, entries, 30.0f);
+    for (GameObject* building : buildings)
+        if (building->isSpawned() && building->GetDestructibleState() != GO_DESTRUCTIBLE_DESTROYED)
+            return building;
+    return nullptr;
+}
+
+bool FollowRamp(Unit* unit, GameObject* building, bool driving)
+{
+    static std::array<Position, 9> const stairs = {{
+        {-6.5f, 23.0f, -0.35f},
+        {-6.5f, 20.0f, 0.5f},
+        {-6.5f, 16.0f, 2.3f},
+        {-6.5f, 12.0f, 3.9f},
+        {-6.5f, 8.0f, 4.8f},
+        {-6.5f, 4.0f, 5.5f},
+        {-6.5f, 0.0f, 5.5f},
+        {-6.5f, -3.5f, 5.5f},
+        {-4.7f, -3.5f, 5.5f},
+    }};
+    static std::array<Position, 9> const road = {{
+        {8.0f, 0.0f, 3.6f},
+        {8.0f, 4.0f, 3.4f},
+        {8.0f, 8.0f, 3.4f},
+        {8.0f, 12.0f, 3.4f},
+        {8.0f, 15.0f, 2.6f},
+        {8.0f, 18.0f, 1.4f},
+        {8.0f, 20.0f, 0.5f},
+        {8.0f, 22.0f, -0.35f},
+        {8.0f, 25.0f, -0.35f},
+    }};
+
+    Position local;
+    building->GetPositionOffsetTo(unit->GetPosition(), local);
+    auto const& route = driving ? road : stairs;
+    auto const start = std::min_element(route.begin(), route.end(), [&local](Position const& a, Position const& b)
+                                        { return local.GetExactDist(a) < local.GetExactDist(b); });
+    if (local.GetExactDist(*start) > 3.5f)
+        return !driving && Advance(unit, building->GetPositionWithOffset(route.front()));
+
+    Map* map = unit->GetMap();
+    uint32 const phase = unit->GetPhaseMask();
+    Movement::PointsArray path = {{unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ()}};
+    for (auto it = start; it != route.end(); ++it)
+    {
+        Position const point = building->GetPositionWithOffset(*it);
+        float const x = point.GetPositionX();
+        float const y = point.GetPositionY();
+        float const z = map->GetHeight(phase, x, y, point.GetPositionZ() + 0.6f, true, 2.0f);
+        if (std::abs(z - point.GetPositionZ()) > 0.85f)
+            return false;
+
+        auto const& prev = path.back();
+        if (!map->isInLineOfSight(prev.x, prev.y, prev.z + 1.4f, x, y, z + 1.4f, phase, LINEOFSIGHT_ALL_CHECKS,
+                                  VMAP::ModelIgnoreFlags::Nothing))
+            return false;
+
+        if ((G3D::Vector3(x, y, z) - prev).length() > 0.4f)
+            path.emplace_back(x, y, z);
+    }
+    if (path.size() < 2)
+        return false;
+
+    unit->GetMotionMaster()->MoveSplinePath(&path, FORCED_MOVEMENT_RUN);
+    return true;
+}
+
 // Only one volunteer per team can be on the way to an engineer or waiting for a summon.
 // An order expires if combat interrupts the trip or the workshop changes hands.
 bool BuildVehicle(Player* player, Fleet const& fleet, time_t now)
@@ -463,23 +538,24 @@ bool BuildVehicle(Player* player, Fleet const& fleet, time_t now)
     if (order.builder.IsEmpty())
         order = {player->GetGUID(), engineer->GetGUID(), now + 24, now};
 
-    if (!player->IsWithinDistInMap(engineer, INTERACTION_DISTANCE - 1.0f) || !player->IsWithinLOSInMap(engineer))
-    {
-        if (player->isMoving())
-            return true;
-        if (Advance(player, engineer->GetPosition()))
-            return true;
-
-        order = {};
-        order.next = now + 3;
-        return false;
-    }
-
     if (player->IsMounted())
     {
         WorldPacket cancel(CMSG_CANCEL_MOUNT_AURA);
         player->GetSession()->HandleCancelMountAuraOpcode(cancel);
         return true;
+    }
+
+    if (player->GetExactDist(engineer) > INTERACTION_DISTANCE - 1.0f || !player->IsWithinLOSInMap(engineer))
+    {
+        if (player->isMoving())
+            return true;
+        if (GameObject* workshop = WorkshopNear(engineer))
+            if (FollowRamp(player, workshop, false))
+                return true;
+
+        order = {};
+        order.next = now + 3;
+        return false;
     }
 
     player->GetMotionMaster()->Clear();
@@ -508,11 +584,31 @@ void DriveToWorkshop(Player* player, time_t now)
             return;
     }
 
+    time_t& retry = war.nextMove[player->GetGUID()];
+    if (now < retry)
+        return;
+
+    retry = now + 2;
+    if (GameObject* workshop = WorkshopNear(base))
+    {
+        Position local;
+        workshop->GetPositionOffsetTo(base->GetPosition(), local);
+        if (std::abs(local.GetPositionX() - 8.0f) < 4.0f && local.GetPositionY() >= -3.0f &&
+            local.GetPositionY() < 22.0f)
+        {
+            // The construction spell spawns the vehicle on the control arms above the loading bay.
+            if (local.GetPositionZ() > 4.5f)
+                base->GetMotionMaster()->MoveFall();
+            else
+                FollowRamp(base, workshop, true);
+            return;
+        }
+    }
+
     auto const flag =
         std::min_element(WorkshopFlags.begin(), WorkshopFlags.end(), [base](Position const& a, Position const& b)
                          { return base->GetExactDist2d(a) < base->GetExactDist2d(b); });
-    time_t& retry = war.nextMove[player->GetGUID()];
-    if (now >= retry && base->GetExactDist2d(*flag) > 12.0f)
+    if (base->GetExactDist2d(*flag) > 12.0f)
         retry = now + (Advance(base, *flag) ? 2 : 6);
 }
 
