@@ -46,6 +46,7 @@
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "WorldStatePackets.h"
 
 namespace
 {
@@ -96,6 +97,7 @@ struct War
     std::array<WorkshopOrder, PVP_TEAMS_COUNT> orders{};
     std::array<std::map<ObjectGuid, time_t>, PVP_TEAMS_COUNT> vehicles;
     std::array<ObjectGuid, 2> doors{};
+    std::array<bool, WG_MAX_ATTACKTOWERS> lost{};
 };
 
 uint32 targetPerTeam = 0;
@@ -777,7 +779,7 @@ Creature* SiegeThreat(Battlefield& field, Player* player, Unit* weapon, float ra
     return best;
 }
 
-void DefendWorkshop(Battlefield& field, Player* player, GameObject* door)
+void FireVehicleWeapon(Battlefield& field, Player* player, GameObject* door)
 {
     Unit* vehicle = player->GetVehicleBase();
     if (!vehicle || !vehicle->IsCreature() || !vehicle->IsAlive() || vehicle->isMoving() ||
@@ -817,7 +819,7 @@ void DefendWorkshop(Battlefield& field, Player* player, GameObject* door)
         return;
 
     PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
-    if (door && spell != plagueBarrel && vehicle->InSamePhase(door))
+    if (door && (spell != plagueBarrel || field.GetDefenderTeam() == player->GetTeamId()) && vehicle->InSamePhase(door))
     {
         float const range = vehicle->GetExactDist2d(door);
         if (spell == ram ? range < 14.0f : (range > 10.0f && range < 55.0f))
@@ -877,7 +879,63 @@ bool GetBridgeApproach(Unit* unit, Position& next)
     return true;
 }
 
-void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObject* objective)
+struct TowerRoute
+{
+    uint32 entry;
+    int32 worldState;
+    Position aim;
+    Position approach;
+};
+
+std::array<TowerRoute, WG_MAX_ATTACKTOWERS> const SouthernTowers = {{
+    {GO_WINTERGRASP_SHADOWSIGHT_TOWER, 3704, {4557.0f, 3588.0f, 395.42f}, {4559.91f, 3536.51f, 380.17f}},
+    {GO_WINTERGRASP_WINTER_S_EDGE_TOWER, 3705, {4434.0f, 2822.5f, 406.01f}, {4452.86f, 2808.87f, 402.6f}},
+    {GO_WINTERGRASP_FLAMEWATCH_TOWER, 3706, {4461.0f, 1980.0f, 434.63f}, {4463.83f, 2015.18f, 430.30f}},
+}};
+
+// Read the map icons only after a tower falls. A vehicle resolves its target in its own grid.
+struct Counterattack
+{
+    std::array<bool, WG_MAX_ATTACKTOWERS> assigned{};
+
+    void Refresh(BattlefieldWG& field)
+    {
+        uint32 const fallen = field.GetData(BATTLEFIELD_WG_DATA_BROKEN_TOWER_ATT);
+        if (fallen == uint32(std::count(war.lost.begin(), war.lost.end(), true)))
+            return;
+
+        WorldPackets::WorldState::InitWorldStates packet;
+        field.FillInitialWorldStates(packet);
+        for (auto const& state : packet.Worldstates)
+            for (std::size_t i = 0; i < SouthernTowers.size(); ++i)
+                if (state.VariableID == SouthernTowers[i].worldState)
+                    war.lost[i] = state.Value == BATTLEFIELD_WG_OBJECTSTATE_ALLIANCE_DESTROY ||
+                                  state.Value == BATTLEFIELD_WG_OBJECTSTATE_HORDE_DESTROY;
+    }
+
+    TowerRoute const* Assign(Unit* base)
+    {
+        if (!base || (base->GetEntry() != NPC_WINTERGRASP_CATAPULT && base->GetEntry() != NPC_WINTERGRASP_DEMOLISHER))
+            return nullptr;
+
+        std::size_t best = SouthernTowers.size();
+        for (std::size_t i = 0; i < SouthernTowers.size(); ++i)
+        {
+            if (war.lost[i] || assigned[i])
+                continue;
+            if (best == SouthernTowers.size() ||
+                base->GetExactDist2d(SouthernTowers[i].aim) < base->GetExactDist2d(SouthernTowers[best].aim))
+                best = i;
+        }
+        if (best == SouthernTowers.size())
+            return nullptr;
+
+        assigned[best] = true;
+        return &SouthernTowers[best];
+    }
+};
+
+void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObject* objective, TowerRoute const* tower)
 {
     Unit* base = player->GetVehicleBase();
     if (!base || !base->IsAlive() || base->isMoving() || base->IsRooted() ||
@@ -943,6 +1001,17 @@ void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObje
                 retry = now + 6;
             return;
         }
+
+    if (tower)
+    {
+        if (base->GetExactDist2d(tower->aim) > 4.0f)
+        {
+            Position const& next = base->GetExactDist2d(tower->aim) > 65.0f ? tower->approach : tower->aim;
+            if (!Advance(base, next))
+                retry = now + 6;
+        }
+        return;
+    }
 
     if (objective && base->GetEntry() != NPC_WINTERGRASP_CATAPULT)
     {
@@ -1236,6 +1305,9 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
         GameObject* objective = defending ? nullptr : keep;
         bool const unlocked = objective && objective->GetEntry() == GO_WINTERGRASP_TITAN_S_RELIC;
         GameObject* door = unlocked ? nullptr : objective;
+        Counterattack counter;
+        if (coverBridge)
+            counter.Refresh(*static_cast<BattlefieldWG*>(field));
         uint32 runners = unlocked ? uint32(volunteers.size()) : uint32(volunteers.size() / 3);
         for (uint32 slot = 0; slot < volunteers.size(); ++slot)
         {
@@ -1261,8 +1333,19 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
                     player->GetSession()->HandleRequestVehicleExit(exit);
                     continue;
                 }
-                DriveVehicle(*field, player, now, objective);
-                DefendWorkshop(*field, player, door);
+                Unit* base = player->GetVehicleBase();
+                TowerRoute const* tower =
+                    coverBridge && player->GetVehicle()->GetPassenger(0) == player ? counter.Assign(base) : nullptr;
+                GameObject* target = door;
+                if (tower && base && base->GetExactDist2d(tower->aim) < 24.0f)
+                {
+                    target = base->FindNearestGameObject(tower->entry, 75.0f, true);
+                    if (target && (!target->IsDestructibleBuilding() ||
+                                   target->GetDestructibleState() == GO_DESTRUCTIBLE_DESTROYED))
+                        target = nullptr;
+                }
+                DriveVehicle(*field, player, now, objective, tower);
+                FireVehicleWeapon(*field, player, target);
                 continue;
             }
             if (objective && objective->GetEntry() != SouthGate && runners && (unlocked || order.builder != guid))
