@@ -664,7 +664,14 @@ static Position EntranceApproach(Player* ghost, ReturnRoute& route, AreaTrigger 
                                       {3642.0f, 2038.8f, 2.1f}};
     static Position const prison[] = {{5751.5f, 605.6f, 649.9f}, {5747.7f, 570.6f, 651.8f}, {5725.6f, 544.4f, 653.1f},
                                       {5705.2f, 520.4f, 651.6f}, {5695.3f, 506.4f, 652.9f}, {5678.8f, 485.0f, 652.5f}};
+    // Both returning mages followed the lower road. The upper terrain seam strands a wisp in place.
+    static Position const stone[] = {{9012.8f, -1160.1f, 1059.3f}, {9004.0f, -1153.5f, 1059.0f},
+                                     {8996.0f, -1146.4f, 1057.0f}, {8990.2f, -1127.0f, 1051.8f},
+                                     {8985.4f, -1105.9f, 1047.6f}, {8955.2f, -1074.2f, 1045.4f},
+                                     {8927.0f, -1041.6f, 1041.5f}, {8925.0f, -1008.9f, 1039.6f}};
     std::span<Position const> approach;
+    if (route.Portal == 5010)
+        approach = stone;
     if (route.Portal == 5215)
         approach = cavern;
     if (route.Portal == 5209)
