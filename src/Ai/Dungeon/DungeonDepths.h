@@ -23,8 +23,12 @@ inline std::span<Landmark const> Route(uint32 mapId)
         {1280.5f, 95.7f, 33.6f},
         {1264.8f, 53.3f, 33.6f},
         {1262.0f, -26.9f, 33.5f, 28586},
+        // Bjarngrim patrols. Clear the Stormforged pack at the corner even after an early kill.
+        {1262.0f, -26.9f, 33.5f},
+        {1280.7f, -31.1f, 33.5f},
         // The forge has two floors. Cross the lower hall and climb the far ramp to Volkhan.
         {1309.5f, -28.5f, 39.1f},
+        {1320.5f, -33.4f, 40.2f},
         {1332.0f, -55.2f, 37.2f},
         {1332.1f, -88.2f, 25.5f},
         {1338.1f, -126.2f, 23.4f},
@@ -73,6 +77,9 @@ inline std::span<Landmark const> Route(uint32 mapId)
         {521.5f, 739.8f, 796.7f},
         {540.4f, 741.6f, 786.8f},
         {546.4f, 715.0f, 777.2f},
+        // Approach Silthik from the entrance side before crossing the other two formations.
+        {544.0f, 693.3f, 775.6f},
+        {546.0f, 679.9f, 774.6f},
         {522.7f, 672.0f, 776.1f},
         {529.6f, 646.2f, 777.4f, 28684},
         {524.6f, 597.1f, 777.4f},
