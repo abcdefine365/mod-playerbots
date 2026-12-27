@@ -402,6 +402,14 @@ void FlyTo(Unit* drake, Position const& stop)
             point.Relocate(opening.GetPositionX(), opening.GetPositionY(), cruise);
         else if (killed >= 6 && killed <= 10 && !SelectSpireLeg(drake, point))
             return;
+
+        // After a wipe the party can return from the entrance while Urom is on the opposite
+        // side. Keep the normal approach when visible, including the final descent into the tower.
+        if (instance && instance->GetData(Varos) == DONE && instance->GetData(Urom) != DONE &&
+            std::abs(drake->GetPositionZ() - cruise) < 3.0f && point.GetPositionZ() == cruise &&
+            !drake->IsWithinLOS(point.GetPositionX(), point.GetPositionY(), cruise + 1.0f) &&
+            !SelectSpireLeg(drake, point))
+            return;
     }
 
     DungeonMount::Approach(drake, point);
