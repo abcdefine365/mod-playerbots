@@ -101,9 +101,29 @@ bool Available(GameObject* object)
 
 bool AdvanceSkadiGauntletAction::isUseful()
 {
-    if (!SkadiGauntletTrigger::ActiveGrauf(bot) || !PlayerbotAI::IsTank(bot) || bot->isMoving() ||
-        bot->GetPositionX() >= GauntletEnd - 2.0f || !botAI->CanMove() || GuidedTank(bot) != bot)
+    if (!SkadiGauntletTrigger::ActiveGrauf(bot) || bot->isMoving() || bot->IsNonMeleeSpellCast(false) ||
+        bot->GetPositionX() >= GauntletEnd - 2.0f || !botAI->CanMove())
         return false;
+
+    Player* tank = GuidedTank(bot);
+    if (!tank || tank->GetPositionX() < 315.0f || tank->GetPositionY() > -480.0f)
+        return false;
+
+    if (tank != bot)
+        return tank->GetPositionX() - bot->GetPositionX() > 12.0f;
+
+    // Adds can pin the back line at the entrance while a charging tank outruns every heal.
+    // Leave enough room for the next ten-yard step and a short lateral dodge.
+    for (auto const& slot : tank->GetGroup()->GetMemberSlots())
+    {
+        Player* member = ObjectAccessor::GetPlayer(*tank, slot.guid);
+        if (!member || !member->IsAlive())
+            continue;
+        bool const healer =
+            tank->GetGroup()->isLFGGroup() ? (slot.roles & lfg::PLAYER_ROLE_HEALER) != 0 : PlayerbotAI::IsHeal(member);
+        if (healer && (tank->GetExactDist(member) > 21.0f || !tank->IsWithinLOSInMap(member)))
+            return false;
+    }
 
     Unit* target = AI_VALUE(Unit*, "current target");
     return !target || !target->IsAlive() || target->GetEntry() == 26693 || target->GetEntry() == 26893 ||
