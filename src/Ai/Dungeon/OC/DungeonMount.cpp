@@ -292,12 +292,12 @@ bool StepOffPortalRim(PlayerbotAI* ai)
     return true;
 }
 
-bool CrossNexusPortal(PlayerbotAI* ai, Player* tank)
+bool CrossNexusPortal(PlayerbotAI* ai, Player* tank, bool returning = false)
 {
     // The entrance orb goes back outside. The far end of the eastern ring has the portal to Drakos.
     constexpr uint32 nexusPortal = 189985;
     Position const approach(1048.0f, 1106.0f, 361.07f);
-    if (!OnDrakosPlatform(tank) && tank->GetExactDist(approach) > 15.0f)
+    if (!returning && !OnDrakosPlatform(tank) && tank->GetExactDist(approach) > 15.0f)
         return false;
 
     Player* bot = ai->GetBot();
@@ -313,8 +313,11 @@ bool CrossNexusPortal(PlayerbotAI* ai, Player* tank)
     if (OnDrakosPlatform(bot))
         return !arrived;
 
-    if (bot->GetExactDist(approach) > 55.0f || bot->IsBeingTeleported() || bot->IsNonMeleeSpellCast(false))
+    if (bot->IsBeingTeleported() || bot->IsNonMeleeSpellCast(false))
         return false;
+
+    if (bot->GetExactDist(approach) > 55.0f)
+        return returning && DungeonGuide::WalkStep(bot, approach);
 
     GameObject* portal = bot->FindNearestGameObject(nexusPortal, 55.0f);
     if (!portal || !portal->isSpawned())
@@ -340,6 +343,12 @@ bool GuideDrakes(PlayerbotAI* ai, Player* tank, InstanceScript* instance)
     Player* bot = ai->GetBot();
     if (instance->GetData(Drakos) != DONE)
         return instance->GetData(Drakos) != IN_PROGRESS && (StepOffPortalRim(ai) || CrossNexusPortal(ai, tank));
+
+    // A released member can return to the entrance after the party has already killed Drakos.
+    // The essence vendors on his platform are out of reach from the lower ring.
+    if (!bot->GetVehicle() && !OnDrakosPlatform(bot) && std::abs(bot->GetPositionZ() - 361.0f) < 10.0f &&
+        !bot->HasItemCount(Amber.item, 1) && !bot->HasItemCount(Emerald.item, 1) && !bot->HasItemCount(Ruby.item, 1))
+        return StepOffPortalRim(ai) || CrossNexusPortal(ai, tank, true);
 
     if (instance->GetData(Eregos) == DONE && DungeonMount::Riding(bot))
     {
