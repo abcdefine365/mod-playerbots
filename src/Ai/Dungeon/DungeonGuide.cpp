@@ -79,8 +79,12 @@ constexpr Landmark KeepRoute[] = {
 
 std::span<Landmark const> Route(Player* player)
 {
-    static constexpr Landmark pit[] = {
-        {712.1f, -215.7f, 527.1f, 36494}, {852.8f, 123.5f, 510.0f, 36476}, {1006.9f, 179.0f, 628.2f, 36658}};
+    // Clear the western patrols before Ick. Pursuit and Explosive Barrage can send the party
+    // through both of these camps even when the direct approach to the boss looks clear.
+    static constexpr Landmark pit[] = {{712.1f, -215.7f, 527.1f, 36494}, {805.9f, 73.9f, 510.0f},
+                                       {777.2f, 88.1f, 512.5f},          {790.2f, 132.3f, 509.7f},
+                                       {818.5f, 115.0f, 509.5f},         {852.8f, 123.5f, 510.0f, 36476},
+                                       {1006.9f, 179.0f, 628.2f, 36658}};
     static constexpr Landmark halls[] = {{5236.7f, 1929.9f, 707.8f, 36954}};
     if (player->GetMapId() == 658)
         return pit;
@@ -305,10 +309,12 @@ Unit* Target(Player* tank, Position const& next)
         if (!Eligible(tank, unit))
             continue;
 
+        // A Plagueborn Horror can wander fifteen yards behind the current waypoint.
+        bool const horror = tank->GetMapId() == MAP_PIT_OF_SARON && unit->GetEntry() == 36879;
         float distance = tank->GetDistance(unit);
         if (unit->IsInCombat())
             distance -= SearchRange;
-        else if (unit->GetEntry() != 27641 && distance > 12.0f &&
+        else if (!horror && unit->GetEntry() != 27641 && distance > 12.0f &&
                  unit->GetExactDist(next) > tank->GetExactDist(next) + 3.0f)
             continue;
 
