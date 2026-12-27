@@ -36,6 +36,7 @@
 #include "PlayerbotAI.h"
 #include "PlayerbotAIConfig.h"
 #include "Playerbots.h"
+#include "PositionValue.h"
 #include "RandomPlayerbotMgr.h"
 #include "ScriptedGossip.h"
 #include "SpellHistory.h"
@@ -53,6 +54,8 @@ constexpr uint32 DefaultReserve = 20;
 constexpr uint32 OpeningSeconds = 30;
 constexpr uint32 TravelSeconds = 15;
 constexpr uint32 RetrySeconds = 60;
+constexpr uint32 SouthGate = 190375;
+constexpr uint32 RelicDoor = 191810;
 
 struct Recruiter
 {
@@ -91,6 +94,7 @@ struct War
     std::map<ObjectGuid, time_t> nextMove;
     std::array<WorkshopOrder, PVP_TEAMS_COUNT> orders{};
     std::array<std::map<ObjectGuid, time_t>, PVP_TEAMS_COUNT> vehicles;
+    std::array<ObjectGuid, 2> doors{};
 };
 
 uint32 targetPerTeam = 0;
@@ -696,7 +700,35 @@ ObjectGuid StaffVehicle(TeamId team, std::vector<ObjectGuid> const& volunteers, 
     return {};
 }
 
-void DefendWorkshop(Battlefield& field, Player* player)
+// The middle arch is open. Use the live gates on either side of it, in order.
+// Resolve the shared route once per update. No object pointer survives the update.
+GameObject* SiegeObjective(BattlefieldWG& field)
+{
+    GameObject* relic = field.GetRelic();
+    if (!relic || !relic->IsInWorld())
+        return nullptr;
+
+    constexpr std::array<uint32, 2> entries = {SouthGate, RelicDoor};
+    for (std::size_t i = 0; i < entries.size(); ++i)
+    {
+        ObjectGuid& guid = war.doors[i];
+        GameObject* door = guid.IsEmpty() ? nullptr : relic->GetMap()->GetGameObject(guid);
+        if (!door)
+        {
+            door = relic->FindNearestGameObject(entries[i], 310.0f, true);
+            if (!door)
+                return nullptr;
+            guid = door->GetGUID();
+        }
+        if (!door->IsInWorld() || !door->isSpawned() || !door->IsDestructibleBuilding())
+            return nullptr;
+        if (door->GetDestructibleState() != GO_DESTRUCTIBLE_DESTROYED)
+            return door;
+    }
+    return nullptr;
+}
+
+void DefendWorkshop(Battlefield& field, Player* player, GameObject* door)
 {
     Unit* vehicle = player->GetVehicleBase();
     if (!vehicle || !vehicle->IsCreature() || !vehicle->IsAlive() || vehicle->isMoving() ||
@@ -731,6 +763,23 @@ void DefendWorkshop(Battlefield& field, Player* player)
     if (!vehicle->HasSpell(spell) || vehicle->GetSpellHistory()->HasCooldown(spell))
         return;
 
+    PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
+    if (door && spell != plagueBarrel && vehicle->InSamePhase(door))
+    {
+        float const range = vehicle->GetExactDist2d(door);
+        if (spell == ram ? range < 14.0f : (range > 10.0f && range < 55.0f))
+        {
+            // Share the normal vehicle spell checks. Do not leave a goal for an unrelated cast.
+            auto& siege = ai->GetAiObjectContext()->GetValue<PositionMap&>("position")->Get()["bg siege"];
+            PositionInfo const saved = siege;
+            siege.Set(door->GetPositionX(), door->GetPositionY(), door->GetPositionZ(), player->GetMapId());
+            if (ai->CanCastVehicleSpell(spell, nullptr))
+                ai->CastVehicleSpell(spell, nullptr);
+            siege = saved;
+            return;
+        }
+    }
+
     // Let the vehicle's local grid and the ordinary spell path enforce detection, range and trajectory.
     Unit* target = vehicle->ToCreature()->SelectNearestTarget(spell == ram ? 7.0f : 45.0f, true);
     if (!target || !target->IsPlayer() || !field.IsPlayerInBattlefield(target->GetGUID()) ||
@@ -738,7 +787,6 @@ void DefendWorkshop(Battlefield& field, Player* player)
         !vehicle->IsWithinLOSInMap(target))
         return;
 
-    PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
     if (ai->CanCastVehicleSpell(spell, target))
         ai->CastVehicleSpell(spell, target);
 }
@@ -750,7 +798,7 @@ bool InKeepCourtyard(Unit const* unit)
     return x >= 5286.0f && x < 5405.0f && y > 2634.0f && y < 3040.0f;
 }
 
-void DriveToWorkshop(Battlefield const& field, Player* player, time_t now)
+void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObject* door)
 {
     Unit* base = player->GetVehicleBase();
     if (!base || !base->IsAlive() || base->isMoving() || base->IsRooted() ||
@@ -816,6 +864,17 @@ void DriveToWorkshop(Battlefield const& field, Player* player, time_t now)
                 retry = now + 6;
             return;
         }
+
+    if (door && base->GetEntry() != NPC_WINTERGRASP_CATAPULT)
+    {
+        bool const ranged = base->GetEntry() == NPC_WINTERGRASP_DEMOLISHER;
+        float const x = door->GetPositionX() - (ranged ? 35.0f : 9.0f);
+        float const y = door->GetPositionY();
+        Position const aim(x, y, door->GetEntry() == SouthGate ? 409.1f : (ranged ? 409.3f : 418.7f));
+        if (base->GetExactDist2d(aim) > (ranged ? 4.0f : 1.5f))
+            retry = now + (Advance(base, aim) ? 2 : 6);
+        return;
+    }
 
     auto const flag =
         std::min_element(WorkshopFlags.begin(), WorkshopFlags.end(), [base](Position const& a, Position const& b)
@@ -978,6 +1037,9 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
             order = {};
         ObjectGuid const crew =
             !waiting && war.leaving.empty() ? StaffVehicle(team, volunteers, now) : ObjectGuid::Empty;
+        GameObject* door = field->GetAttackerTeam() == team && (fleet.demolishers || fleet.engines)
+                               ? SiegeObjective(*static_cast<BattlefieldWG*>(field))
+                               : nullptr;
         for (uint32 slot = 0; slot < volunteers.size(); ++slot)
         {
             ObjectGuid const guid = volunteers[slot];
@@ -995,8 +1057,8 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
 
             if (player->GetVehicle())
             {
-                DriveToWorkshop(*field, player, now);
-                DefendWorkshop(*field, player);
+                DriveVehicle(*field, player, now, door);
+                DefendWorkshop(*field, player, door);
                 continue;
             }
             if (production && BuildVehicle(player, fleet, now))
