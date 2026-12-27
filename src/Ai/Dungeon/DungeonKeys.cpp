@@ -592,7 +592,10 @@ bool RejoinPinnacle(PlayerbotAI* ai, Player* tank)
         return false;
 
     InstanceScript* instance = bot->GetInstanceScript();
-    if (!instance || instance->GetData(3) == DONE || (instance->GetData(0) != DONE && tank->GetPositionY() > -305.0f))
+    // The entrance hall and Svala's altar overlap in Y. A patrol can separate the group
+    // before the tank has left the entrance. Never send a straggler ahead to the altar.
+    if (!instance || instance->GetData(3) == DONE ||
+        (instance->GetData(0) != DONE && (tank->GetPositionX() > 420.0f || tank->GetPositionY() > -305.0f)))
         return false;
 
     return PinnacleDetour(bot);
