@@ -773,7 +773,8 @@ Creature* SiegeThreat(Battlefield& field, Player* player, Unit* weapon, float ra
             continue;
 
         float const distance = weapon->GetExactDist(base);
-        if (distance < 11.0f || distance > range || !player->CanSeeOrDetect(base) || !weapon->IsWithinLOSInMap(base))
+        if ((!weapon->IsPlayer() && distance < 11.0f) || distance > range || !player->CanSeeOrDetect(base) ||
+            !weapon->IsWithinLOSInMap(base))
             continue;
         best = base;
         range = distance;
@@ -1097,6 +1098,14 @@ enum class Duty
     Guard
 };
 
+// Use the normal infantry attack path for a vehicle with an enemy driver.
+class GuardAttack final : public AttackEnemyPlayerAction
+{
+public:
+    using AttackAction::Attack;
+    using AttackEnemyPlayerAction::AttackEnemyPlayerAction;
+};
+
 void Contest(Battlefield& field, Player* player, Position const& flag, time_t now, Duty duty = Duty::Workshop)
 {
     PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
@@ -1105,7 +1114,13 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
         return;
 
     // The normal AI cache already restricts candidates to the local grid. Never scan the opposing roster.
-    AttackEnemyPlayerAction engage(ai);
+    GuardAttack engage(ai);
+    if (duty == Duty::Guard && player->GetExactDist2d(flag) < 45.0f && now % 3 == player->GetGUID().GetCounter() % 3 &&
+        engage.isUseful())
+        if (Creature* threat = SiegeThreat(field, player, player, 32.0f))
+            if (engage.Attack(threat))
+                return;
+
     Unit* target = engage.GetTarget();
     if (target && target->IsPlayer() && field.IsPlayerInBattlefield(target->GetGUID()) &&
         player->IsWithinDistInMap(target, 32.0f) && player->CanSeeOrDetect(target) && engage.isUseful() &&
