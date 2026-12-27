@@ -1253,8 +1253,11 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
         Position road;
         if (defending && !guard && flag.GetPositionX() > 4800.0f && LeaveWesternBank(player, road))
             retry = now + (Advance(player, road) ? 2 : 6);
+        // A fight on the ridge can interrupt the descent and leave a volunteer behind the workshop.
+        // Rejoin the bend on its north side before approaching the ramp again.
+        else if (defending && x > 5408.0f && x < 5440.0f && y > 2700.0f && y < 2740.0f)
+            retry = now + (Advance(player, Position(5430.57f, 2756.51f, 417.84f)) ? 2 : 6);
         // Follow the east workshop road from the high graveyard, even for a westbound volunteer.
-        // The direct descent into the courtyard ends against the back of the workshop.
         else if (defending && x > 5410.0f && y < 2960.0f && player->GetPositionZ() > 410.0f)
             retry = now + (Advance(player, WorkshopFlags[0]) ? 2 : 6);
         else if (duty == Duty::Guard && player->GetPositionZ() > 410.0f && x > 5144.0f && x < 5175.0f && y > 2815.0f &&
