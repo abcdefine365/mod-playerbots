@@ -24,6 +24,7 @@ public:
     bool Execute(Event event) override;
     static void UpdatePassage(PlayerbotAI* ai);
     static bool KeepPassage(Player* player);
+    static bool IsReinforcing(Player* player);
     static ObjectGuid GetEscort(Player* player);
 
 private:

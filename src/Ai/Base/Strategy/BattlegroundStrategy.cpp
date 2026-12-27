@@ -39,7 +39,16 @@ public:
 
         ObjectGuid guid;
         if (bg->ToBattlegroundSA())
+        {
+            // Spare riders should pass the old fight instead of opening a new one behind the column.
+            if (StrandAction::IsReinforcing(bot))
+            {
+                Unit* enemy = action->GetTarget();
+                if (enemy && enemy->GetVictim() != bot && !bot->IsWithinDistInMap(enemy, 8.0f))
+                    return 0.0f;
+            }
             guid = StrandAction::GetEscort(bot);
+        }
         else if (bg->ToBattlegroundIC())
             guid = IsleSiege::GetGroundStatus(bot).escort;
         if (!guid)
