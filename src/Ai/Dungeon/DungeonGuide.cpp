@@ -1121,6 +1121,9 @@ bool Update(PlayerbotAI* ai)
     if (state.Control == Mode::Waiting || state.Control == Mode::Follow)
         return false;
 
+    if (state.Control == Mode::Blocked && !state.Human)
+        return true;
+
     if (state.Control == Mode::Paused || state.Control == Mode::Blocked || state.BossWait)
         return bot == tank;
 
@@ -1201,8 +1204,36 @@ bool Update(PlayerbotAI* ai)
                     return true;
         }
 
-        if (!bot->GetVehicle() && (bot->GetExactDist(tank) > 4.0f || !bot->IsWithinLOSInMap(tank)))
-            Walk(bot, tank->GetPosition());
+        State& follower = Progress(ai);
+        bool const separated = !bot->GetVehicle() && (!bot->IsWithinDistInMap(tank, GatherRadius) ||
+                                                      !tank->IsWithinLOSInMap(bot) || !bot->IsWithinLOSInMap(tank));
+        if (!separated)
+            follower.Attempts = 0;
+        if (!bot->GetVehicle() && (bot->GetExactDist(tank) > 4.0f || separated))
+        {
+            // Several failed path probes against the same ledge must not keep an entire party waiting forever.
+            // Count only consecutive failures while the tank is stationary and the party is out of combat.
+            uint32 const now = getMSTime();
+            if (separated && follower.Attempts && getMSTimeDiff(follower.NextCheck, now) < 4 * IN_MILLISECONDS)
+                return true;
+
+            if (Walk(bot, tank->GetPosition()) || !separated || tank->isMoving() || state.Control != Mode::Active ||
+                state.Request)
+                follower.Attempts = 0;
+            else
+            {
+                if (getMSTimeDiff(follower.NextCheck, now) > 8 * IN_MILLISECONDS)
+                    follower.Attempts = 0;
+                follower.NextCheck = now;
+                if (++follower.Attempts >= MaxAttempts)
+                {
+                    follower.Attempts = 0;
+                    state.Control = Mode::Blocked;
+                    Notify(driver, "dungeon_guide_regroup",
+                           "A party member cannot reach me. Use guide follow to regroup or guide resume to retry.");
+                }
+            }
+        }
         else if ((bot == party.Healer && bot->GetPowerPct(POWER_MANA) < MinMana) || bot->GetHealthPct() < 65.0f)
             return false;
 
