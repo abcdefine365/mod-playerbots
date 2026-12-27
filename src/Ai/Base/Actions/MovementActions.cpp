@@ -57,6 +57,14 @@ bool VerticalStep(G3D::Vector3 const& from, G3D::Vector3 const& to)
     return dz > 6.0f && dz > 6.0f + std::hypot(to.x - from.x, to.y - from.y);
 }
 
+// A short retreat on the Animator platform can project onto inaccessible terrain under the deck.
+bool BelowForgeDeck(Player* player, G3D::Vector3 const& goal)
+{
+    return player->GetMapId() == 632 && player->GetPositionZ() > 667.0f && goal.z < 666.0f &&
+           player->GetExactDist(5149.2f, 2344.8f, 668.2f) < 18.0f &&
+           std::hypot(goal.x - 5149.2f, goal.y - 2344.8f) < 14.0f;
+}
+
 bool InvalidGuidePath(Player* player, G3D::Vector3 const& goal, Movement::PointsArray const& points)
 {
     if (!player->GetGroup() || !player->GetMap()->IsDungeon() || !player->IsAlive() || player->GetTransport() ||
@@ -74,7 +82,7 @@ bool InvalidGuidePath(Player* player, G3D::Vector3 const& goal, Movement::Points
         }
         previous = point;
     }
-    if (!invalid && !VerticalStep(previous, goal))
+    if (!invalid && !VerticalStep(previous, goal) && !BelowForgeDeck(player, goal))
         return false;
 
     Player* tank = DungeonGuide::Tank(player);
@@ -313,8 +321,9 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
     else if (exact_waypoint || disableMoveSplinePath || !generatePath)
     {
         bool const pinnacle = bot->GetMapId() == MAP_UTGARDE_PINNACLE;
-        if (pinnacle || (generatePath && bot->GetGroup() && bot->GetMap()->IsDungeon() &&
-                         VerticalStep({bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}, {x, y, z})))
+        if (pinnacle || BelowForgeDeck(bot, {x, y, z}) ||
+            (generatePath && bot->GetGroup() && bot->GetMap()->IsDungeon() &&
+             VerticalStep({bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}, {x, y, z})))
         {
             PathGenerator path(bot);
             if (generatePath)
