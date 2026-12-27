@@ -1087,8 +1087,12 @@ bool Update(PlayerbotAI* ai)
                                           bot->GetMapId() == MAP_HALLS_OF_STONE) &&
                                          bot->GetExactDist(quiet.Leader) > 12.0f &&
                                          !bot->IsWithinLOSInMap(quiet.Leader);
+            // An idle airborne guardian is out of reach on foot. Let the normal flight
+            // strategy remount and defend when the tank is already waiting on a drake.
+            bool const waitingToBoard = bot->GetMapId() == MAP_THE_OCULUS && victim->GetEntry() == 27638 &&
+                                        !bot->GetVehicle() && DungeonMount::Riding(quiet.Leader);
             if (!driver || bot == quiet.Leader || !Current(Progress(driver), quiet) || Progress(driver).Request ||
-                (!separatedHealer && bot->IsWithinLOSInMap(victim) &&
+                (!separatedHealer && !waitingToBoard && bot->IsWithinLOSInMap(victim) &&
                  (bot->GetExactDist(quiet.Leader) <= 35.0f || bot->IsWithinLOSInMap(quiet.Leader))) ||
                 Progress(driver).Control != Mode::Active)
                 return false;
