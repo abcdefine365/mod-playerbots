@@ -40,6 +40,7 @@
 #include "RandomPlayerbotMgr.h"
 #include "ScriptedGossip.h"
 #include "SpellHistory.h"
+#include "SpellMgr.h"
 #include "Vehicle.h"
 #include "WintergraspSeats.h"
 #include "World.h"
@@ -725,6 +726,8 @@ GameObject* SiegeObjective(BattlefieldWG& field)
         if (door->GetDestructibleState() != GO_DESTRUCTIBLE_DESTROYED)
             return door;
     }
+    if (field.CanInteractWithRelic() && !relic->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
+        return relic;
     return nullptr;
 }
 
@@ -922,6 +925,52 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
     }
 }
 
+// Follow the bridge through the south gate. The keep has a second level above the hallway.
+void StormKeep(Battlefield& field, Player* player, GameObject* objective, time_t now)
+{
+    bool const unlocked = objective->GetEntry() == GO_WINTERGRASP_TITAN_S_RELIC;
+    if (player->GetPositionX() < 5130.0f ||
+        (player->GetPositionX() < 5165.0f && std::abs(player->GetPositionY() - 2841.0f) > 12.0f))
+    {
+        Contest(field, player, Position(5145.0f, 2841.0f, 409.1f), now);
+        return;
+    }
+    if (!unlocked || player->GetPositionX() < 5350.0f)
+    {
+        Contest(field, player, Position(5366.0f, 2841.0f, 409.3f), now);
+        return;
+    }
+
+    PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
+    if (player->IsInCombat() || player->GetTransport() || player->IsInFlight() || player->IsNonMeleeSpellCast(false) ||
+        !ai->CanMove() || !player->InSamePhase(objective))
+        return;
+
+    constexpr uint32 openRelic = 6247;
+    SpellInfo const* spell = sSpellMgr->GetSpellInfo(openRelic);
+    time_t& retry = war.nextMove[player->GetGUID()];
+    if (!spell || now < retry)
+        return;
+
+    retry = now + 2;
+    if (!objective->IsAtInteractDistance(player, spell))
+    {
+        if (!player->isMoving())
+            Advance(player, objective->GetPosition());
+        return;
+    }
+
+    if (player->IsMounted())
+    {
+        WorldPacket cancel(CMSG_CANCEL_MOUNT_AURA);
+        player->GetSession()->HandleCancelMountAuraOpcode(cancel);
+        return;
+    }
+    player->GetMotionMaster()->Clear();
+    player->StopMoving();
+    player->CastSpell(objective, openRelic, false);
+}
+
 uint32 ReadCount(char const* name, int32 minimum, int32 fallback)
 {
     int32 const value = sConfigMgr->GetOption<int32>(name, fallback);
@@ -1037,9 +1086,12 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
             order = {};
         ObjectGuid const crew =
             !waiting && war.leaving.empty() ? StaffVehicle(team, volunteers, now) : ObjectGuid::Empty;
-        GameObject* door = field->GetAttackerTeam() == team && (fleet.demolishers || fleet.engines)
-                               ? SiegeObjective(*static_cast<BattlefieldWG*>(field))
-                               : nullptr;
+        GameObject* objective = field->GetAttackerTeam() == team && !volunteers.empty()
+                                    ? SiegeObjective(*static_cast<BattlefieldWG*>(field))
+                                    : nullptr;
+        bool const unlocked = objective && objective->GetEntry() == GO_WINTERGRASP_TITAN_S_RELIC;
+        GameObject* door = unlocked ? nullptr : objective;
+        uint32 runners = unlocked ? uint32(volunteers.size()) : uint32(volunteers.size() / 3);
         for (uint32 slot = 0; slot < volunteers.size(); ++slot)
         {
             ObjectGuid const guid = volunteers[slot];
@@ -1059,6 +1111,14 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
             {
                 DriveVehicle(*field, player, now, door);
                 DefendWorkshop(*field, player, door);
+                continue;
+            }
+            if (objective && objective->GetEntry() != SouthGate && runners && (unlocked || order.builder != guid))
+            {
+                --runners;
+                StormKeep(*field, player, objective, now);
+                if (!field->IsWarTime())
+                    return;
                 continue;
             }
             if (production && BuildVehicle(player, fleet, now))
