@@ -924,6 +924,13 @@ bool GetSiegeApproach(Unit* unit, Position& next)
         return true;
     }
 
+    // Cut south of the bastion. The direct route doubles back along the west wall.
+    if (x >= 4930.0f && x < 5100.0f && y > 3040.0f && y <= 3150.0f)
+    {
+        next.Relocate(5010.0f, 3020.0f, 365.0f);
+        return true;
+    }
+
     // Vehicles from the southwest workshop must clear the ridge above the lake.
     if (x > 4750.0f && x < 4930.0f && y > 2930.0f && y < 3120.0f)
     {
