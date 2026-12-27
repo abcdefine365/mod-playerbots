@@ -5,17 +5,22 @@
  */
 
 #include "Playerbots.h"
+
+#include <mysqld_error.h>
+
+#include <chrono>
+#include <future>
+#include <thread>
+
+#include "AllMapScript.h"
 #include "BattleGroundTactics.h"
 #include "BattlefieldScript.h"
+#include "BuiltInConfig.h"
 #include "Channel.h"
 #include "CheckMountStateAction.h"
 #include "Config.h"
-#include "BuiltInConfig.h"
 #include "DBUpdater.h"
 #include "DatabaseEnv.h"
-#include "PlayerbotsDatabase.h"
-#include <mysqld_error.h>
-#include "AllMapScript.h"
 #include "GatherNodeMgr.h"
 #include "GlobalScript.h"
 #include "GuildTaskMgr.h"
@@ -26,6 +31,7 @@
 #include "PlayerbotGuildMgr.h"
 #include "PlayerbotSpellRepository.h"
 #include "PlayerbotWorldThreadProcessor.h"
+#include "PlayerbotsDatabase.h"
 #include "RandomPlayerbotMgr.h"
 #include "ScriptMgr.h"
 #include "ServerScript.h"
@@ -572,8 +578,46 @@ public:
     void OnShutdown() override
     {
         LOG_INFO("playerbots", "Logging out all bots...");
+        bool const hasBots = sRandomPlayerbotMgr.GetPlayerBotsBegin() != sRandomPlayerbotMgr.GetPlayerBotsEnd();
         sRandomPlayerbotMgr.LogoutAllBots();
         PlayerbotHolder::ClearPendingLogins();
+
+        if (!hasBots && !CharacterDatabase.QueueSize())
+            return;
+
+        // Shutdown later clears online flags synchronously through idx_online. Bot saves update
+        // the same rows by primary key first. On the default single character worker, a FIFO
+        // marker completes after those writes, including the last one already off the queue.
+        // With more workers this only drains the queue, not every in-flight transaction.
+        auto const start = std::chrono::steady_clock::now();
+        auto marker = CharacterDatabase.AsyncQuery("SELECT 1");
+        marker.WithCallback(
+            [](QueryResult result)
+            {
+                if (!result)
+                    LOG_ERROR("playerbots", "Character database shutdown marker failed");
+            });
+        try
+        {
+            while (!marker.InvokeIfReady())
+            {
+                if (std::chrono::steady_clock::now() - start >= std::chrono::seconds(10))
+                {
+                    LOG_ERROR("playerbots", "Character database shutdown marker timed out with {} queued tasks",
+                              CharacterDatabase.QueueSize());
+                    return;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+        }
+        catch (std::future_error const& error)
+        {
+            LOG_ERROR("playerbots", "Character database shutdown marker abandoned: {}", error.what());
+            return;
+        }
+        LOG_INFO(
+            "playerbots", "Character database shutdown marker completed after {} ms",
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
     }
 };
 
