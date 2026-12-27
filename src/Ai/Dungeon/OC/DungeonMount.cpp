@@ -97,6 +97,11 @@ Drake ChooseDrake(Player* bot)
     return Amber;
 }
 
+Position const ConstructLandings[] = {{1071.59f, 1103.8f, 432.963f},
+                                      {1124.4f, 1109.75f, 432.963f},
+                                      {1129.71f, 993.231f, 432.963f},
+                                      {1076.91f, 994.304f, 432.963f}};
+
 Position NextPlatform(Player* tank, InstanceScript* instance)
 {
     if (instance->GetData(Varos) != DONE)
@@ -111,11 +116,7 @@ Position NextPlatform(Player* tank, InstanceScript* instance)
         if (killed < 6)
             return {1018.0f, 1201.0f, 439.515f};
 
-        static Position const ring[] = {{1071.59f, 1103.8f, 432.963f},
-                                        {1124.4f, 1109.75f, 432.963f},
-                                        {1129.71f, 993.231f, 432.963f},
-                                        {1076.91f, 994.304f, 432.963f}};
-        return ring[killed - 6];
+        return ConstructLandings[killed - 6];
     }
 
     if (instance->GetData(Urom) != DONE)
@@ -213,6 +214,9 @@ void FlyTo(Unit* drake, Position const& stop)
         float cruise = stop.GetPositionZ() < 450.0f ? 473.0f : 562.0f;
         cruise = std::max(cruise, stop.GetPositionZ());
         point.m_positionZ = cruise;
+        InstanceScript* instance = drake->GetInstanceScript();
+        uint32 const killed = instance && instance->GetData(Varos) != DONE ? instance->GetData(Constructs) : 0;
+
         // Urom's last platform is inside the spire. Descend outside the wall before entering the opening.
         bool const inner = stop.GetExactDist(uromCoords[3][0], uromCoords[3][1], uromCoords[3][2]) < 8.0f;
         Position const opening(1140.0f, 1115.0f, 518.0f);
@@ -225,19 +229,21 @@ void FlyTo(Unit* drake, Position const& stop)
         {
             point.m_positionX = drake->GetPositionX();
             point.m_positionY = drake->GetPositionY();
+            // A melee chase can leave a rider under an overhang. Return to the last clear landing to climb.
+            if (killed >= 7 && killed <= 10 && drake->GetExactDist(ConstructLandings[killed - 7]) < 30.0f &&
+                !drake->IsWithinLOS(point.GetPositionX(), point.GetPositionY(), cruise + 1.0f))
+            {
+                point = ConstructLandings[killed - 7];
+                point.m_positionZ += 5.0f;
+            }
         }
         else if (inner)
             point.Relocate(opening.GetPositionX(), opening.GetPositionY(), cruise);
-        else if (InstanceScript* instance = drake->GetInstanceScript(); instance && instance->GetData(Varos) != DONE)
-        {
-            // The central spire blocks the flight to the ninth construct and the approach to Varos.
-            // Stay outside its supports at cruising height. Approach checks each leg for line of sight.
-            uint32 const killed = instance->GetData(Constructs);
-            if (killed == 8 && drake->GetPositionY() > 1051.0f)
-                point.Relocate(1205.0f, 1050.0f, cruise);
-            else if (killed == 10 && drake->GetPositionX() < 1139.0f)
-                point.Relocate(1140.0f, 965.0f, cruise);
-        }
+        // The central spire blocks the flight to the ninth construct and the approach to Varos.
+        else if (killed == 8 && drake->GetPositionY() > 1051.0f)
+            point.Relocate(1205.0f, 1050.0f, cruise);
+        else if (killed == 10 && drake->GetPositionX() < 1139.0f)
+            point.Relocate(1140.0f, 965.0f, cruise);
     }
 
     DungeonMount::Approach(drake, point);
