@@ -5,6 +5,8 @@
  */
 
 #include "HoSTriggers.h"
+
+#include "Map.h"
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
 
@@ -22,10 +24,11 @@ bool KrystallusGroundSlamTrigger::IsActive()
         bot->IsNonMeleeSpellCast(false) || bot->isMoving() || bot->GetExactDist(boss) > 30.0f)
         return false;
 
+    float const spacing = bot->GetMap()->IsHeroic() ? 15.0f : 9.0f;
     for (ObjectGuid const guid : AI_VALUE(GuidVector, "group members"))
     {
         Unit* ally = botAI->GetUnit(guid);
-        if (ally && ally != bot && ally->IsAlive() && ally->IsInMap(bot) && bot->GetExactDist(ally) < 9.0f)
+        if (ally && ally != bot && ally->IsAlive() && ally->IsInMap(bot) && bot->GetExactDist2d(ally) < spacing)
             return true;
     }
     return false;
