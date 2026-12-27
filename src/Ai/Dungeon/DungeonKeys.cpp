@@ -109,6 +109,12 @@ constexpr auto GundrakRoute(bool north)
     return path;
 }
 
+bool OnBridge(Player* player)
+{
+    return player->GetPositionX() >= BridgeEntry - 2.0f && player->GetPositionX() < BridgeExit - 0.5f &&
+           std::abs(player->GetPositionY() - BridgeY) <= 4.0f && std::abs(player->GetPositionZ() - 119.4f) <= 3.0f;
+}
+
 bool BridgeOpen(Player* player)
 {
     GameObject* collision = player->FindNearestGameObject(BridgeCollision, 120.0f, true);
@@ -121,8 +127,7 @@ bool CrossBridge(Player* player, float limit)
     float const x = player->GetPositionX();
     float const y = player->GetPositionY();
     float const z = player->GetPositionZ();
-    if (x < BridgeEntry - 2.0f || x >= BridgeExit - 0.5f || std::abs(y - BridgeY) > 4.0f ||
-        std::abs(z - 119.4f) > 3.0f || x >= limit - 0.5f)
+    if (!OnBridge(player) || x >= limit - 0.5f)
         return false;
 
     if (player->isMoving())
@@ -134,9 +139,15 @@ bool CrossBridge(Player* player, float limit)
     Map* map = player->GetMap();
     float const end = std::min({x + 6.0f, limit, BridgeExit});
     float floor = z;
-    for (int i = 1; i <= 6; ++i)
+    // MovePoint and two-point splines ask the static mesh to recalculate the route through the water.
+    // Send the actual validated deck points so a follower taking a shorter step stays on the bridge.
+    int const samples = std::max(2, int(std::ceil(std::hypot(end - x, BridgeY - y))));
+    Movement::PointsArray path;
+    path.reserve(samples + 1);
+    path.emplace_back(x, y, z);
+    for (int i = 1; i <= samples; ++i)
     {
-        float const fraction = float(i) / 6.0f;
+        float const fraction = float(i) / float(samples);
         float const sampleX = x + fraction * (end - x);
         float const sampleY = y + fraction * (BridgeY - y);
         float const height = map->GetHeight(player->GetPhaseMask(), sampleX, sampleY, floor + 2.0f, true, 4.0f);
@@ -144,12 +155,13 @@ bool CrossBridge(Player* player, float limit)
             return false;
 
         floor = height;
+        path.emplace_back(sampleX, sampleY, floor);
     }
 
     if (!player->IsWithinLOS(end, BridgeY, floor + 1.5f))
         return false;
 
-    player->GetMotionMaster()->MovePoint(0, end, BridgeY, floor, FORCED_MOVEMENT_RUN, 0.0f, 0.0f, false);
+    player->GetMotionMaster()->MoveSplinePath(&path, FORCED_MOVEMENT_RUN);
     return true;
 }
 
@@ -538,10 +550,20 @@ bool FollowBridge(PlayerbotAI* ai, Player* tank)
     Player* bot = ai ? ai->GetBot() : nullptr;
     if (!bot || !tank || bot->GetMapId() != MAP_GUNDRAK || !bot->IsInMap(tank) || !bot->GetGroup() ||
         bot->GetGroup() != tank->GetGroup() || bot->IsInCombat() || !ai->CanMove() ||
-        tank->GetPositionX() < BridgeEntry)
+        tank->GetPositionX() < BridgeEntry || !Done(bot, SladRan.Boss) || !Done(bot, Moorabi.Boss) ||
+        !Done(bot, Colossus.Boss))
         return false;
 
-    return CrossBridge(bot, tank->GetPositionX());
+    // Catch up via the west bank before targeting a leader already over the water.
+    if (bot->GetPositionX() < BridgeEntry - 2.0f && bot->GetExactDist(BridgeEntry, BridgeY, 119.4f) < 45.0f)
+        return DungeonGuide::WalkStep(bot, {BridgeEntry, BridgeY, 119.4f});
+
+    if (!OnBridge(bot))
+        return false;
+
+    // Hold on the deck if a sample fails or the tank is waiting for the party.
+    CrossBridge(bot, tank->GetPositionX());
+    return true;
 }
 
 bool UseObject(Player* player, GameObject* object)
