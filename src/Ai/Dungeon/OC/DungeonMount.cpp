@@ -10,6 +10,8 @@
 #include <cmath>
 
 #include "DungeonGuide.h"
+#include "DungeonNav.h"
+#include "GameObject.h"
 #include "GossipDef.h"
 #include "InstanceScript.h"
 #include "MotionMaster.h"
@@ -214,9 +216,60 @@ Creature* DungeonMount::EregosTarget(Player* player)
 
 namespace
 {
+bool OnDrakosPlatform(Player* player)
+{
+    return player->GetPositionX() < 1000.0f && std::abs(player->GetPositionZ() - 360.0f) < 8.0f;
+}
+
+bool CrossNexusPortal(PlayerbotAI* ai, Player* tank)
+{
+    // The entrance orb goes back outside. The far end of the eastern ring has the portal to Drakos.
+    constexpr uint32 nexusPortal = 189985;
+    Position const approach(1048.0f, 1106.0f, 361.07f);
+    if (!OnDrakosPlatform(tank) && tank->GetExactDist(approach) > 15.0f)
+        return false;
+
+    Player* bot = ai->GetBot();
+    bool arrived = true;
+    for (Player* member : ai->GetAllPlayersInGroup())
+    {
+        if (!member || !member->IsAlive() || !member->IsInMap(bot) || member->IsInCombat())
+            return false;
+        if (!OnDrakosPlatform(member))
+            arrived = false;
+    }
+
+    if (OnDrakosPlatform(bot))
+        return !arrived;
+
+    if (bot->GetExactDist(approach) > 55.0f || bot->IsBeingTeleported() || bot->IsNonMeleeSpellCast(false))
+        return false;
+
+    GameObject* portal = bot->FindNearestGameObject(nexusPortal, 55.0f);
+    if (!portal || !portal->isSpawned())
+        return true;
+
+    if (!portal->IsWithinDistInMap(bot, portal->GetInteractionDistance()))
+    {
+        if (!bot->isMoving() && ai->CanMove())
+            DungeonGuide::WalkStep(bot, approach);
+        return true;
+    }
+
+    bot->StopMoving();
+    WorldPacket use(CMSG_GAMEOBJ_USE);
+    use << portal->GetGUID();
+    bot->GetSession()->HandleGameObjectUseOpcode(use);
+    ai->SetNextCheckDelay(1000);
+    return true;
+}
+
 bool GuideDrakes(PlayerbotAI* ai, Player* tank, InstanceScript* instance)
 {
     Player* bot = ai->GetBot();
+    if (instance->GetData(Drakos) != DONE)
+        return instance->GetData(Drakos) != IN_PROGRESS && CrossNexusPortal(ai, tank);
+
     if (instance->GetData(Eregos) == DONE && DungeonMount::Riding(bot))
     {
         // Normal and heroic rewards share the western landing.
