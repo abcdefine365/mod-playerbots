@@ -525,17 +525,31 @@ uint32 EventKey(Player* tank)
 bool IssuePull(PlayerbotAI* ai, State& state, Unit* target, uint32 now)
 {
     bool const boss = target->ToCreature()->IsDungeonBoss();
-    if (boss && !Confirm(ai, state, target->GetEntry()))
+    bool const retry = state.LastPull && state.Request == target->GetGUID();
+    if (boss && !retry && !Confirm(ai, state, target->GetEntry()))
         return true;
 
     if (state.LastPull && getMSTimeDiff(state.LastPull, now) < 5000)
         return true;
 
     ObjectGuid const guid = target->GetGUID();
-    if (!Pull(ai, target))
+    if (retry)
+    {
+        // A class pull can fail after dispatch, for example when a ranged spell is unavailable.
+        Player* tank = ai->GetBot();
+        if (!Eligible(tank, target))
+            return false;
+
+        if (tank->GetDistance(target) > 4.0f)
+            return WalkStep(tank, target->GetPosition());
+
+        if (!Engage(ai).Start(target))
+            return false;
+    }
+    else if (!Pull(ai, target))
         return false;
 
-    // Keep the dispatched GUID only until combat or the next noncombat tick so pause can cancel a pending shot.
+    // The next combat tick confirms engagement and releases the pending target.
     state.LastPull = now;
     state.Request = guid;
     state.Attempts = 0;
@@ -719,7 +733,15 @@ bool Update(PlayerbotAI* ai)
         return false;
     }
 
-    if (bot->IsInCombat() || ai->GetState() != BOT_STATE_NON_COMBAT)
+    if (bot->IsInCombat())
+    {
+        if (PlayerbotAI::IsTank(bot))
+            Progress(ai).Request.Clear();
+
+        return false;
+    }
+
+    if (ai->GetState() != BOT_STATE_NON_COMBAT)
         return false;
 
     Party party;
@@ -762,9 +784,6 @@ bool Update(PlayerbotAI* ai)
 
         return bot == tank && state.Control == Mode::Active && party.Healer->IsAlive();
     }
-
-    if (bot == tank && state.LastPull)
-        state.Request.Clear();
 
     if (state.Request && !state.LastPull)
     {
@@ -842,7 +861,7 @@ bool Update(PlayerbotAI* ai)
         if (state.Control == Mode::Active && bot->GetMapId() == 604 && DungeonKeys::FollowBridge(ai, tank))
             return true;
 
-        if (bot->GetExactDist(tank) > 4.0f && !bot->GetVehicle())
+        if (!bot->GetVehicle() && (bot->GetExactDist(tank) > 4.0f || !bot->IsWithinLOSInMap(tank)))
             Walk(bot, tank->GetPosition());
         else if ((bot == party.Healer && bot->GetPowerPct(POWER_MANA) < MinMana) || bot->GetHealthPct() < 65.0f)
             return false;
