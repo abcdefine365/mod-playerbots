@@ -4,7 +4,7 @@ The **DragonCore** fork of mod-playerbots adds coordinated battleground tactics 
 Bots share objectives and change roles as the fight moves. After a gate falls on Strand of the Ancients,
 mounted reinforcements can ride past a skirmish to catch the lead demolisher while nearby guards protect its driver.
 
-[Get the matching server][dc-core] · [Build both repositories](#build-the-development-pair) ·
+[Get the matching server][dc-tag-core] · [Build DragonCore 0.1.0](#build-dragoncore) ·
 [Try a bot match](#try-strand-of-the-ancients)
 
 ## What the bots do
@@ -66,19 +66,21 @@ level 80 bots per faction. Watch for the landing, the first gate breach and the 
 Each `Count` sets the target number of matches per bracket. Strand uses bracket `1` for level 80.
 See [playerbots.conf.dist](conf/playerbots.conf.dist) for each map's bracket IDs and default counts.
 
-## Build the development pair
+## Build DragonCore
 
-Choose matching branches from one row. Keep the development and stable builds in separate directories.
+Use both `v0.1.0` tags to reproduce **DragonCore 0.1.0**. To follow ongoing updates, choose the two
+branches from the same row. Keep stable and development builds in separate directories.
 
 | Version | Server | Bot module |
 | --- | --- | --- |
+| 0.1.0 | [v0.1.0][dc-tag-core] | [v0.1.0][dc-tag-bots] |
+| Stable | [Playerbot][dc-release-core] | [master][dc-release-bots] |
 | Development | [dragon-dev][dc-core] | [dragon-dev][dc-bots] |
-| Stable comparison | [Playerbot][dc-release-core] | [master][dc-release-bots] |
 
 ```sh
-git clone -b dragon-dev https://github.com/abcdefine365/dragoncore.git
+git clone -b v0.1.0 https://github.com/abcdefine365/dragoncore.git
 cd dragoncore
-git clone -b dragon-dev https://github.com/abcdefine365/mod-playerbots.git modules/mod-playerbots
+git clone -b v0.1.0 https://github.com/abcdefine365/mod-playerbots.git modules/mod-playerbots
 ```
 
 Install the [platform prerequisites][dc-install] and configure CMake with both repositories in place.
@@ -90,6 +92,8 @@ DragonCore takes updates from the Playerbots team's [stable core][dc-base-core] 
 Our former `test-staging` branches are frozen. Use the DragonCore commands above for this fork.
 The build badges and installation instructions in the original README refer to upstream.
 
+[dc-tag-core]: https://github.com/abcdefine365/dragoncore/tree/v0.1.0
+[dc-tag-bots]: https://github.com/abcdefine365/mod-playerbots/tree/v0.1.0
 [dc-core]: https://github.com/abcdefine365/dragoncore/tree/dragon-dev
 [dc-bots]: https://github.com/abcdefine365/mod-playerbots/tree/dragon-dev
 [dc-release-core]: https://github.com/abcdefine365/dragoncore/tree/Playerbot
@@ -97,7 +101,7 @@ The build badges and installation instructions in the original README refer to u
 [dc-base-core]: https://github.com/mod-playerbots/azerothcore-wotlk/tree/Playerbot
 [dc-base-bots]: https://github.com/mod-playerbots/mod-playerbots/tree/master
 [dc-install]: https://github.com/mod-playerbots/mod-playerbots/wiki/Installation-Guide
-[ci]: https://github.com/abcdefine365/mod-playerbots/actions/workflows/core_build.yml?query=branch%3Adragon-dev
+[ci]: https://github.com/abcdefine365/mod-playerbots/actions/workflows/core_build.yml
 
 <details>
 <summary>Original Playerbots README, credits and upstream links</summary>
