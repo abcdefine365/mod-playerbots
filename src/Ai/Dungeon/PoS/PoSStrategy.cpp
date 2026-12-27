@@ -11,6 +11,7 @@
 
 void WotlkDungeonPoSStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
+    triggers.push_back(new TriggerNode("pos ambush", {NextAction("pos ambush", ACTION_RAID + 5)}));
     triggers.push_back(new TriggerNode("pos brand", {NextAction("pos brand", ACTION_RAID + 10)}));
     triggers.push_back(new TriggerNode("pos cover", {NextAction("pos cover", ACTION_RAID + 10)}));
 
@@ -22,5 +23,6 @@ void WotlkDungeonPoSStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 void WotlkDungeonPoSStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)
 {
     multipliers.push_back(new IckAndKrickMultiplier(botAI));
+    multipliers.push_back(new PoSAmbushMultiplier(botAI));
     multipliers.push_back(new PoSBrandMultiplier(botAI));
 }

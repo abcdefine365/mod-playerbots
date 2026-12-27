@@ -7,9 +7,31 @@
 #ifndef PLAYERBOTS_POSDEFENSE_H
 #define PLAYERBOTS_POSDEFENSE_H
 
+#include "AttackAction.h"
 #include "MovementActions.h"
 #include "Multiplier.h"
 #include "Trigger.h"
+
+class PoSAmbushTrigger : public Trigger
+{
+public:
+    explicit PoSAmbushTrigger(PlayerbotAI* botAI) : Trigger(botAI, "pos ambush") {}
+    bool IsActive() override;
+};
+
+class PoSAmbushAction : public AttackAction
+{
+public:
+    explicit PoSAmbushAction(PlayerbotAI* botAI) : AttackAction(botAI, "pos ambush") {}
+    bool Execute(Event event) override;
+};
+
+class PoSAmbushMultiplier : public Multiplier
+{
+public:
+    explicit PoSAmbushMultiplier(PlayerbotAI* botAI) : Multiplier(botAI, "pos ambush") {}
+    float GetValue(Action* action) override;
+};
 
 class PoSBrandTrigger : public Trigger
 {

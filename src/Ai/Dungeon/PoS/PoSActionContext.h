@@ -18,6 +18,7 @@ public:
     {
         creators["ick and krick"] = &WotlkDungeonPoSActionContext::ick_and_krick;
         creators["tyrannus"] = &WotlkDungeonPoSActionContext::tyrannus;
+        creators["pos ambush"] = &WotlkDungeonPoSActionContext::ambush;
         creators["pos brand"] = &WotlkDungeonPoSActionContext::brand;
         creators["pos cover"] = &WotlkDungeonPoSActionContext::cover;
     }
@@ -25,6 +26,7 @@ public:
 private:
     static Action* ick_and_krick(PlayerbotAI* botAI) { return new IckAndKrickAction(botAI); }
     static Action* tyrannus(PlayerbotAI* botAI) { return new TyrannusAction(botAI); }
+    static Action* ambush(PlayerbotAI* botAI) { return new PoSAmbushAction(botAI); }
     static Action* brand(PlayerbotAI* botAI) { return new PoSBrandAction(botAI); }
     static Action* cover(PlayerbotAI* botAI) { return new PoSCoverAction(botAI); }
 };

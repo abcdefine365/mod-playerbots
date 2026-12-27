@@ -18,6 +18,7 @@ public:
     {
         creators["ick and krick"] = &WotlkDungeonPoSTriggerContext::ick_and_krick;
         creators["tyrannus"] = &WotlkDungeonPoSTriggerContext::tyrannus;
+        creators["pos ambush"] = &WotlkDungeonPoSTriggerContext::ambush;
         creators["pos brand"] = &WotlkDungeonPoSTriggerContext::brand;
         creators["pos cover"] = &WotlkDungeonPoSTriggerContext::cover;
     }
@@ -25,6 +26,7 @@ public:
 private:
     static Trigger* ick_and_krick(PlayerbotAI* botAI) { return new IckAndKrickTrigger(botAI); }
     static Trigger* tyrannus(PlayerbotAI* botAI) { return new TyrannusTrigger(botAI); }
+    static Trigger* ambush(PlayerbotAI* botAI) { return new PoSAmbushTrigger(botAI); }
     static Trigger* brand(PlayerbotAI* botAI) { return new PoSBrandTrigger(botAI); }
     static Trigger* cover(PlayerbotAI* botAI) { return new PoSCoverTrigger(botAI); }
 };

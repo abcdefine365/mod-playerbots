@@ -6,6 +6,7 @@
 
 #include "PoSDefense.h"
 
+#include "ChooseTargetActions.h"
 #include "GameObject.h"
 #include "GenericSpellActions.h"
 #include "InstanceScript.h"
@@ -18,6 +19,9 @@
 namespace
 {
 constexpr uint32 PitMap = 658;
+constexpr uint32 PitProgress = 4;
+constexpr uint32 SecondAmbush = 4;
+constexpr uint32 WrathboneColdwraith = 36842;
 constexpr uint32 Permafrost = 70336;
 constexpr uint32 SaroniteRock = 196485;
 constexpr uint32 GarfrostGuid = 12;
@@ -29,6 +33,23 @@ constexpr float CoverWidth = 4.0f;
 constexpr float BehindRock = 5.0f;
 constexpr float MaxDetour = 30.0f;
 constexpr float MinRockRange = 6.0f;
+
+bool FightingAmbush(Player* player)
+{
+    if (player->GetMapId() != PitMap || !player->IsInCombat() || PlayerbotAI::IsTank(player) ||
+        PlayerbotAI::IsHeal(player))
+        return false;
+
+    InstanceScript* instance = player->GetInstanceScript();
+    return instance && instance->GetData(PitProgress) == SecondAmbush;
+}
+
+bool CanFocus(Player* player, Unit* enemy)
+{
+    return enemy && enemy->GetEntry() == WrathboneColdwraith && enemy->IsAlive() && enemy->IsInCombat() &&
+           player->IsWithinDistInMap(enemy, 40.0f) && player->IsValidAttackTarget(enemy) &&
+           !enemy->HasBreakableByDamageCrowdControlAura() && player->IsWithinLOSInMap(enemy);
+}
 
 bool Branded(Player* player)
 {
@@ -69,6 +90,33 @@ bool StopRedirects(Player* player)
     return stopped;
 }
 }  // namespace
+
+bool PoSAmbushTrigger::IsActive() { return FightingAmbush(bot) && AI_VALUE(GuidVector, "prioritized targets").empty(); }
+
+bool PoSAmbushAction::Execute(Event /*event*/)
+{
+    if (!FightingAmbush(bot) || !AI_VALUE(GuidVector, "prioritized targets").empty())
+        return false;
+
+    // The warriors use Shield Block. Focus one caster at a time while the tank holds the melee pack.
+    Unit* focus = nullptr;
+    for (ObjectGuid guid : AI_VALUE(GuidVector, "attackers"))
+    {
+        Unit* enemy = botAI->GetUnit(guid);
+        if (CanFocus(bot, enemy) && (!focus || enemy->GetGUID() < focus->GetGUID()))
+            focus = enemy;
+    }
+    return focus && AI_VALUE(Unit*, "current target") != focus && Attack(focus);
+}
+
+float PoSAmbushMultiplier::GetValue(Action* action)
+{
+    if (dynamic_cast<DpsAssistAction*>(action) && FightingAmbush(bot) &&
+        AI_VALUE(GuidVector, "prioritized targets").empty() && CanFocus(bot, AI_VALUE(Unit*, "current target")))
+        return 0.0f;
+
+    return 1.0f;
+}
 
 bool PoSBrandTrigger::IsActive() { return bot->IsInCombat() && Branded(bot); }
 
