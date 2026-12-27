@@ -12,6 +12,7 @@
 #include "AttackersValue.h"
 #include "CellImpl.h"
 #include "DungeonMount.h"
+#include "DungeonNav.h"
 #include "EquipAction.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
@@ -707,16 +708,20 @@ bool ToCMountAction::EnterVehicle(Unit* vehicleBase, bool moveIfFar)
     return vehicleBase->HandleSpellClick(bot);
 }
 
-bool ToCMountAction::StartRound()
+bool ToCMountAction::StartRound(Player* tank)
 {
     InstanceScript* instance = bot->GetInstanceScript();
-    if (!instance || bot->GetMapId() != Trial::MapId)
+    if (!instance || bot->GetMapId() != Trial::MapId || !tank || !tank->IsInMap(bot))
         return false;
 
     uint32 stage = instance->GetData(Trial::Progress);
     if (stage != 0 && stage != Trial::ChampionsDead && stage != Trial::ArgentChallengeDone)
         return false;
 
+    constexpr uint32 announcerData = 5;
+    constexpr uint32 stageMenu = 10614;
+    Creature* announcer = instance->GetCreature(announcerData);
+    bool ready = true;
     for (Player* member : botAI->GetAllPlayersInGroup())
     {
         if (!member || !member->IsInWorld() || !member->IsInMap(bot) || !member->IsAlive() || member->IsInCombat())
@@ -730,13 +735,40 @@ bool ToCMountAction::StartRound()
         }
         else if (vehicle || member->HasItemOrGemWithIdEquipped(ITEM_LANCE, 1))
             return false;
+        else if (member->GetHealthPct() < 75.0f || !member->IsStandState() ||
+                 (PlayerbotAI::IsHeal(member) && member->GetPowerPct(POWER_MANA) < 45.0f) ||
+                 member->GetExactDist(tank) > 12.0f)
+            ready = false;
     }
 
-    constexpr uint32 announcerData = 5;
-    constexpr uint32 stageMenu = 10614;
-    Creature* announcer = instance->GetCreature(announcerData);
-    if (!announcer || !announcer->IsGossip())
+    if (bot != tank)
+    {
+        // Regroup after the joust. Riders left at the rail can activate all three packs at once.
+        if (stage && bot->GetExactDist(tank) > 5.0f && bot->IsStandState() && bot->GetHealthPct() >= 65.0f)
+            return DungeonGuide::WalkStep(bot, tank->GetPosition());
         return false;
+    }
+
+    if (!ready)
+        return false;
+
+    if (!announcer || !announcer->IsGossip())
+    {
+        if (stage != Trial::ChampionsDead)
+            return false;
+
+        // The announcer activates the soldiers without forcing zone combat. Pull one lane at a time.
+        Creature* nearest = nullptr;
+        for (uint32 entry : {NPC_PRIESTESS, NPC_ARGENT_MONK, NPC_ARGENT_LIGHTWIELDER})
+        {
+            Creature* soldier = bot->FindNearestCreature(entry, 90.0f);
+            if (soldier && bot->IsValidAttackTarget(soldier) &&
+                (!nearest || bot->GetExactDistSq(soldier) < bot->GetExactDistSq(nearest)))
+                nearest = soldier;
+        }
+
+        return nearest && DungeonGuide::WalkStep(bot, nearest->GetPosition());
+    }
 
     if (!announcer->IsWithinDistInMap(bot, INTERACTION_DISTANCE) || !bot->IsWithinLOSInMap(announcer))
         return MoveTo(announcer, 1.5f);

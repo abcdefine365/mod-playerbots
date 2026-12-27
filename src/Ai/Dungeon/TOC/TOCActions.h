@@ -87,7 +87,7 @@ public:
     bool Execute(Event event) override;
     bool EnterVehicle(Unit* vehicleBase, bool moveIfFar);
     static Unit* FindMount(PlayerbotAI* botAI);
-    bool StartRound();
+    bool StartRound(Player* tank);
 };
 
 class ToCEadricAction : public MovementAction
