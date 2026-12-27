@@ -924,6 +924,9 @@ bool GetBridgeApproach(Unit* unit, Position& next)
     return true;
 }
 
+Position const WestWorkshopBend(5056.0f, 3260.0f, 361.0f);
+Position const WestBastionBend(5062.0f, 3124.0f, 360.0f);
+
 // The direct route from the west workshop crosses deep water. Use the high bank until the road turns east.
 bool GetSiegeApproach(Unit* unit, Position& next)
 {
@@ -931,10 +934,7 @@ bool GetSiegeApproach(Unit* unit, Position& next)
     float const y = unit->GetPositionY();
     if (x >= 4900.0f && x < 5100.0f && y > 3150.0f)
     {
-        if (y > 3275.0f && x < 5040.0f)
-            next.Relocate(5056.0f, 3260.0f, 361.0f);
-        else
-            next.Relocate(5062.0f, 3124.0f, 360.0f);
+        next = y > 3275.0f && x < 5040.0f ? WestWorkshopBend : WestBastionBend;
         return true;
     }
 
@@ -1477,6 +1477,16 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
         {
             float const z = player->GetMap()->GetHeight(player->GetPhaseMask(), 5075.0f, 2880.0f, 430.0f, true, 120.0f);
             retry = now + (Advance(player, Position(5075.0f, 2880.0f, z)) ? 2 : 6);
+        }
+        // When the northern flags change hands, the cross-map trip cuts through the same lake as the siege route.
+        else if (!defending && duty == Duty::Workshop && x >= 4900.0f && x < 5100.0f && y > 3040.0f &&
+                 flag.GetPositionY() < 2900.0f && GetSiegeApproach(player, road))
+            retry = now + (road.GetPositionZ() > INVALID_HEIGHT && Advance(player, road) ? 2 : 6);
+        else if (!defending && duty == Duty::Workshop && x >= 4860.0f && x < 5100.0f && y > 2870.0f && y < 3240.0f &&
+                 flag.GetPositionX() > 4900.0f && flag.GetPositionY() > 3300.0f)
+        {
+            Position const& turn = y < 3100.0f ? WestBastionBend : WestWorkshopBend;
+            retry = now + (Advance(player, turn) ? 2 : 6);
         }
         else
             retry = now + (Advance(player, flag) ? 2 : 6);
