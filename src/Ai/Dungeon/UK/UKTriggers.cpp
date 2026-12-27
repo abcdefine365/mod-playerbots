@@ -65,7 +65,10 @@ bool IngvarSmashTankReturnTrigger::IsActive()
 
 bool NotBehindIngvarTrigger::IsActive()
 {
-    if (!FindThreatTarget(bot, "ingvar the plunderer") || PlayerbotAI::IsTank(bot)) { return false; }
+    Unit* ingvar = FindThreatTarget(bot, "ingvar the plunderer");
+    if (!ingvar || PlayerbotAI::IsTank(bot) || PlayerbotAI::IsRanged(bot) || PlayerbotAI::IsHeal(bot) ||
+        AI_VALUE(Unit*, "current target") != ingvar)
+        return false;
 
-    return AI_VALUE2(bool, "behind", "current target");
+    return !AI_VALUE2(bool, "behind", "current target");
 }
