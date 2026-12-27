@@ -5,12 +5,21 @@
  */
 
 #include "MovementActions.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <iomanip>
+#include <string>
+
 #include "Corpse.h"
+#include "DungeonGuide.h"
 #include "EncounterHelpers.h"
 #include "Event.h"
 #include "FleeManager.h"
 #include "G3D/Vector3.h"
 #include "GameObject.h"
+#include "Group.h"
 #include "InstanceScript.h"
 #include "LastMovementValue.h"
 #include "LootObjectStack.h"
@@ -37,17 +46,50 @@
 #include "Unit.h"
 #include "Vehicle.h"
 #include "WaypointMovementGenerator.h"
-#include <algorithm>
-#include <cmath>
-#include <cstdlib>
-#include <iomanip>
-#include <string>
 
 namespace
 {
-// The connected Halls of Stone floor runs from roughly Z 184 to 215. At the lip of the tunnel
-// an unrestricted height lookup can select disconnected terrain at Z 0 beneath the dungeon.
-bool OnStoneFloor(float z) { return z >= 175.0f && z <= 225.0f; }
+// A height lookup beside a ledge can return grid terrain far below the dungeon model. Never turn
+// that projection into a near-vertical ground move. A real stairway has intermediate path points.
+bool VerticalStep(G3D::Vector3 const& from, G3D::Vector3 const& to)
+{
+    float const dz = std::abs(to.z - from.z);
+    return dz > 6.0f && dz > 6.0f + std::hypot(to.x - from.x, to.y - from.y);
+}
+
+bool InvalidGuidePath(Player* player, G3D::Vector3 const& goal, Movement::PointsArray const& points)
+{
+    if (!player->GetGroup() || !player->GetMap()->IsDungeon() || !player->IsAlive() || player->GetTransport() ||
+        player->GetVehicle() || player->IsFlying() || player->isSwimming())
+        return false;
+
+    G3D::Vector3 previous(player->GetPositionX(), player->GetPositionY(), player->GetPositionZ());
+    bool invalid = false;
+    for (auto const& point : points)
+    {
+        if (VerticalStep(previous, point))
+        {
+            invalid = true;
+            break;
+        }
+        previous = point;
+    }
+    if (!invalid && !VerticalStep(previous, goal))
+        return false;
+
+    Player* tank = DungeonGuide::Tank(player);
+    PlayerbotAI* driver = tank ? GET_PLAYERBOT_AI(tank) : nullptr;
+    if (!driver || IsSelfBot(tank) || IsSelfBot(player))
+        return false;
+
+    auto* value = driver->GetAiObjectContext()->GetValue<DungeonGuide::State>("dungeon guide");
+    if (!value)
+        return false;
+
+    DungeonGuide::State const& state = value->RefGet();
+    return state.Control == DungeonGuide::Mode::Active && state.Group == player->GetGroup()->GetGUID() &&
+           state.Map == player->GetMapId() && state.Instance == player->GetInstanceId();
+}
 
 // The Pinnacle mesh includes the shortcut through Ymiron's exit even before that portcullis opens.
 // Check each segment against the live doors so paths which turn around the room are still allowed.
@@ -270,15 +312,15 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
     }
     else if (exact_waypoint || disableMoveSplinePath || !generatePath)
     {
-        if (bot->GetMapId() == MAP_HALLS_OF_STONE && OnStoneFloor(bot->GetPositionZ()) && !OnStoneFloor(z))
-            return false;
-
-        if (bot->GetMapId() == MAP_UTGARDE_PINNACLE)
+        bool const pinnacle = bot->GetMapId() == MAP_UTGARDE_PINNACLE;
+        if (pinnacle || (generatePath && bot->GetGroup() && bot->GetMap()->IsDungeon() &&
+                         VerticalStep({bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}, {x, y, z})))
         {
             PathGenerator path(bot);
             if (generatePath)
                 path.CalculatePath(x, y, z, false);
-            if (!PinnaclePathOpen(bot, {x, y, z}, path.GetPath()))
+            if ((pinnacle && !PinnaclePathOpen(bot, {x, y, z}, path.GetPath())) ||
+                InvalidGuidePath(bot, {x, y, z}, path.GetPath()))
                 return false;
         }
 
@@ -310,9 +352,7 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
         if (modifiedZ == INVALID_HEIGHT ||
             (bot->GetMapId() == MAP_UTGARDE_PINNACLE && !PinnaclePathOpen(bot, {x, y, modifiedZ}, path)))
             return false;
-        if (bot->GetMapId() == MAP_HALLS_OF_STONE && OnStoneFloor(bot->GetPositionZ()) &&
-            (!OnStoneFloor(modifiedZ) ||
-             std::any_of(path.begin(), path.end(), [](auto const& point) { return !OnStoneFloor(point.z); })))
+        if (InvalidGuidePath(bot, {x, y, modifiedZ}, path))
             return false;
 
         float distance = bot->GetExactDist(x, y, modifiedZ);
