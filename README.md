@@ -6,6 +6,30 @@ battlegrounds for Wrath of the Lich King 3.3.5a.
 [Get the matching server][dc-tag-core] · [Build DragonCore 0.2.0](#build-dragoncore) ·
 [Try a bot match](#try-strand-of-the-ancients)
 
+## Five-player dungeon guide on dragon-dev
+
+This experimental feature is outside the 0.2.0 release. The guide covers the 16 Wrath
+dungeons. Some routes, scripted events and heroic encounters remain under test.
+
+Enter with one tank, one healer and three damage dealers. A human tank leads by default.
+An all-bot party uses its tank to lead. With a human companion, a bot tank waits for
+instructions. The controlling player must be in the party and be the tank bot's master.
+The guide does not change the party leader or move a human character.
+
+| Whisper to the tank | Effect |
+| --- | --- |
+| `guide lead` | Start the route. The tank checks the group before each pull. |
+| `guide pause` | Stop new pulls. The party still defends itself in combat. |
+| `guide resume` | Retry a blocked route or resume after a pause. |
+| `guide follow` | Take the lead and return the bot to normal follow behavior. |
+| `guide pull` | Select a hostile target first. Request that single pull when the party is ready. |
+| `guide ready` | Confirm a pending encounter or scripted event. |
+
+If the tank stops, check for a dead or distant party member, low healer mana or a
+readiness request. Use `guide follow` to navigate a section yourself. The group still
+needs the usual quests and equipment for entry. Testing has found incomplete encounter
+credit in the Violet Hold and the Alliance version of the heroic Nexus.
+
 ## Wintergrasp
 
 **New in 0.2.0** · Eligible random bots volunteer through the Dalaran recruiters after the opening
