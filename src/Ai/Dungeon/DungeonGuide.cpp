@@ -80,10 +80,12 @@ std::span<Landmark const> Route(Player* player)
     if (player->GetMapId() == 668)
         return halls;
 
-    static constexpr Landmark drakes[] = {{947.8f, 1045.8f, 360.05f, 27654},
-                                          {1285.6f, 1070.4f, 439.5f, 27447},
-                                          {1177.5f, 937.7f, 527.4f, 27655},
-                                          {1077.0f, 1086.2f, 655.5f, 27656}};
+    static constexpr Landmark drakes[] = {
+        {1080.0f, 972.0f, 361.1f},         {1113.4f, 971.0f, 361.1f},        {1148.0f, 980.0f, 361.1f},
+        {1174.0f, 1010.0f, 361.1f},        {1183.0f, 1037.3f, 361.1f},       {1180.0f, 1069.0f, 361.1f},
+        {1165.0f, 1102.0f, 361.1f},        {1140.0f, 1121.7f, 361.1f},       {1105.0f, 1131.0f, 361.1f},
+        {1073.7f, 1129.9f, 361.1f},        {1055.0f, 1110.0f, 361.1f},       {947.8f, 1045.8f, 360.05f, 27654},
+        {1285.6f, 1070.4f, 439.5f, 27447}, {1177.5f, 937.7f, 527.4f, 27655}, {1077.0f, 1086.2f, 655.5f, 27656}};
     static constexpr Landmark trial[] = {{748.3f, 619.5f, 411.2f, 35451}};
     if (player->GetMapId() == 578)
         return drakes;
@@ -565,7 +567,9 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
     while (state.Step < route.size())
     {
         Landmark const& point = route[state.Step];
-        bool const landed = tank->GetMapId() == 601 && point.Z > 600.0f && tank->GetPositionZ() < 350.0f;
+        bool const landed =
+            (tank->GetMapId() == 601 && point.Z > 600.0f && tank->GetPositionZ() < 350.0f) ||
+            (tank->GetMapId() == 578 && tank->GetPositionX() < 1000.0f && tank->GetPositionZ() > 340.0f);
         if (point.Boss ? !Done(tank, point) : !landed && tank->GetExactDist(point.X, point.Y, point.Z) > Arrival)
             break;
 
@@ -586,7 +590,8 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
     if (!target && state.Human && !Confirm(ai, state, EventKey(tank)))
         return;
 
-    if (!target && tank->GetMapId() == 578 && state.Step > 0)
+    if (!target && tank->GetMapId() == 578 && tank->GetInstanceScript() &&
+        tank->GetInstanceScript()->GetData(0) == DONE)
         return;
 
     if (!target && DungeonEscape::Update(ai))
