@@ -97,16 +97,8 @@ std::span<Landmark const> Route(Player* player)
     if (player->GetMapId() == 650)
         return trial;
 
-    static constexpr Landmark stone[] = {
-        {1008.6f, 759.9f, 208.7f, 27977}, {842.6f, 666.0f, 190.1f, 27975}, {1295.2f, 667.2f, 189.7f, 27978}};
-    static constexpr Landmark hold[] = {{1830.95f, 799.46f, 44.42f, 31134}};
-    static constexpr Landmark culling[] = {{1550.08f, 574.41f, 92.79f, 26533}};
-    if (player->GetMapId() == 599)
-        return stone;
-    if (player->GetMapId() == 608)
-        return hold;
-    if (player->GetMapId() == 595)
-        return culling;
+    if (auto events = DungeonEvent::Route(player); !events.empty())
+        return events;
 
     if (player->GetMapId() == Keep)
         return KeepRoute;

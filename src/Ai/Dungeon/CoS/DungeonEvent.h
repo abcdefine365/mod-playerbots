@@ -7,10 +7,17 @@
 #ifndef PLAYERBOTS_DUNGEON_EVENT_H
 #define PLAYERBOTS_DUNGEON_EVENT_H
 
+#include <span>
+
+#include "DungeonRoute.h"
+
+class Player;
 class PlayerbotAI;
 
 namespace DungeonEvent
 {
+std::span<Landmark const> Route(Player* player);
+
 // Only the autonomous party's ready tank should call this. True holds the route during an event.
 bool Update(PlayerbotAI* ai);
 }  // namespace DungeonEvent

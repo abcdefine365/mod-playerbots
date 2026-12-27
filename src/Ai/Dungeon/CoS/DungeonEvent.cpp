@@ -124,10 +124,22 @@ public:
         Creature* brann = bot->GetMap()->GetCreature(instance.GetGuidData(Brann));
         if (defense == IN_PROGRESS)
             Approach({906.0f, 342.0f, 203.71f}, 4.0f);
+        else if (defense == DONE && (!brann || !brann->IsAlive() || brann->GetPositionX() > 1150.0f))
+        {
+            // After the Tribunal, Brann respawns at Sjonnir's door. Walk back through the two bends.
+            if (bot->GetPositionY() < 445.0f)
+                Approach({1014.6f, 457.3f, 207.8f});
+            else if (bot->GetPositionY() < 575.0f)
+                Approach({1040.8f, 585.5f, 207.2f});
+            else if (bot->GetPositionY() < 640.0f)
+                Approach({1060.1f, 659.2f, 202.4f});
+            else if (brann && brann->IsAlive() && brann->GetEntry() == Brann)
+                Escort(*brann);
+            else
+                Approach({1199.69f, 667.15f, 196.32f});
+        }
         else if (brann && brann->IsAlive() && brann->GetEntry() == Brann)
             Escort(*brann);
-        else if (defense == DONE)
-            Approach({1199.69f, 667.15f, 196.32f});
         else
             Approach({1077.41f, 474.16f, 207.80f});
 
@@ -330,6 +342,41 @@ private:
     }
 };
 }  // namespace
+
+std::span<Landmark const> Route(Player* player)
+{
+    // The two sides of the Krystallus tunnel overlap at different heights. Follow the lower loop both ways.
+    static constexpr Landmark stone[] = {
+        {1140.3f, 749.7f, 195.8f},        {1135.4f, 684.7f, 196.8f}, {1054.7f, 672.4f, 203.4f},
+        {1053.8f, 736.3f, 200.2f},        {1058.2f, 827.1f, 185.9f}, {987.0f, 841.5f, 187.0f},
+        {1008.6f, 759.9f, 208.7f, 27977}, {987.0f, 841.5f, 187.0f},  {1058.2f, 827.1f, 185.9f},
+        {1053.8f, 736.3f, 200.2f},        {1043.2f, 681.5f, 203.7f}, {842.6f, 666.0f, 190.1f, 27975},
+        {1295.2f, 667.2f, 189.7f, 27978}};
+    static constexpr Landmark hold[] = {{1892.29f, 805.70f, 38.44f, 31134}};
+    static constexpr Landmark culling[] = {{2210.0f, 1290.0f, 135.3f, 26533}};
+    static constexpr Landmark townHall[] = {{2365.0f, 1194.0f, 131.97f, 26533}};
+    static constexpr Landmark lastCity[] = {{2327.0f, 1412.0f, 127.69f, 26533}};
+    switch (player->GetMapId())
+    {
+        case MAP_HALLS_OF_STONE:
+            return stone;
+        case MAP_VIOLET_HOLD:
+            return hold;
+        case MAP_THE_CULLING_OF_STRATHOLME:
+            // Aim the guide's trash pulls toward the current district instead of back to Chromie.
+            if (InstanceScript* instance = player->GetInstanceScript())
+            {
+                uint32 const stage = instance->GetData(0);
+                if (stage >= LastCity)
+                    return lastCity;
+                if (stage >= SalrammDead)
+                    return townHall;
+            }
+            return culling;
+        default:
+            return {};
+    }
+}
 
 bool Update(PlayerbotAI* ai)
 {
