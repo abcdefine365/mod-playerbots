@@ -9,6 +9,8 @@
 
 void WotlkDungeonHoLStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
+    triggers.push_back(new TriggerNode("charged flurry", {NextAction("avoid charged flurry", ACTION_RAID + 5)}));
+
     // General Bjarngrim
     triggers.push_back(new TriggerNode("stormforged lieutenant",
         { NextAction("bjarngrim target", ACTION_RAID + 5) }));

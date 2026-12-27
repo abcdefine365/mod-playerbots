@@ -5,6 +5,10 @@
  */
 
 #include "HoLTriggers.h"
+
+#include <list>
+
+#include "Creature.h"
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
 
@@ -25,6 +29,32 @@ bool StormforgedLieutenantTrigger::IsActive()
     }
     return false;
 }
+
+Unit* ChargedFlurryTrigger::FindRuneshaper(Player* player)
+{
+    if (!player->IsInCombat() || PlayerbotAI::IsTank(player) || !player->IsAlive() || player->GetMapId() != 602)
+        return nullptr;
+
+    // The periodic strike has a five-yard radius. Ranged players can separate before the first pulse.
+    std::list<Creature*> nearby;
+    player->GetCreatureListWithEntryInGrid(nearby, 28836, 13.0f);
+    Unit* nearest = nullptr;
+    for (Creature* unit : nearby)
+    {
+        if (!unit->IsAlive() || !unit->IsInCombat() || !player->IsWithinLOSInMap(unit))
+            continue;
+
+        bool const spinning = unit->HasAura(53049) || unit->HasAura(61581);
+        float const distance = player->GetExactDist(unit);
+        if ((!spinning && PlayerbotAI::IsMelee(player)) || distance >= (spinning ? 8.0f : 11.0f))
+            continue;
+        if (!nearest || distance < player->GetExactDist(nearest))
+            nearest = unit;
+    }
+    return nearest;
+}
+
+bool ChargedFlurryTrigger::IsActive() { return FindRuneshaper(bot) != nullptr; }
 
 bool BjarngrimWhirlwindTrigger::IsActive()
 {

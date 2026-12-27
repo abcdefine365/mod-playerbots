@@ -40,6 +40,14 @@ public:
     bool IsActive() override;
 };
 
+class ChargedFlurryTrigger : public Trigger
+{
+public:
+    explicit ChargedFlurryTrigger(PlayerbotAI* ai) : Trigger(ai, "charged flurry", 1) {}
+    bool IsActive() override;
+    static Unit* FindRuneshaper(Player* player);
+};
+
 class BjarngrimWhirlwindTrigger : public Trigger
 {
 public:

@@ -9,6 +9,15 @@
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
 
+bool AvoidChargedFlurryAction::Execute(Event /*event*/)
+{
+    Unit* source = ChargedFlurryTrigger::FindRuneshaper(bot);
+    if (!source || !botAI->CanMove() || bot->isMoving())
+        return false;
+
+    return MoveAway(source, 14.0f - bot->GetExactDist2d(source));
+}
+
 bool BjarngrimTargetAction::Execute(Event /*event*/)
 {
     Unit* target = nullptr;

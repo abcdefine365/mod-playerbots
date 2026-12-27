@@ -17,6 +17,7 @@ public:
     {
         creators["bjarngrim target"] = &WotlkDungeonHoLActionContext::bjarngrim_target;
         creators["avoid whirlwind"] = &WotlkDungeonHoLActionContext::avoid_whirlwind;
+        creators["avoid charged flurry"] = &WotlkDungeonHoLActionContext::avoid_flurry;
         creators["volkhan target"] = &WotlkDungeonHoLActionContext::volkhan_target;
         creators["static overload spread"] = &WotlkDungeonHoLActionContext::static_overload_spread;
         creators["ball lightning spread"] = &WotlkDungeonHoLActionContext::ball_lightning_spread;
@@ -28,6 +29,7 @@ public:
 private:
     static Action* bjarngrim_target(PlayerbotAI* botAI) { return new BjarngrimTargetAction(botAI); }
     static Action* avoid_whirlwind(PlayerbotAI* botAI) { return new AvoidWhirlwindAction(botAI); }
+    static Action* avoid_flurry(PlayerbotAI* botAI) { return new AvoidChargedFlurryAction(botAI); }
     static Action* volkhan_target(PlayerbotAI* botAI) { return new VolkhanTargetAction(botAI); }
     static Action* static_overload_spread(PlayerbotAI* botAI) { return new StaticOverloadSpreadAction(botAI); }
     static Action* ball_lightning_spread(PlayerbotAI* botAI) { return new BallLightningSpreadAction(botAI); }

@@ -17,6 +17,7 @@ public:
     {
         creators["stormforged lieutenant"] = &WotlkDungeonHoLTriggerContext::stormforged_lieutenant;
         creators["bjarngrim whirlwind"] = &WotlkDungeonHoLTriggerContext::bjarngrim_whirlwind;
+        creators["charged flurry"] = &WotlkDungeonHoLTriggerContext::charged_flurry;
         creators["volkhan"] = &WotlkDungeonHoLTriggerContext::volkhan;
         creators["static overload"] = &WotlkDungeonHoLTriggerContext::static_overload;
         creators["ball lightning"] = &WotlkDungeonHoLTriggerContext::ball_lightning;
@@ -28,6 +29,7 @@ public:
 private:
     static Trigger* stormforged_lieutenant(PlayerbotAI* botAI) { return new StormforgedLieutenantTrigger(botAI); }
     static Trigger* bjarngrim_whirlwind(PlayerbotAI* botAI) { return new BjarngrimWhirlwindTrigger(botAI); }
+    static Trigger* charged_flurry(PlayerbotAI* botAI) { return new ChargedFlurryTrigger(botAI); }
     static Trigger* volkhan(PlayerbotAI* botAI) { return new VolkhanTrigger(botAI); }
     static Trigger* static_overload(PlayerbotAI* botAI) { return new IonarStaticOverloadTrigger(botAI); }
     static Trigger* ball_lightning(PlayerbotAI* botAI) { return new IonarBallLightningTrigger(botAI); }

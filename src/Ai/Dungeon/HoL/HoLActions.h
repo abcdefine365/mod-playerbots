@@ -21,6 +21,13 @@ public:
     bool Execute(Event event) override;
 };
 
+class AvoidChargedFlurryAction : public MovementAction
+{
+public:
+    explicit AvoidChargedFlurryAction(PlayerbotAI* ai) : MovementAction(ai, "avoid charged flurry") {}
+    bool Execute(Event event) override;
+};
+
 class AvoidWhirlwindAction : public MovementAction
 {
 public:
