@@ -740,6 +740,30 @@ bool FollowBridge(PlayerbotAI* ai, Player* tank)
         return RejoinOldKingdom(ai, tank) ||
                (Done(bot, Jedoga.Boss) && !Done(bot, Volazj.Boss) && ClimbTempleRamp(bot, tank->GetPositionY()));
 
+    // A release at the colossus can return followers to the top of the southern spiral.
+    // Reuse the cleared entrance steps before aiming across the instance at the surviving tank.
+    if (bot->GetMapId() == MAP_GUNDRAK && tank->GetPositionX() < 1730.0f && tank->GetPositionZ() < 151.0f &&
+        bot->GetPositionX() > 1780.0f && bot->GetPositionY() > 815.0f && bot->GetPositionY() < 875.0f &&
+        bot->GetPositionZ() > 126.0f && bot->GetPositionZ() < 180.0f && Done(bot, Moorabi.Boss) &&
+        DungeonGuide::HasActiveParty(ai))
+    {
+        static constexpr auto approach = GundrakRoute<false>(false);
+        float const z = bot->GetPositionZ();
+        size_t index = 5;
+        if (bot->GetPositionX() > 1870.0f && bot->GetPositionY() < 847.0f)
+            index = 0;
+        else if (z > 165.0f)
+            index = 1;
+        else if (z > 155.0f)
+            index = 2;
+        else if (z > 148.0f)
+            index = 3;
+        else if (z > 132.0f)
+            index = 4;
+        Landmark const& next = approach[index];
+        return DungeonGuide::WalkStep(bot, {next.X, next.Y, next.Z});
+    }
+
     if (bot->GetMapId() != MAP_GUNDRAK || tank->GetPositionX() < BridgeEntry || !Done(bot, SladRan.Boss) ||
         !Done(bot, Moorabi.Boss) || !Done(bot, Colossus.Boss))
         return false;
