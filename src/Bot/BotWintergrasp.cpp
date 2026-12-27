@@ -38,6 +38,7 @@
 #include "Playerbots.h"
 #include "RandomPlayerbotMgr.h"
 #include "ScriptedGossip.h"
+#include "SpellHistory.h"
 #include "Vehicle.h"
 #include "WintergraspSeats.h"
 #include "World.h"
@@ -672,6 +673,53 @@ ObjectGuid StaffVehicle(TeamId team, std::vector<ObjectGuid> const& volunteers, 
     return {};
 }
 
+void DefendWorkshop(Battlefield& field, Player* player)
+{
+    Unit* vehicle = player->GetVehicleBase();
+    if (!vehicle || !vehicle->IsCreature() || !vehicle->IsAlive() || vehicle->isMoving() ||
+        player->GetVehicle()->GetPassenger(0) != player || vehicle->IsNonMeleeSpellCast(false))
+        return;
+
+    constexpr uint32 plagueBarrel = 57606;
+    constexpr uint32 hurlBoulder = 50896;
+    constexpr uint32 fireCannon = 57609;
+    constexpr uint32 ram = 54109;
+    uint32 spell;
+    switch (vehicle->GetEntry())
+    {
+        case NPC_WINTERGRASP_CATAPULT:
+            spell = plagueBarrel;
+            break;
+        case NPC_WINTERGRASP_DEMOLISHER:
+            spell = hurlBoulder;
+            break;
+        case NPC_WINTERGRASP_SIEGE_ENGINE_TURRET_ALLIANCE:
+        case NPC_WINTERGRASP_SIEGE_ENGINE_TURRET_HORDE:
+            spell = fireCannon;
+            break;
+        case NPC_WINTERGRASP_SIEGE_ENGINE_ALLIANCE:
+        case NPC_WINTERGRASP_SIEGE_ENGINE_HORDE:
+            spell = ram;
+            break;
+        default:
+            return;
+    }
+
+    if (!vehicle->HasSpell(spell) || vehicle->GetSpellHistory()->HasCooldown(spell))
+        return;
+
+    // Let the vehicle's local grid and the ordinary spell path enforce detection, range and trajectory.
+    Unit* target = vehicle->ToCreature()->SelectNearestTarget(spell == ram ? 7.0f : 45.0f, true);
+    if (!target || !target->IsPlayer() || !field.IsPlayerInBattlefield(target->GetGUID()) ||
+        target->ToPlayer()->GetTeamId() == player->GetTeamId() || !player->CanSeeOrDetect(target) ||
+        !vehicle->IsWithinLOSInMap(target))
+        return;
+
+    PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
+    if (ai->CanCastVehicleSpell(spell, target))
+        ai->CastVehicleSpell(spell, target);
+}
+
 void DriveToWorkshop(Player* player, time_t now)
 {
     Unit* base = player->GetVehicleBase();
@@ -908,6 +956,7 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
             if (player->GetVehicle())
             {
                 DriveToWorkshop(player, now);
+                DefendWorkshop(*field, player);
                 continue;
             }
             if (production && BuildVehicle(player, fleet, now))
