@@ -26,6 +26,7 @@ bool Sweeps(Unit* boss);
 enum ForgeOfSoulsBronjahmIDs
 {
     // Bronjahm
+    NPC_SOULGUARD_WATCHMAN = 36478,
     NPC_CORRUPTED_SOUL_FRAGMENT = 36535,
 
     SPELL_CORRUPT_SOUL = 68839,

@@ -50,8 +50,8 @@ float BronjahmMultiplier::GetValue(Action* action)
     if (dynamic_cast<DpsAssistAction*>(action) || dynamic_cast<TankAssistAction*>(action))
     {
         Unit* current = AI_VALUE(Unit*, "current target");
-        if (current && current->IsAlive() &&
-            (current->GetEntry() == NPC_CORRUPTED_SOUL_FRAGMENT || (PlayerbotAI::IsTank(bot) && current == boss)))
+        if (current && current->IsAlive() && !current->HasBreakableByDamageCrowdControlAura() &&
+            (current->GetEntry() == NPC_CORRUPTED_SOUL_FRAGMENT || current->GetEntry() == NPC_SOULGUARD_WATCHMAN))
             return 0.0f;
     }
     return 1.0f;

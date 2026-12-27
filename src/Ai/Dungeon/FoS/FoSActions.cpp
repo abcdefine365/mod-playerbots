@@ -13,6 +13,32 @@
 #include "Playerbots.h"
 #include "Spell.h"
 
+namespace
+{
+Unit* EngagedWatchman(PlayerbotAI* ai, bool peel)
+{
+    Player* bot = ai->GetBot();
+    Unit* focus = nullptr;
+    for (Player* member : ai->GetAllPlayersInGroup())
+    {
+        if (!member || !member->IsInMap(bot) || (peel && member == bot))
+            continue;
+
+        for (Unit* attacker : member->getAttackers())
+        {
+            if (attacker->GetEntry() != NPC_SOULGUARD_WATCHMAN || !attacker->IsAlive() ||
+                attacker->HasBreakableByDamageCrowdControlAura() || !bot->IsValidAttackTarget(attacker) ||
+                !bot->IsWithinDistInMap(attacker, 50.0f) || !bot->IsWithinLOSInMap(attacker))
+                continue;
+
+            if (!focus || attacker->GetGUID() < focus->GetGUID())
+                focus = attacker;
+        }
+    }
+    return focus;
+}
+}  // namespace
+
 bool MoveFromBronjahmAction::Execute(Event /*event*/)
 {
     Unit* boss = ForgeOfSouls::Bronjahm(bot);
@@ -37,6 +63,10 @@ bool AttackCorruptedSoulFragmentAction::Execute(Event /*event*/)
 {
     Unit* boss = ForgeOfSouls::Bronjahm(bot);
     if (!boss || ForgeOfSouls::Soulstorm(boss) || PlayerbotAI::IsHeal(bot) || PlayerbotAI::IsTank(bot))
+        return false;
+
+    // Do not abandon a party member under attack from the bridge patrol.
+    if (EngagedWatchman(botAI, false))
         return false;
 
     Unit* fragment = boss->FindNearestCreature(NPC_CORRUPTED_SOUL_FRAGMENT, 50.0f);
@@ -68,7 +98,14 @@ bool BronjahmGroupPositionAction::Execute(Event /*event*/)
                       MovementPriority::MOVEMENT_COMBAT);
     }
 
-    if (!PlayerbotAI::IsTank(bot) || boss->GetVictim() != bot)
+    if (PlayerbotAI::IsHeal(bot))
+        return false;
+
+    bool const tank = PlayerbotAI::IsTank(bot);
+    if (Unit* patrol = EngagedWatchman(botAI, tank))
+        return AI_VALUE(Unit*, "current target") != patrol && Attack(patrol);
+
+    if (!tank || boss->GetVictim() != bot)
         return false;
 
     Position anchor = BRONJAHM_TANK_POSITION;
