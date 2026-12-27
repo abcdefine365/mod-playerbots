@@ -1236,19 +1236,22 @@ void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObje
         if (objective->GetEntry() == GO_WINTERGRASP_TITAN_S_RELIC)
             return;
 
+        bool const ranged = base->GetEntry() == NPC_WINTERGRASP_DEMOLISHER;
+        bool const outer = objective->GetEntry() == SouthGate;
+        // Use the final straight from the bridge mouth. Keep demolishers behind the melee line.
+        bool const straight = outer && base->GetPositionX() >= 5040.0f && offset <= 55.0f;
         Position approach;
-        if (GetSiegeApproach(base, approach))
+        if (!straight && GetSiegeApproach(base, approach))
         {
             if (approach.GetPositionZ() <= INVALID_HEIGHT || !Advance(base, approach))
                 retry = now + 6;
             return;
         }
 
-        bool const ranged = base->GetEntry() == NPC_WINTERGRASP_DEMOLISHER;
-        float const x = objective->GetPositionX() - (ranged ? 35.0f : 9.0f);
+        float const standOff = outer ? 47.0f : 35.0f;
+        float const x = objective->GetPositionX() - (ranged ? standOff : 9.0f);
         float const y = objective->GetPositionY();
-        Position const aim(
-            x, y, objective->GetEntry() == SouthGate ? (ranged ? 407.0f : 409.1f) : (ranged ? 409.3f : 418.7f));
+        Position const aim(x, y, outer ? (ranged ? 404.8f : 409.1f) : (ranged ? 409.3f : 418.7f));
         if (base->GetExactDist2d(aim) > (ranged ? 4.0f : 1.5f))
             retry = now + (Advance(base, aim) ? 2 : 6);
         return;
@@ -1784,9 +1787,13 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
                     war.nextMove.erase(guid);
                 }
             }
-            if (objective && objective->GetEntry() != SouthGate && runners && (unlocked || order.builder != guid))
+            // Keep the bridge screen on the breach even if rear volunteers have filled the initial wave.
+            bool const atBreach = door && !assault && player->GetPositionX() >= 5050.0f &&
+                                  std::abs(player->GetPositionY() - 2841.0f) <= 60.0f;
+            if (objective && !assault && (runners || atBreach) && (unlocked || order.builder != guid))
             {
-                --runners;
+                if (runners)
+                    --runners;
                 StormKeep(*field, player, objective, now);
                 if (!field->IsWarTime())
                     return;
