@@ -192,7 +192,9 @@ bool ClimbTempleRamp(Player* player, float limit)
         if (z < -29.0f && player->GetExactDist(bank) > 2.5f)
             return DungeonGuide::WalkStep(player, bank);
 
-        return DungeonGuide::WalkStep(player, {523.5f, -737.0f, -28.0f});
+        // The mesh sends this short approach under the web and back to the bank.
+        // Sample the sloping surface from the first step so the path remains on top.
+        return SurfaceStep(player, 523.5f, -737.0f);
     }
 
     float const endX = std::clamp(529.0f, x - 4.0f, x + 4.0f);
