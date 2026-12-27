@@ -5,9 +5,16 @@
  */
 
 #include "PoSActions.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "DynamicObject.h"
 #include "EncounterHelpers.h"
+#include "Map.h"
 #include "Playerbots.h"
 #include "PoSTriggers.h"
+#include "SpellAuras.h"
 #include "ThreatHelpers.h"
 
 bool IckAndKrickAction::Execute(Event /*event*/)
@@ -272,6 +279,12 @@ bool TyrannusAction::Execute(Event /*event*/)
     if (!boss)
         return false;
 
+    // Rimefang's impact spell is instant. Only react to the persistent area currently affecting us.
+    if (bot->GetMapId() == 658 && boss->GetEntry() == NPC_TYRANNUS && boss->IsInCombat())
+        for (uint32 spell : {RIMEFANG_ICY_BLAST_AREA, RIMEFANG_ICY_BLAST_AREA_HC})
+            if (Aura* ice = bot->GetAura(spell))
+                return LeaveIce(boss, ice);
+
     bool rangedSpread = false;
 
     if (PlayerbotAI::IsRanged(bot) && boss->HealthBelowPct(99))
@@ -280,6 +293,58 @@ bool TyrannusAction::Execute(Event /*event*/)
     if (rangedSpread && RangedSpread(rangedSpread))
         return true;
 
+    return false;
+}
+
+bool TyrannusAction::LeaveIce(Unit* boss, Aura* aura)
+{
+    if (aura->IsRemoved() || aura->IsExpired() || aura->GetType() != DYNOBJ_AURA_TYPE || !IsMovingAllowed() ||
+        IsWaitingForLastMove(MovementPriority::MOVEMENT_COMBAT))
+        return false;
+
+    DynamicObject* pool = aura->GetDynobjOwner();
+    if (!pool || !pool->IsInWorld() || !pool->IsInMap(bot) || pool->GetRadius() <= 0.0f || pool->GetRadius() > 8.0f ||
+        bot->GetDistance(pool) > pool->GetRadius())
+        return false;
+
+    float const edge = pool->GetRadius() + pool->GetObjectSize() + bot->GetObjectSize();
+    auto const patches = EncounterHelpers::GetDynamicObjectPositions(bot, 32.0f, pool->GetSpellId());
+    if (StepOutOfArea(pool->GetPosition(), edge, patches))
+        return true;
+
+    // A pool can cover the whole rear melee arc. Temporarily give up attack range to leave it.
+    // Keep the tank's existing facing and let ranged players use the normal area escape.
+    if (!PlayerbotAI::IsMelee(bot) || PlayerbotAI::IsTank(bot) || boss->GetVictim() == bot)
+        return false;
+
+    float const direction = pool->GetExactDist2d(bot) < 0.5f ? boss->GetAngle(bot) : pool->GetAngle(bot);
+    float const sideX = bot->GetPositionX() - boss->GetPositionX();
+    float const sideY = bot->GetPositionY() - boss->GetPositionY();
+    for (int step : {0, 1, -1, 2, -2, 3, -3, 4, -4})
+    {
+        float const angle = direction + step * float(M_PI) / 8.0f;
+        float x = pool->GetPositionX() + (edge + 0.75f) * std::cos(angle);
+        float y = pool->GetPositionY() + (edge + 0.75f) * std::sin(angle);
+        float z = bot->GetPositionZ();
+        if (!bot->GetMap()->CheckCollisionAndGetValidCoords(bot, bot->GetPositionX(), bot->GetPositionY(),
+                                                            bot->GetPositionZ(), x, y, z))
+            continue;
+
+        Position const spot(x, y, z);
+        if (bot->GetExactDist(spot) > 12.0f || std::abs(z - bot->GetPositionZ()) > 2.0f ||
+            (x - boss->GetPositionX()) * sideX + (y - boss->GetPositionY()) * sideY < 0.0f ||
+            pool->GetExactDist2d(spot) < edge || !bot->IsWithinLOS(x, y, z + 1.0f) ||
+            std::any_of(
+                patches.begin(), patches.end(),
+                [&](Position const& patch) { return patch.GetExactDist2d(spot) < edge; }))
+            continue;
+
+        if (MoveTo(bot->GetMapId(), x, y, z, false, false, true, false, MovementPriority::MOVEMENT_COMBAT))
+        {
+            RecordFlee(pool->GetPosition(), edge, bot->GetAngle(&spot));
+            return true;
+        }
+    }
     return false;
 }
 
