@@ -127,8 +127,8 @@ Position NextPlatform(Player* tank, InstanceScript* instance)
         return {uromCoords[0][0], uromCoords[0][1], uromCoords[0][2]};
     }
 
-    // Assemble just below the flying boss before opening with the Ruby drake.
-    return {1077.04f, 1086.21f, 639.0f};
+    // Assemble at the center of Eregos's patrol to keep the tank's opening spell in range.
+    return {1077.04f, 1086.21f, 655.5f};
 }
 
 enum class Formation
@@ -220,7 +220,12 @@ void FlyTo(Unit* drake, Position const& stop)
     Position const opening(1140.0f, 1115.0f, 518.0f);
     // Leave Urom's chamber through the same opening before climbing to Eregos above the ceiling.
     if (stop.GetPositionZ() > 600.0f && drake->GetExactDist(platform) < 50.0f && drake->GetExactDist2d(opening) > 2.0f)
+    {
         point = opening;
+        // Riders on the west side must pass inside the pillar before turning toward the exit.
+        if (!drake->IsWithinLOS(opening.GetPositionX(), opening.GetPositionY(), opening.GetPositionZ() + 1.0f))
+            point.Relocate(platform.GetPositionX(), platform.GetPositionY(), opening.GetPositionZ());
+    }
     else if (drake->GetExactDist2d(stop) > 8.0f)
     {
         // Climb clear of the current platform before crossing an open gap.
