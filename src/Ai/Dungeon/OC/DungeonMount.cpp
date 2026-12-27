@@ -14,6 +14,7 @@
 #include "GameObject.h"
 #include "GossipDef.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
@@ -213,6 +214,75 @@ bool WaitForTankLanding(Player* bot, Player* tank, InstanceScript* instance)
            DungeonMount::Riding(tank) && tank->GetVehicleBase()->GetExactDist2d(ConstructLandings[killed - 6]) <= 8.0f;
 }
 
+bool ClearSpireLeg(Unit* drake, Position const& to, Position const* turn = nullptr)
+{
+    // A ray between the pillars can pass through the hollow center. Stay on the outer ring.
+    Position const from = turn ? *turn : drake->GetPosition();
+    float const x = from.GetPositionX() - 1100.0f;
+    float const y = from.GetPositionY() - 1050.0f;
+    float const dx = to.GetPositionX() - from.GetPositionX();
+    float const dy = to.GetPositionY() - from.GetPositionY();
+    float const t = std::clamp(-(x * dx + y * dy) / std::max(1.0f, from.GetExactDist2dSq(to)), 0.0f, 1.0f);
+    if (t > 0.0f && std::hypot(x + t * dx, y + t * dy) < 40.0f)
+        return false;
+
+    auto clear = [&](float start, float end)
+    {
+        return drake->GetMap()->isInLineOfSight(
+            from.GetPositionX(), from.GetPositionY(), from.GetPositionZ() + start, to.GetPositionX(), to.GetPositionY(),
+            to.GetPositionZ() + end, drake->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+    };
+    if (!clear(0.0f, 0.0f))
+        return false;
+
+    // Use the drake's actual hit sphere for departure and check the future leg from its turn.
+    if (!turn)
+        return drake->IsWithinLOS(to.GetPositionX(), to.GetPositionY(), to.GetPositionZ() + 1.0f);
+
+    float const height = drake->GetCollisionHeight();
+    return clear(height, height + 1.0f);
+}
+
+bool SelectSpireLeg(Unit* drake, Position& goal)
+{
+    float const z = goal.GetPositionZ();
+    Position const turns[] = {{1010.0f, 1110.0f, z}, {1040.0f, 968.0f, z},  {1140.0f, 965.0f, z},
+                              {1205.0f, 1050.0f, z}, {1205.0f, 1075.0f, z}, {1110.0f, 1150.0f, z}};
+
+    // Finish the chosen leg before reconsidering the route, even when another corner comes into view.
+    float x, y, endZ;
+    if (drake->GetMotionMaster()->GetDestination(x, y, endZ))
+    {
+        if (goal.GetExactDist(x, y, endZ) < 1.0f)
+            return false;
+        for (Position const& turn : turns)
+            if (turn.GetExactDist(x, y, endZ) < 1.0f)
+                return false;
+    }
+
+    if (ClearSpireLeg(drake, goal))
+        return true;
+
+    // At most one turn. Both segments must be visible at cruise altitude before starting the detour.
+    Position const* best = nullptr;
+    float shortest = 360.0f;
+    for (Position const& turn : turns)
+    {
+        float const first = drake->GetExactDist(turn);
+        float const distance = first + turn.GetExactDist(goal);
+        if (first < 2.0f || distance >= shortest || !ClearSpireLeg(drake, turn) || !ClearSpireLeg(drake, goal, &turn))
+            continue;
+
+        shortest = distance;
+        best = &turn;
+    }
+    if (!best)
+        return false;
+
+    goal = *best;
+    return true;
+}
+
 void FlyTo(Unit* drake, Position const& stop)
 {
     Position point = stop;
@@ -260,22 +330,8 @@ void FlyTo(Unit* drake, Position const& stop)
         }
         else if (inner)
             point.Relocate(opening.GetPositionX(), opening.GetPositionY(), cruise);
-        // A returning rider approaching the far side of the ring must also pass outside the supports.
-        else if ((killed == 6 || killed == 7) && drake->GetPositionX() < 1060.0f && drake->GetPositionY() < 1095.0f)
-            point.Relocate(1010.0f, 1110.0f, cruise);
-        // The central spire blocks the flight to the ninth construct and the approach to Varos.
-        // A remounted rider west of the spire needs the entrance side of the ring first.
-        else if (killed == 8 && drake->GetPositionX() < 1038.0f && drake->GetPositionY() > 970.0f)
-            point.Relocate(1040.0f, 968.0f, cruise);
-        else if (killed == 8 && drake->GetPositionY() > 1051.0f)
-        {
-            point.Relocate(1205.0f, 1050.0f, cruise);
-            // A rider leaving the inner edge of the eighth platform must clear the pillar before turning.
-            if (!drake->IsWithinLOS(point.GetPositionX(), point.GetPositionY(), cruise + 1.0f))
-                point.m_positionY = 1100.0f;
-        }
-        else if (killed == 10 && drake->GetPositionX() < 1139.0f)
-            point.Relocate(1140.0f, 965.0f, cruise);
+        else if (killed >= 6 && killed <= 10 && !SelectSpireLeg(drake, point))
+            return;
     }
 
     DungeonMount::Approach(drake, point);
