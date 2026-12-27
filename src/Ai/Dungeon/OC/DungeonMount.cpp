@@ -216,7 +216,12 @@ bool WaitForTankLanding(Player* bot, Player* tank, InstanceScript* instance)
 void FlyTo(Unit* drake, Position const& stop)
 {
     Position point = stop;
-    if (drake->GetExactDist2d(stop) > 8.0f)
+    Position const platform(uromCoords[3][0], uromCoords[3][1], uromCoords[3][2]);
+    Position const opening(1140.0f, 1115.0f, 518.0f);
+    // Leave Urom's chamber through the same opening before climbing to Eregos above the ceiling.
+    if (stop.GetPositionZ() > 600.0f && drake->GetExactDist(platform) < 50.0f && drake->GetExactDist2d(opening) > 2.0f)
+        point = opening;
+    else if (drake->GetExactDist2d(stop) > 8.0f)
     {
         // Climb clear of the current platform before crossing an open gap.
         float cruise = stop.GetPositionZ() < 450.0f ? 473.0f : 562.0f;
@@ -226,8 +231,7 @@ void FlyTo(Unit* drake, Position const& stop)
         uint32 const killed = instance && instance->GetData(Varos) != DONE ? instance->GetData(Constructs) : 0;
 
         // Urom's last platform is inside the spire. Descend outside the wall before entering the opening.
-        bool const inner = stop.GetExactDist(uromCoords[3][0], uromCoords[3][1], uromCoords[3][2]) < 8.0f;
-        Position const opening(1140.0f, 1115.0f, 518.0f);
+        bool const inner = stop.GetExactDist(platform) < 8.0f;
         if (inner && std::abs(drake->GetPositionZ() - opening.GetPositionZ()) < 4.0f &&
             drake->GetExactDist2d(stop) < 55.0f)
             point.m_positionZ = opening.GetPositionZ();
