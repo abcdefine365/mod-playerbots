@@ -893,8 +893,13 @@ bool Update(PlayerbotAI* ai)
     {
         // A stale combat target can leave a healer in the old engine indefinitely after a pack dies.
         State& local = Progress(ai);
-        if (!local.Return.Group || local.Request || bot->GetVictim() || !bot->getAttackers().empty() ||
-            !Available(bot) || ai->HasGameClientMaster())
+        Unit* victim = bot->GetVictim();
+        // A follower can retain an auto-attack on an idle creature through a wall after a pack resets.
+        // Never interrupt an active fight, a tank pull or a target still in melee reach.
+        bool const engaged = victim && (PlayerbotAI::IsTank(bot) || victim->IsInCombat() ||
+                                        bot->IsWithinMeleeRange(victim) || bot->IsWithinLOSInMap(victim));
+        if (!local.Return.Group || local.Request || engaged || !bot->getAttackers().empty() || !Available(bot) ||
+            ai->HasGameClientMaster())
         {
             local.QuietSince = 0;
             return false;
@@ -913,6 +918,14 @@ bool Update(PlayerbotAI* ai)
         {
             local.QuietSince = 0;
             return false;
+        }
+        if (victim)
+        {
+            PlayerbotAI* driver = GET_PLAYERBOT_AI(quiet.Leader);
+            if (!driver || bot == quiet.Leader || !Current(Progress(driver), quiet) || Progress(driver).Request ||
+                Progress(driver).Control != Mode::Active)
+                return false;
+            bot->AttackStop();
         }
         ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Set(nullptr);
         bot->SetTarget(ObjectGuid::Empty);
