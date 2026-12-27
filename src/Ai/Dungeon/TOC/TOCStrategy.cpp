@@ -6,7 +6,12 @@
 
 #include "TOCStrategy.h"
 
+#include "AiObjectContext.h"
+#include "Creature.h"
+#include "ObjectAccessor.h"
+#include "Playerbots.h"
 #include "TOCMultipliers.h"
+#include "TOCTriggers.h"
 
 void WotlkDungeonToCStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
@@ -21,4 +26,33 @@ void WotlkDungeonToCStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 void WotlkDungeonToCStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)
 {
     multipliers.push_back(new ToCJoustMultiplier(botAI));
+}
+
+void WotlkDungeonToCStrategy::AppendTargetExclusions(GuidSet& exclusions, TargetValueExclusionType type)
+{
+    if (type != TargetValueExclusionType::TankTarget && type != TargetValueExclusionType::DpsTarget)
+        return;
+
+    Player* bot = botAI->GetBot();
+    if (!bot || !bot->IsInWorld() || bot->GetMapId() != Trial::MapId || !bot->IsInCombat())
+        return;
+
+    // Confess summons one of several Memories. Killing it removes Paletress's reflective shield.
+    constexpr uint32 ReflectiveShield = 66515;
+    AiObjectContext* context = botAI->GetAiObjectContext();
+    for (ObjectGuid guid : AI_VALUE_REF(GuidVector, "attackers"))
+    {
+        Creature* memory = ObjectAccessor::GetCreature(*bot, guid);
+        if (!memory || !memory->IsSummon() || !memory->IsAlive() || !bot->IsValidAttackTarget(memory) ||
+            memory->HasBreakableByDamageCrowdControlAura())
+            continue;
+
+        ObjectGuid owner = memory->GetSummonerGUID();
+        if (owner.GetEntry() != NPC_PALETRESS && owner.GetEntry() != NPC_PALETRESS_H)
+            continue;
+
+        Creature* paletress = ObjectAccessor::GetCreature(*bot, owner);
+        if (paletress && paletress->HasAura(ReflectiveShield))
+            exclusions.insert(owner);
+    }
 }
