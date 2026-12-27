@@ -66,7 +66,7 @@ bool Clickable(GameObject* object)
 // to leave the skirmish. Do not stop a cast, drop a target or pull a healer off the group.
 bool CanRejoin(Player* guard, Creature* engine, float distance)
 {
-    if (distance < 8.0f || distance > 95.0f || !guard->getAttackers().empty() || guard->GetHealthPct() < 55.0f ||
+    if (distance < 10.0f || distance > 65.0f || !guard->getAttackers().empty() || guard->GetHealthPct() < 55.0f ||
         PlayerbotAI::IsHeal(guard) || guard->IsNonMeleeSpellCast(false))
         return false;
 
@@ -204,7 +204,9 @@ struct StrandPlan final : DataMap::Base
                      !ai->IsHeal(member) && Front(member) == BG_SA_TITAN_RELIC && member->GetExactDist(relic) < 85.0f)
                 finishers.emplace_back(member->GetExactDist(relic), member->GetGUID());
 
-            if (member->IsAlive() && !member->GetVehicle() && !member->GetTransport())
+            // A charge left over from the first round must not exclude a defender from cannon duty.
+            if (member->IsAlive() && !member->GetVehicle() && !member->GetTransport() &&
+                (member->GetTeamId() != state.attackers || !member->HasAura(ChargeAura)))
                 candidates.push_back(member);
         }
 
@@ -234,7 +236,6 @@ struct StrandPlan final : DataMap::Base
         auto assign = [&](WorldObject* target, bool attacker, float range, bool flag = false, uint32 post = 0)
         {
             Player* best = nullptr;
-            float bestCost = range + 60.0f;
             for (Player* member : candidates)
             {
                 if ((member->GetTeamId() == state.attackers) != attacker || orders.contains(member->GetGUID()) ||
@@ -243,37 +244,15 @@ struct StrandPlan final : DataMap::Base
                     continue;
                 if (attacker)
                 {
-                    // Preserve the charge for the gate. Defenders with residual charges can still man guns.
-                    if (member->HasAura(ChargeAura))
-                        continue;
                     uint32 const gate = Front(member);
                     if (gate != BG_SA_TITAN_RELIC && target->GetPositionX() < BG_SA_ObjSpawnlocs[gate][0] - 6.0f)
                         continue;
                 }
                 float const distance = member->GetExactDist(target);
-                if (distance >= range)
-                    continue;
-                // Prefer a spare driver over pulling a close escort back to a respawned engine.
-                // A distant depot behind the convoy can wait for another respawn.
-                float cost = distance;
-                auto const last = previous.find(member->GetGUID());
-                if (attacker && !flag && last != previous.end() && last->second.escort &&
-                    target->GetPositionX() > member->GetPositionX() + EscortLeash &&
-                    (breached[BG_SA_GREEN_GATE] || breached[BG_SA_BLUE_GATE]))
-                    continue;
-                if (attacker && !flag && last != previous.end() && last->second.escort)
-                    if (Creature* convoy = bg.GetBgMap()->GetCreature(last->second.escort);
-                        convoy && convoy->IsAlive() && convoy->GetVehicleKit() &&
-                        convoy->GetVehicleKit()->GetPassenger(0) && member->GetExactDist(convoy) < EscortLeash)
-                    {
-                        if (distance > EscortLeash && target->GetPositionX() > convoy->GetPositionX() + EscortLeash)
-                            continue;
-                        cost += 60.0f;
-                    }
-                if (cost < bestCost)
+                if (distance < range)
                 {
                     best = member;
-                    bestCost = cost;
+                    range = distance;
                 }
             }
             if (best)
@@ -357,52 +336,28 @@ struct StrandPlan final : DataMap::Base
                 if (member->GetTeamId() != state.attackers || orders.contains(id) || Front(member) != lane)
                     continue;
                 float const distance = member->GetExactDist(engine);
-                // A sapper can protect a passing driver on the same approach. Never wait at a
-                // depot, ride back to a rear wave or interrupt the final run to place a charge.
-                if (member->HasAura(ChargeAura))
-                {
-                    if (!seat || !engine->isMoving() || distance > 45.0f ||
-                        engine->GetPositionX() > member->GetPositionX() + 8.0f)
-                        continue;
-                    GameObject* gate = bg.GetBGObject(lane);
-                    if (!gate || member->GetExactDist(gate) <= 40.0f)
-                        continue;
-                }
                 auto const last = previous.find(id);
                 bool const following =
                     last != previous.end() && (last->second.escort == guid || last->second.rendezvous == guid);
-                // Once the outer doors open, do not send the advance group back to a rear wave.
-                if ((breached[BG_SA_GREEN_GATE] || breached[BG_SA_BLUE_GATE]) &&
-                    engine->GetPositionX() > member->GetPositionX() + 35.0f && engine->getAttackers().empty())
-                    continue;
                 bool const intercept = seat && distance <= 45.0f && InterceptTarget(member, engine);
                 if (distance >= EscortRange || (!seat && (distance > 75.0f || member->IsInCombat())) ||
                     (distance > EscortLeash && !intercept &&
                      (member->IsInCombat() || member->GetVictim() || member->IsNonMeleeSpellCast(false)) &&
-                     !(seat && (following || distance < 45.0f) && CanRejoin(member, engine, distance))))
+                     !(seat && following && CanRejoin(member, engine, distance))))
                     continue;
 
                 float cost = distance + (seat ? 0.0f : 15.0f);
                 if (following)
                     cost -= EscortPreference;
-                // Do not trade an occupied vehicle within reach for a long ride to another wave.
-                // A nearby interception still wins over routine guard duty.
+                // Keep someone in immediate reach when a second wave asks for help.
                 if (distance < 20.0f)
-                    cost -= seat ? 55.0f : 25.0f;
+                    cost -= seat ? 50.0f : 25.0f;
                 if (intercept)
-                    cost -= (distance < 20.0f ? 120.0f : 75.0f);
-                else if (seat && !engine->getAttackers().empty())
-                {
-                    // A rear engine can wait for its own escort. Send free riders up the open lane
-                    // before the driver at the next gate is left to fight alone.
-                    if (distance <= EscortLeash)
-                        cost -= 90.0f;
-                    else if (distance <= 85.0f && engine->GetPositionX() < member->GetPositionX() &&
-                             !member->IsInCombat() && !member->GetVictim() && !member->IsNonMeleeSpellCast(false))
-                        cost -= 65.0f;
-                    else
-                        cost -= 10.0f;
-                }
+                    cost -= 95.0f;
+                else if (seat && !engine->getAttackers().empty() && distance <= EscortLeash)
+                    cost -= 65.0f;
+                else if (!engine->getAttackers().empty())
+                    cost -= 10.0f;
 
                 pairs.push_back({cost, id, guid});
             }
@@ -688,11 +643,6 @@ bool StrandAction::Escort(Creature* engine)
         !bot->IsWithinDistInMap(engine, EscortRange) || !bot->IsFriendlyTo(engine))
         return false;
 
-    // Mounted escorts must reach the fight before dismounting to chase a defender.
-    if (bot->IsMounted() && !bot->IsInCombat() && !bot->GetVictim() && bot->GetExactDist(engine) > 16.0f &&
-        !engine->getAttackers().empty())
-        return Approach(engine->GetPosition(), 3.0f);
-
     // Keep heals and self-defense. Other fighters can switch to a nearby attacker of the demolisher.
     if (Unit* threat = InterceptTarget(bot, engine))
     {
@@ -717,7 +667,7 @@ bool StrandAction::Escort(Creature* engine)
 
     // A moving engine outruns a guard that stops at its last sampled position. Use the same open
     // approach as its driver until the engine stops or the guard reaches the front of the group.
-    if (engine->isMoving() && bot->GetExactDist(engine) < 85.0f)
+    if (engine->isMoving() && engine->getAttackers().empty() && bot->GetExactDist(engine) < EscortLeash)
     {
         auto& bg = *bot->GetBattleground()->ToBattlegroundSA();
         uint32 const front = StrandPlan::Get(bg).Front(bot);
@@ -725,22 +675,8 @@ bool StrandAction::Escort(Creature* engine)
         {
             Position const goal = GatePoint(front, 5.0f);
             float const remaining = engine->GetExactDist(goal);
-            float const travel = bot->GetExactDist(goal);
-            // A mounted guard can overtake the driver between surveys. Hold the line for
-            // the passing engine instead of doubling back to a position it has already left.
-            if (remaining > 15.0f && travel + 5.0f <= remaining && bot->GetExactDist(engine) < 18.0f)
-            {
-                if (bot->isMoving() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
-                    bot->StopMoving();
-                return true;
-            }
-            if (remaining > 15.0f && travel + 5.0f > remaining)
-            {
-                if (travel > 55.0f && bot->GetExactDist(engine) > 20.0f && !bot->IsMounted() &&
-                    botAI->DoSpecificAction("check mount state", Event(), true))
-                    return true;
+            if (remaining > 15.0f && bot->GetExactDist(goal) + 5.0f > remaining)
                 return Approach(goal, 3.0f);
-            }
         }
     }
 
@@ -757,7 +693,7 @@ bool StrandAction::Escort(Creature* engine)
         botAI->DoSpecificAction("check mount state", Event(), true))
         return true;
 
-    return Approach(engine->GetPosition(), 3.0f);
+    return Approach(engine->GetPosition(), 6.0f);
 }
 
 bool StrandAction::Execute(Event /*event*/)
@@ -850,15 +786,8 @@ bool StrandAction::Execute(Event /*event*/)
             if (engine && engine->IsFriendlyTo(bot) && Available(engine))
                 return Approach(engine->GetPosition(), 5.0f);
         }
-        if (itr->second.escort)
-        {
-            Creature* engine = bot->GetMap()->GetCreature(itr->second.escort);
-            if (!bot->HasAura(ChargeAura))
-                return Escort(engine);
-            if (engine && engine->isMoving() && bot->GetExactDist(objective) > 40.0f &&
-                engine->GetPositionX() <= bot->GetPositionX() + 8.0f && Escort(engine))
-                return true;
-        }
+        if (itr->second.escort && !bot->HasAura(ChargeAura))
+            return Escort(bot->GetMap()->GetCreature(itr->second.escort));
     }
 
     if (attacking && front == BG_SA_TITAN_RELIC &&
@@ -923,10 +852,6 @@ bool StrandAction::Execute(Event /*event*/)
                 return Interact(pile);
             }
 
-        // Fresh infantry must catch the column before it reaches the next gate.
-        if (!carrying && !bot->IsMounted() && bot->GetExactDist(objective) > 60.0f &&
-            botAI->DoSpecificAction("check mount state", Event(), true))
-            return true;
         return Approach(GatePoint(front, 5.0f), 2.0f);
     }
 
