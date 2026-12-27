@@ -777,6 +777,8 @@ bool Command(PlayerbotAI* ai, Player* owner, std::string const& text)
 
     CancelOrder(ai, state);
     state.Control = Mode::Active;
+    Notify(ai, "dungeon_guide_start",
+           "I will pull when everyone is ready. Use guide pause to stop or guide follow to lead.");
     return true;
 }
 
@@ -879,6 +881,13 @@ bool Update(PlayerbotAI* ai)
                     if (Eligible(tank, attacker))
                         return Engage(ai).Start(attacker);
         }
+        // A portal or a patrol can get the tank into combat around a corner before a follower has a target.
+        if (bot != tank && state.Control == Mode::Active && tank->IsAlive() && tank->IsInCombat() &&
+            !bot->GetVehicle() && !bot->IsInCombat() && !bot->GetVictim() && !bot->GetTarget() &&
+            !bot->GetTransport() && bot->IsStandState() && Available(bot) &&
+            (!bot->IsWithinDistInMap(tank, 22.0f) || !bot->IsWithinLOSInMap(tank)))
+            return Walk(bot, tank->GetPosition());
+
         return false;
     }
 
