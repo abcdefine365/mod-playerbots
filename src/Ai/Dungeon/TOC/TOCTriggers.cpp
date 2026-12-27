@@ -7,8 +7,19 @@
 #include "TOCTriggers.h"
 
 #include "InstanceScript.h"
+#include "Item.h"
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
+
+namespace
+{
+uint32 FactionLance(Player* player)
+{
+    constexpr uint32 allianceLance = 46069;
+    constexpr uint32 hordeLance = 46070;
+    return player->GetTeamId(true) == TEAM_ALLIANCE ? allianceLance : hordeLance;
+}
+}  // namespace
 
 bool Trial::IsJoust(Player* player)
 {
@@ -16,16 +27,31 @@ bool Trial::IsJoust(Player* player)
     return instance && instance->GetData(Progress) < Dismounted;
 }
 
-bool ToCLanceTrigger::IsActive()
+bool Trial::HasLanceEquipped(Player* player)
 {
-    return !bot->GetVehicle() && Trial::IsJoust(bot) && !bot->HasItemOrGemWithIdEquipped(ITEM_LANCE, 1);
+    Item* main = player->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+    return main && (main->GetEntry() == ITEM_LANCE || main->GetEntry() == FactionLance(player));
 }
+
+Item* Trial::CarriedLance(Player* player)
+{
+    // All three tournament lances grant the same riding aura. Let the core validate level and faction.
+    for (uint32 entry : {uint32(ITEM_LANCE), FactionLance(player)})
+        if (Item* lance = player->GetItemByEntry(entry); lance && Player::IsInventoryPos(lance->GetPos()) &&
+                                                         !lance->IsInTrade() &&
+                                                         player->CanUseItem(lance) == EQUIP_ERR_OK)
+            return lance;
+
+    return nullptr;
+}
+
+bool ToCLanceTrigger::IsActive() { return !bot->GetVehicle() && Trial::IsJoust(bot) && !Trial::HasLanceEquipped(bot); }
 
 bool ToCUELanceTrigger::IsActive()
 {
     InstanceScript* instance = bot->GetMapId() == Trial::MapId ? bot->GetInstanceScript() : nullptr;
     return instance && instance->GetData(Trial::Progress) >= Trial::Dismounted && !bot->GetVehicle() &&
-           bot->HasItemOrGemWithIdEquipped(ITEM_LANCE, 1);
+           Trial::HasLanceEquipped(bot);
 }
 
 bool ToCMountedTrigger::IsActive()
@@ -44,7 +70,7 @@ bool ToCChampionsTrigger::IsActive()
     InstanceScript* instance = bot->GetMapId() == Trial::MapId ? bot->GetInstanceScript() : nullptr;
     return instance && instance->GetData(Trial::Progress) == Trial::Dismounted && bot->IsInCombat() &&
            !bot->GetVehicle() && !PlayerbotAI::IsHeal(bot) && !PlayerbotAI::IsTank(bot) &&
-           !bot->HasItemOrGemWithIdEquipped(ITEM_LANCE, 1);
+           !Trial::HasLanceEquipped(bot);
 }
 
 bool ToCEadricTrigger::IsActive() { return FindThreatTarget(bot, "eadric the pure"); }

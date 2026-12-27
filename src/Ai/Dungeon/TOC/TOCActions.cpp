@@ -161,20 +161,17 @@ public:
 
 bool ToCLanceAction::Execute(Event /*event*/)
 {
-    if (bot->GetVehicle() || !Trial::IsJoust(bot) || bot->HasItemOrGemWithIdEquipped(ITEM_LANCE, 1))
+    if (bot->GetVehicle() || !Trial::IsJoust(bot) || Trial::HasLanceEquipped(bot))
         return false;
 
-    if (Item* lance = bot->GetItemByEntry(ITEM_LANCE))
+    if (Item* lance = Trial::CarriedLance(bot))
     {
-        if (!Player::IsInventoryPos(lance->GetPos()))
-            return false;
-
         Item* main = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
         Item* off = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
         mainHand = main ? main->GetGUID() : ObjectGuid::Empty;
         offHand = off ? off->GetGUID() : ObjectGuid::Empty;
         bot->SwapItem(lance->GetPos(), (INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_MAINHAND);
-        remembered = bot->HasItemOrGemWithIdEquipped(ITEM_LANCE, 1);
+        remembered = Trial::HasLanceEquipped(bot);
         return remembered;
     }
 
@@ -218,7 +215,7 @@ bool ToCLanceAction::RestoreWeapons(Event event)
         EquipUpgradeAction(botAI).Execute(event);
     }
 
-    if (bot->HasItemOrGemWithIdEquipped(ITEM_LANCE, 1))
+    if (Trial::HasLanceEquipped(bot))
         return false;
 
     if (remembered && offHand && !bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
@@ -233,7 +230,7 @@ bool ToCUELanceAction::Execute(Event event)
 {
     InstanceScript* instance = bot->GetMapId() == Trial::MapId ? bot->GetInstanceScript() : nullptr;
     if (!instance || instance->GetData(Trial::Progress) < Trial::Dismounted || bot->GetVehicle() ||
-        !bot->HasItemOrGemWithIdEquipped(ITEM_LANCE, 1))
+        !Trial::HasLanceEquipped(bot))
         return false;
 
     auto* lance = dynamic_cast<ToCLanceAction*>(botAI->GetAiObjectContext()->GetAction("toc lance"));
@@ -777,7 +774,7 @@ bool ToCMountAction::StartRound(Player* tank)
     {
         // The non-combat engine can still be choosing outdoor activities immediately after entry.
         // Use the cached action so that it remembers both weapons for the dismount.
-        if (!bot->HasItemOrGemWithIdEquipped(ITEM_LANCE, 1))
+        if (!Trial::HasLanceEquipped(bot))
         {
             auto* lance = dynamic_cast<ToCLanceAction*>(botAI->GetAiObjectContext()->GetAction("toc lance"));
             return lance && lance->Execute(Event());
@@ -786,7 +783,7 @@ bool ToCMountAction::StartRound(Player* tank)
         return Execute(Event());
     }
 
-    if (stage == Trial::Dismounted && !bot->GetVehicle() && bot->HasItemOrGemWithIdEquipped(ITEM_LANCE, 1))
+    if (stage == Trial::Dismounted && !bot->GetVehicle() && Trial::HasLanceEquipped(bot))
         return ToCUELanceAction(botAI).Execute(Event());
 
     constexpr uint32 announcerData = 5;
@@ -804,7 +801,7 @@ bool ToCMountAction::StartRound(Player* tank)
             if (!vehicle || !vehicle->EntryEquals(NPC_ARGENT_WARHORSE, NPC_ARGENT_BATTLEWORG))
                 return false;
         }
-        else if (vehicle || member->HasItemOrGemWithIdEquipped(ITEM_LANCE, 1))
+        else if (vehicle || Trial::HasLanceEquipped(member))
             return false;
         else if (member->GetHealthPct() < 75.0f || !member->IsStandState() ||
                  (PlayerbotAI::IsHeal(member) && member->GetPowerPct(POWER_MANA) < 45.0f) ||

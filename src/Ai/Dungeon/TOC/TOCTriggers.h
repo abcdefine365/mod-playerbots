@@ -10,6 +10,8 @@
 #include "DungeonStrategyUtils.h"
 #include "Trigger.h"
 
+class Item;
+
 namespace Trial
 {
 constexpr uint32 MapId = 650;
@@ -20,6 +22,8 @@ constexpr uint32 ArgentChallengeDone = 8;
 constexpr uint32 LanceEquipped = 62853;
 
 bool IsJoust(Player* player);
+bool HasLanceEquipped(Player* player);
+Item* CarriedLance(Player* player);
 }  // namespace Trial
 
 enum TocC_IDs
