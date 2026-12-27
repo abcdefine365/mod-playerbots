@@ -5,7 +5,9 @@
  */
 
 #include "DTKStrategy.h"
+
 #include "DTKMultipliers.h"
+#include "Playerbots.h"
 
 void WotlkDungeonDTKStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
@@ -21,18 +23,15 @@ void WotlkDungeonDTKStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode("arcane field",
         { NextAction("novos target priority", ACTION_NORMAL + 1) }));
 
-    //The Prophet Tharon'ja
-    triggers.push_back(new TriggerNode("gift of tharon'ja",
-        { NextAction("touch of life", ACTION_NORMAL + 5) }));
-    triggers.push_back(new TriggerNode("gift of tharon'ja",
-        { NextAction("bone armor", ACTION_NORMAL + 4) }));
-    // Run ranged chars (who would normally stand at range) into melee, to dps in skeleton form
-    triggers.push_back(new TriggerNode("tharon'ja out of melee",
-        { NextAction("reach melee", ACTION_NORMAL + 3) }));
-    triggers.push_back(new TriggerNode("gift of tharon'ja",
-        { NextAction("taunt", ACTION_NORMAL + 2) }));
-    triggers.push_back(new TriggerNode("gift of tharon'ja",
-        { NextAction("slaying strike", ACTION_NORMAL + 2) }));
+    // Dred can use Bellowing Roar at 67 and 34 percent health.
+    if (botAI->GetBot()->getClass() == CLASS_SHAMAN)
+        triggers.push_back(new TriggerNode("dred roar", {NextAction("tremor totem", ACTION_RAID + 1)}));
+    if (botAI->GetBot()->getClass() == CLASS_PRIEST)
+        triggers.push_back(new TriggerNode("dred roar", {NextAction("fear ward on main tank", ACTION_RAID + 1)}));
+
+    // The Prophet Tharon'ja
+    triggers.push_back(new TriggerNode("tharon'ja out of melee", {NextAction("reach melee", ACTION_RAID + 4)}));
+    triggers.push_back(new TriggerNode("gift of tharon'ja", {NextAction("tharonja skeleton", ACTION_RAID + 3)}));
 }
 
 void WotlkDungeonDTKStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)

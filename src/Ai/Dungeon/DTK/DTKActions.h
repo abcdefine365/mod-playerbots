@@ -44,28 +44,15 @@ public:
     bool Execute(Event event) override;
 };
 
-class CastSlayingStrikeAction : public CastMeleeSpellAction
+class TharonjaSkeletonAction : public Action
 {
 public:
-    CastSlayingStrikeAction(PlayerbotAI* botAI) : CastMeleeSpellAction(botAI, "slaying strike") {}
-};
+    explicit TharonjaSkeletonAction(PlayerbotAI* botAI) : Action(botAI, "tharonja skeleton") {}
+    bool isUseful() override;
+    bool Execute(Event event) override;
 
-class CastTauntAction : public CastSpellAction
-{
-public:
-    CastTauntAction(PlayerbotAI* botAI) : CastSpellAction(botAI, "taunt") {}
-};
-
-class CastBoneArmorAction : public CastSpellAction
-{
-public:
-    CastBoneArmorAction(PlayerbotAI* botAI) : CastSpellAction(botAI, "bone armor") {}
-};
-
-class CastTouchOfLifeAction : public CastSpellAction
-{
-public:
-    CastTouchOfLifeAction(PlayerbotAI* botAI) : CastSpellAction(botAI, "touch of life") {}
+private:
+    bool Cast(uint32 spell, Unit* target);
 };
 
 #endif

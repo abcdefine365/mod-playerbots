@@ -5,8 +5,22 @@
  */
 
 #include "DTKTriggers.h"
+
+#include "InstanceScript.h"
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
+
+bool DrakTharonKeep::Skeleton(Player* player)
+{
+    return player && player->HasAura(SPELL_GIFT_OF_THARONJA) && player->GetShapeshiftForm() == FORM_THARONJA_SKELETON;
+}
+
+bool DrakTharonKeep::Shielded(Unit* boss)
+{
+    // Arcane Field is an instant area spell. The beam and attack flags persist until all handlers die.
+    return boss && boss->GetEntry() == NPC_NOVOS && boss->IsInCombat() &&
+           (boss->HasAura(SPELL_NOVOS_BEAM) || boss->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE));
+}
 
 bool CorpseExplodeTrigger::IsActive()
 {
@@ -31,10 +45,18 @@ bool CorpseExplodeTrigger::IsActive()
 bool ArcaneFieldTrigger::IsActive()
 {
     Unit* boss = FindThreatTarget(bot, "novos the summoner");
-    return boss && boss->HasUnitState(UNIT_STATE_CASTING) && boss->FindCurrentSpellBySpellId(SPELL_ARCANE_FIELD);
+    return DrakTharonKeep::Shielded(boss);
 }
 
-bool GiftOfTharonjaTrigger::IsActive()
+bool DredRoarTrigger::IsActive()
 {
-    return bot->HasAura(SPELL_GIFT_OF_THARONJA);
+    constexpr uint32 dredSlot = 3;
+    InstanceScript* instance = bot->GetInstanceScript();
+    if (!instance || !bot->IsInCombat() || instance->GetBossState(dredSlot) != IN_PROGRESS)
+        return false;
+    if (bot->getClass() == CLASS_SHAMAN)
+        return !AI_VALUE2(bool, "has totem", "tremor totem");
+    return bot->getClass() == CLASS_PRIEST;
 }
+
+bool GiftOfTharonjaTrigger::IsActive() { return DrakTharonKeep::Skeleton(bot); }

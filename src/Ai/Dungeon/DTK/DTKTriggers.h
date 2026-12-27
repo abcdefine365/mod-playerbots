@@ -10,22 +10,31 @@
 #include "DungeonStrategyUtils.h"
 #include "Trigger.h"
 
+class Player;
+class Unit;
+
 enum DrakTharonIDs
 {
     // Trollgore
-    NPC_DRAKKARI_INVADER               = 27709,
+    NPC_DRAKKARI_INVADER = 27709,
 
     // Novos the Summoner
-    NPC_NOVOS                          = 26631,
-    SPELL_ARCANE_FIELD                 = 47346,
-    NPC_CRYSTAL_HANDLER                = 26627,
-    NPC_HULKING_CORPSE                 = 27597,
-    NPC_RISEN_SHADOWCASTER             = 27600,
-    NPC_FETID_TROLL_CORPSE             = 27598,
+    NPC_NOVOS = 26631,
+    SPELL_NOVOS_BEAM = 52106,
+    NPC_CRYSTAL_HANDLER = 26627,
+    NPC_HULKING_CORPSE = 27597,
+    NPC_RISEN_SHADOWCASTER = 27600,
+    NPC_FETID_TROLL_CORPSE = 27598,
 
     // The Prophet Tharon'ja
-    SPELL_GIFT_OF_THARONJA             = 52509,
+    SPELL_GIFT_OF_THARONJA = 52509,
 };
+
+namespace DrakTharonKeep
+{
+bool Skeleton(Player* player);
+bool Shielded(Unit* boss);
+}  // namespace DrakTharonKeep
 
 class CorpseExplodeTrigger : public Trigger
 {
@@ -38,6 +47,13 @@ class ArcaneFieldTrigger : public Trigger
 {
 public:
     ArcaneFieldTrigger(PlayerbotAI* botAI) : Trigger(botAI, "arcane field") {}
+    bool IsActive() override;
+};
+
+class DredRoarTrigger : public Trigger
+{
+public:
+    explicit DredRoarTrigger(PlayerbotAI* botAI) : Trigger(botAI, "dred roar") {}
     bool IsActive() override;
 };
 

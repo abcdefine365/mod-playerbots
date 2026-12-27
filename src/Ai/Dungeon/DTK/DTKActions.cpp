@@ -9,6 +9,43 @@
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
 
+namespace
+{
+// SpellShapeshiftForm row 10 grants these temporary spells. The warrior's Taunt has a different spell ID.
+constexpr uint32 SlayingStrike = 50799;
+constexpr uint32 SkeletonTaunt = 49613;
+constexpr uint32 BoneArmor = 49609;
+constexpr uint32 TouchOfLife = 49617;
+constexpr uint8 DrainHealth = 80;
+}  // namespace
+
+bool TharonjaSkeletonAction::isUseful() { return bot->IsInCombat() && DrakTharonKeep::Skeleton(bot); }
+
+bool TharonjaSkeletonAction::Cast(uint32 spell, Unit* target)
+{
+    return bot->HasSpell(spell) && botAI->CanCastSpell(spell, target) && botAI->CastSpell(spell, target);
+}
+
+bool TharonjaSkeletonAction::Execute(Event /*event*/)
+{
+    if (!DrakTharonKeep::Skeleton(bot))
+        return false;
+
+    Unit* boss = FindThreatTarget(bot, "the prophet tharon'ja");
+    if (!boss || !boss->IsAlive() || !bot->IsValidAttackTarget(boss))
+        return false;
+
+    if (PlayerbotAI::IsTank(bot) && boss->GetVictim() != bot && Cast(SkeletonTaunt, boss))
+        return true;
+
+    // Touch of Life drains the enemy. Bone Armor targets the skeleton itself.
+    if (bot->HealthBelowPct(DrainHealth) && Cast(TouchOfLife, boss))
+        return true;
+    if (!bot->HasAura(BoneArmor) && Cast(BoneArmor, bot))
+        return true;
+    return Cast(SlayingStrike, boss);
+}
+
 bool CorpseExplodeSpreadAction::Execute(Event /*event*/)
 {
     if (!FindThreatTarget(bot, "trollgore")) { return false; }
@@ -73,7 +110,8 @@ bool NovosTargetPriorityAction::Execute(Event /*event*/)
     for (auto& member : members)
     {
         Player* groupMember = botAI->GetPlayer(member);
-        if (!groupMember) { continue; }
+        if (!groupMember || !groupMember->IsAlive() || !groupMember->IsInMap(bot))
+            continue;
 
         if (PlayerbotAI::IsDps(groupMember))
         {
@@ -99,7 +137,8 @@ bool NovosTargetPriorityAction::Execute(Event /*event*/)
     for (auto i = targets.begin(); i != targets.end(); ++i)
     {
         Unit* unit = botAI->GetUnit(*i);
-        if (!unit) { continue; }
+        if (!unit || !unit->IsAlive() || !bot->IsValidAttackTarget(unit))
+            continue;
         uint32 creatureId = unit->GetEntry();
 
         // Tank priority:
