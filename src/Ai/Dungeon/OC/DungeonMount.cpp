@@ -218,6 +218,16 @@ void FlyTo(Unit* drake, Position const& stop)
             point.m_positionX = drake->GetPositionX();
             point.m_positionY = drake->GetPositionY();
         }
+        else if (InstanceScript* instance = drake->GetInstanceScript(); instance && instance->GetData(Varos) != DONE)
+        {
+            // The central spire blocks the flight to the ninth construct and the approach to Varos.
+            // Stay outside its supports at cruising height. Approach checks each leg for line of sight.
+            uint32 const killed = instance->GetData(Constructs);
+            if (killed == 8 && drake->GetPositionY() > 1051.0f)
+                point.Relocate(1205.0f, 1050.0f, cruise);
+            else if (killed == 10 && drake->GetPositionX() < 1139.0f)
+                point.Relocate(1140.0f, 965.0f, cruise);
+        }
     }
 
     DungeonMount::Approach(drake, point);
