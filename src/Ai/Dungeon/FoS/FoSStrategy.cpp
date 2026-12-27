@@ -10,6 +10,8 @@
 
 void WotlkDungeonFoSStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
+    triggers.push_back(new TriggerNode("soulguard pack", {NextAction("interrupt soulguard", ACTION_INTERRUPT),
+                                                          NextAction("focus soulguard", ACTION_HIGH)}));
     triggers.push_back(new TriggerNode("move from bronjahm", {NextAction("move from bronjahm", ACTION_RAID + 5)}));
     triggers.push_back(
         new TriggerNode("switch to soul fragment", {NextAction("attack corrupted soul fragment", ACTION_RAID + 2)}));

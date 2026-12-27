@@ -15,6 +15,7 @@ class WotlkDungeonFoSTriggerContext : public NamedObjectContext<Trigger>
 public:
     WotlkDungeonFoSTriggerContext()
     {
+        creators["soulguard pack"] = &WotlkDungeonFoSTriggerContext::soulguard_pack;
         creators["bronjahm position"] = &WotlkDungeonFoSTriggerContext::bronjahm_position;
         creators["move from bronjahm"] = &WotlkDungeonFoSTriggerContext::move_from_bronjahm;
         creators["switch to soul fragment"] = &WotlkDungeonFoSTriggerContext::switch_to_soul_fragment;
@@ -22,6 +23,7 @@ public:
     }
 
 private:
+    static Trigger* soulguard_pack(PlayerbotAI* botAI) { return new SoulguardPackTrigger(botAI); }
     static Trigger* move_from_bronjahm(PlayerbotAI* botAI) { return new MoveFromBronjahmTrigger(botAI); }
     static Trigger* switch_to_soul_fragment(PlayerbotAI* botAI) { return new SwitchToSoulFragment(botAI); }
     static Trigger* bronjahm_position(PlayerbotAI* botAI) { return new BronjahmPositionTrigger(botAI); }

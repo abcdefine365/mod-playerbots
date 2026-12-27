@@ -15,6 +15,85 @@
 
 namespace
 {
+uint32 InterruptPriority(Unit* caster)
+{
+    if (caster->FindCurrentSpellBySpellId(69080) || caster->FindCurrentSpellBySpellId(70206))  // Bone Volley
+        return 4;
+    if (caster->FindCurrentSpellBySpellId(69128))  // Soul Siphon
+        return 3;
+    if (caster->FindCurrentSpellBySpellId(69564) || caster->FindCurrentSpellBySpellId(70205))  // Shadow Mend
+        return 2;
+    if (caster->FindCurrentSpellBySpellId(69066) || caster->FindCurrentSpellBySpellId(70213))  // Drain Life
+        return 1;
+    return 0;
+}
+
+char const* SoulguardInterrupt(Player* bot)
+{
+    switch (bot->getClass())
+    {
+        case CLASS_ROGUE:
+            return "kick";
+        case CLASS_SHAMAN:
+            return "wind shear";
+        case CLASS_MAGE:
+            return "counterspell";
+        case CLASS_WARRIOR:
+            return "shield bash";
+        case CLASS_DEATH_KNIGHT:
+            return "mind freeze";
+        case CLASS_HUNTER:
+            return "silencing shot";
+        default:
+            return nullptr;
+    }
+}
+
+Unit* EngagedSoulguard(PlayerbotAI* ai, char const* interrupt = nullptr)
+{
+    Player* bot = ai->GetBot();
+    // Auto Shot should not prevent a hunter from switching targets or using Silencing Shot.
+    if (!ForgeOfSouls::CanCoordinateSoulguards(ai) || bot->IsCrowdControlled() ||
+        bot->IsNonMeleeSpellCast(false, false, true))
+        return nullptr;
+
+    Unit* focus = nullptr;
+    uint32 best = 0;
+    for (Player* member : ai->GetAllPlayersInGroup())
+    {
+        if (!member || !member->IsInMap(bot))
+            continue;
+
+        // Only react to an active attacker. The next group may already be within spell range on the ramp.
+        for (Unit* attacker : member->getAttackers())
+        {
+            if (!attacker || !attacker->IsAlive() || !attacker->IsInCombat() || attacker->GetVictim() != member)
+                continue;
+
+            uint32 priority = ForgeOfSouls::SoulguardPriority(attacker);
+            if (!priority || attacker->HasBreakableByDamageCrowdControlAura() || !bot->IsValidAttackTarget(attacker) ||
+                !bot->IsWithinDistInMap(attacker, 38.0f) || !bot->IsWithinLOSInMap(attacker))
+                continue;
+
+            if (interrupt)
+            {
+                priority = InterruptPriority(attacker);
+                if (!priority || !ai->IsInterruptableSpellCasting(attacker, interrupt) ||
+                    !ai->CanCastSpell(interrupt, attacker))
+                    continue;
+            }
+
+            // Two Animators can share a pack. Give every damage dealer the same tie breaker.
+            if (!focus || priority > best || (priority == best && attacker->GetGUID() < focus->GetGUID()))
+            {
+                best = priority;
+                focus = attacker;
+            }
+        }
+    }
+    return focus;
+}
+
 Unit* EngagedWatchman(PlayerbotAI* ai, bool peel)
 {
     Player* bot = ai->GetBot();
@@ -38,6 +117,22 @@ Unit* EngagedWatchman(PlayerbotAI* ai, bool peel)
     return focus;
 }
 }  // namespace
+
+bool InterruptSoulguardAction::Execute(Event /*event*/)
+{
+    char const* interrupt = SoulguardInterrupt(bot);
+    Unit* caster = interrupt ? EngagedSoulguard(botAI, interrupt) : nullptr;
+    return caster && botAI->CastSpell(interrupt, caster);
+}
+
+bool FocusSoulguardAction::Execute(Event /*event*/)
+{
+    if (PlayerbotAI::IsTank(bot) || !PlayerbotAI::IsDps(bot))
+        return false;
+
+    Unit* focus = EngagedSoulguard(botAI);
+    return focus && AI_VALUE(Unit*, "current target") != focus && Attack(focus);
+}
 
 bool MoveFromBronjahmAction::Execute(Event /*event*/)
 {

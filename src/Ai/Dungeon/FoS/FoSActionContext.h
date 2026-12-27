@@ -15,12 +15,16 @@ class WotlkDungeonFoSActionContext : public NamedObjectContext<Action>
 public:
     WotlkDungeonFoSActionContext()
     {
+        creators["interrupt soulguard"] = &WotlkDungeonFoSActionContext::interrupt_soulguard;
+        creators["focus soulguard"] = &WotlkDungeonFoSActionContext::focus_soulguard;
         creators["move from bronjahm"] = &WotlkDungeonFoSActionContext::move_from_bronjahm;
         creators["attack corrupted soul fragment"] = &WotlkDungeonFoSActionContext::attack_corrupted_soul_fragment;
         creators["bronjahm group position"] = &WotlkDungeonFoSActionContext::bronjahm_group_position;
         creators["devourer of souls"] = &WotlkDungeonFoSActionContext::devourer_of_souls;
     }
 private:
+    static Action* interrupt_soulguard(PlayerbotAI* botAI) { return new InterruptSoulguardAction(botAI); }
+    static Action* focus_soulguard(PlayerbotAI* botAI) { return new FocusSoulguardAction(botAI); }
     static Action* move_from_bronjahm(PlayerbotAI* botAI) { return new MoveFromBronjahmAction(botAI); }
     static Action* attack_corrupted_soul_fragment(PlayerbotAI* botAI)
     {

@@ -13,6 +13,20 @@
 
 Position const BRONJAHM_TANK_POSITION = Position(5297.920f, 2506.698f, 686.068f);
 
+class InterruptSoulguardAction : public Action
+{
+public:
+    explicit InterruptSoulguardAction(PlayerbotAI* botAI) : Action(botAI, "interrupt soulguard") {}
+    bool Execute(Event event) override;
+};
+
+class FocusSoulguardAction : public AttackAction
+{
+public:
+    explicit FocusSoulguardAction(PlayerbotAI* botAI) : AttackAction(botAI, "focus soulguard") {}
+    bool Execute(Event event) override;
+};
+
 class MoveFromBronjahmAction : public MovementAction
 {
 public:

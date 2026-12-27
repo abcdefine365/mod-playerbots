@@ -39,6 +39,18 @@ float MirroredSoulMultiplier::GetValue(Action* action)
 
 float BronjahmMultiplier::GetValue(Action* action)
 {
+    if (dynamic_cast<DpsAssistAction*>(action))
+    {
+        Unit* current = AI_VALUE(Unit*, "current target");
+        Unit* victim = current ? current->GetVictim() : nullptr;
+        if (current && current->IsAlive() && current->IsInCombat() && ForgeOfSouls::SoulguardPriority(current) &&
+            victim && victim->IsPlayer() && victim->ToPlayer()->GetGroup() == bot->GetGroup() &&
+            !PlayerbotAI::IsTank(bot) && PlayerbotAI::IsDps(bot) && !current->HasBreakableByDamageCrowdControlAura() &&
+            bot->IsValidAttackTarget(current) && bot->IsWithinDistInMap(current, 38.0f) &&
+            bot->IsWithinLOSInMap(current) && ForgeOfSouls::CanCoordinateSoulguards(botAI))
+            return 0.0f;
+    }
+
     Unit* boss = ForgeOfSouls::Bronjahm(bot);
     if (!boss)
         return 1.0f;

@@ -15,6 +15,8 @@ class Unit;
 
 namespace ForgeOfSouls
 {
+bool CanCoordinateSoulguards(PlayerbotAI* ai);
+uint32 SoulguardPriority(Unit* attacker);
 Unit* Bronjahm(Player* player);
 bool Soulstorm(Unit* boss);
 Unit* Devourer(Player* player);
@@ -35,6 +37,13 @@ enum ForgeOfSoulsBronjahmIDs
 
     // Devourer of Souls
     SPELL_WAILING_SOULS = 68899,
+};
+
+class SoulguardPackTrigger : public Trigger
+{
+public:
+    explicit SoulguardPackTrigger(PlayerbotAI* botAI) : Trigger(botAI, "soulguard pack") {}
+    bool IsActive() override;
 };
 
 class MoveFromBronjahmTrigger : public Trigger

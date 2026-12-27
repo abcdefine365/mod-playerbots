@@ -6,7 +6,9 @@
 
 #include "FoSTriggers.h"
 
+#include "AttackersValue.h"
 #include "Creature.h"
+#include "DungeonGuide.h"
 #include "InstanceScript.h"
 #include "Playerbots.h"
 
@@ -19,6 +21,34 @@ constexpr uint32 WellOfSouls = 36536;
 constexpr uint32 MirroredSoul = 69051;
 constexpr uint32 WailingAura = 68875;
 constexpr uint32 WailingAuraAlt = 68876;
+
+bool CanCoordinateSoulguards(PlayerbotAI* ai)
+{
+    Player* player = ai->GetBot();
+    if (player->GetMapId() != DungeonMap || !player->IsAlive() || !player->IsInCombat() ||
+        PlayerbotAI::IsHeal(player) || ai->HasGameClientMaster() || !DungeonGuide::HasActiveParty(ai) ||
+        !ai->GetAiObjectContext()->GetValue<GuidVector>("prioritized targets")->Get().empty())
+        return false;
+
+    InstanceScript* instance = player->GetInstanceScript();
+    return instance && instance->GetBossState(BronjahmSlot) != IN_PROGRESS &&
+           instance->GetBossState(DevourerSlot) != IN_PROGRESS;
+}
+
+uint32 SoulguardPriority(Unit* attacker)
+{
+    switch (attacker->GetEntry())
+    {
+        case 36564:  // Bonecaster
+            return 3;
+        case 36620:  // Adept
+            return 2;
+        case 36516:  // Animator
+            return 1;
+        default:
+            return 0;
+    }
+}
 
 static Unit* ActiveBoss(Player* player, uint32 slot)
 {
@@ -59,6 +89,19 @@ bool Sweeps(Unit* boss)
                     boss->HasAura(WailingAuraAlt));
 }
 }  // namespace ForgeOfSouls
+
+bool SoulguardPackTrigger::IsActive()
+{
+    if (!ForgeOfSouls::CanCoordinateSoulguards(botAI))
+        return false;
+
+    for (Player* member : botAI->GetAllPlayersInGroup())
+        if (member && member->IsInMap(bot))
+            for (Unit* attacker : member->getAttackers())
+                if (attacker && ForgeOfSouls::SoulguardPriority(attacker))
+                    return true;
+    return false;
+}
 
 bool MoveFromBronjahmTrigger::IsActive()
 {
