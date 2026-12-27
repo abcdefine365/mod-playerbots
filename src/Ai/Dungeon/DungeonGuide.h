@@ -66,6 +66,7 @@ public:
 };
 
 Player* Tank(Player* member);
+bool HasActiveParty(PlayerbotAI* ai);
 bool Update(PlayerbotAI* ai);
 bool ReturnToDungeon(PlayerbotAI* ai);
 bool Command(PlayerbotAI* ai, Player* owner, std::string const& text);

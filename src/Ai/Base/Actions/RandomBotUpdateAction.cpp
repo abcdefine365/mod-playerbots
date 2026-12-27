@@ -5,12 +5,15 @@
  */
 
 #include "RandomBotUpdateAction.h"
+
+#include "DungeonGuide.h"
 #include "Event.h"
 #include "Playerbots.h"
 
 bool RandomBotUpdateAction::Execute(Event /*event*/)
 {
-    if (!sRandomPlayerbotMgr.IsRandomBot(bot))
+    // An outdoor update queued just before entry can otherwise disband a guided party in combat.
+    if (!sRandomPlayerbotMgr.IsRandomBot(bot) || DungeonGuide::HasActiveParty(botAI))
         return false;
 
     if (bot->GetGroup() && botAI->GetGroupLeader())
@@ -26,4 +29,7 @@ bool RandomBotUpdateAction::Execute(Event /*event*/)
     return sRandomPlayerbotMgr.ProcessBot(bot);
 }
 
-bool RandomBotUpdateAction::isUseful() { return AI_VALUE(bool, "random bot update"); }
+bool RandomBotUpdateAction::isUseful()
+{
+    return AI_VALUE(bool, "random bot update") && !DungeonGuide::HasActiveParty(botAI);
+}

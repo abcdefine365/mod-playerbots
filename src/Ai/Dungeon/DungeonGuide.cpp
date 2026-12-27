@@ -728,6 +728,26 @@ static Position EntranceApproach(Player* ghost, ReturnRoute& route, AreaTrigger 
     return Position(portal.x, portal.y, z);
 }
 
+bool HasActiveParty(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    Group* group = bot->GetGroup();
+    if (!group || group->isRaidGroup() || group->GetMembersCount() != 5 || ai->HasGameClientMaster() ||
+        IsSelfBot(bot) || (!bot->GetMap()->IsNonRaidDungeon() && (bot->IsAlive() || !bot->HasCorpse())))
+        return false;
+
+    ReturnRoute const& route = Progress(ai).Return;
+    if (!route.Map || route.Group != group->GetGUID() ||
+        (route.Map != bot->GetMapId() && (bot->IsAlive() || route.Map != bot->GetCorpseLocation().GetMapId())))
+        return false;
+
+    for (auto const& slot : group->GetMemberSlots())
+        if (std::find(route.Roster.begin(), route.Roster.end(), slot.guid) == route.Roster.end())
+            return false;
+
+    return true;
+}
+
 bool ReturnToDungeon(PlayerbotAI* ai)
 {
     Player* ghost = ai->GetBot();
