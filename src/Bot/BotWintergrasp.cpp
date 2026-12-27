@@ -801,7 +801,7 @@ bool InKeepCourtyard(Unit const* unit)
     return x >= 5286.0f && x < 5405.0f && y > 2634.0f && y < 3040.0f;
 }
 
-void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObject* door)
+void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObject* objective)
 {
     Unit* base = player->GetVehicleBase();
     if (!base || !base->IsAlive() || base->isMoving() || base->IsRooted() ||
@@ -868,12 +868,16 @@ void DriveVehicle(Battlefield const& field, Player* player, time_t now, GameObje
             return;
         }
 
-    if (door && base->GetEntry() != NPC_WINTERGRASP_CATAPULT)
+    if (objective && base->GetEntry() != NPC_WINTERGRASP_CATAPULT)
     {
+        // Cover the runners from the inner courtyard once the relic is available.
+        if (objective->GetEntry() == GO_WINTERGRASP_TITAN_S_RELIC)
+            return;
+
         bool const ranged = base->GetEntry() == NPC_WINTERGRASP_DEMOLISHER;
-        float const x = door->GetPositionX() - (ranged ? 35.0f : 9.0f);
-        float const y = door->GetPositionY();
-        Position const aim(x, y, door->GetEntry() == SouthGate ? 409.1f : (ranged ? 409.3f : 418.7f));
+        float const x = objective->GetPositionX() - (ranged ? 35.0f : 9.0f);
+        float const y = objective->GetPositionY();
+        Position const aim(x, y, objective->GetEntry() == SouthGate ? 407.0f : (ranged ? 409.3f : 418.7f));
         if (base->GetExactDist2d(aim) > (ranged ? 4.0f : 1.5f))
             retry = now + (Advance(base, aim) ? 2 : 6);
         return;
@@ -929,10 +933,20 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
 void StormKeep(Battlefield& field, Player* player, GameObject* objective, time_t now)
 {
     bool const unlocked = objective->GetEntry() == GO_WINTERGRASP_TITAN_S_RELIC;
-    if (player->GetPositionX() < 5130.0f ||
-        (player->GetPositionX() < 5165.0f && std::abs(player->GetPositionY() - 2841.0f) > 12.0f))
+    float const x = player->GetPositionX();
+    float const offset = std::abs(player->GetPositionY() - 2841.0f);
+    // Approach the bridge from below the two bastions. A diagonal path hits their outside walls.
+    if (x < 5166.0f && offset > 55.0f)
     {
-        Contest(field, player, Position(5145.0f, 2841.0f, 409.1f), now);
+        float const y = player->GetPositionY() < 2841.0f ? 2805.0f : 2878.0f;
+        float const z = player->GetMap()->GetHeight(player->GetPhaseMask(), 5060.0f, y, 430.0f, true, 150.0f);
+        if (z > INVALID_HEIGHT)
+            Contest(field, player, Position(5060.0f, y, z), now);
+        return;
+    }
+    if (x < 5120.0f || (x < 5166.0f && offset > 10.0f))
+    {
+        Contest(field, player, Position(5128.0f, 2841.0f, 407.0f), now);
         return;
     }
     if (!unlocked || player->GetPositionX() < 5350.0f)
@@ -1109,7 +1123,7 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
 
             if (player->GetVehicle())
             {
-                DriveVehicle(*field, player, now, door);
+                DriveVehicle(*field, player, now, objective);
                 DefendWorkshop(*field, player, door);
                 continue;
             }
