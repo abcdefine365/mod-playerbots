@@ -1260,6 +1260,37 @@ bool LeavesWestWall(Player* player)
     return false;
 }
 
+// The mesh can snap to the stair above the player. Only take a short step across the lower
+// floor if every yard has support and the live collision geometry permits the whole move.
+bool LeaveCannonWall(Player* player)
+{
+    Map* map = player->GetMap();
+    uint32 const phase = player->GetPhaseMask();
+    float const towardBridge = player->GetPositionY() < 2841.0f ? 1.0f : -1.0f;
+    for (float dy : {0.5f, 0.0f, 1.0f})
+    {
+        Movement::PointsArray path = {{player->GetPositionX(), player->GetPositionY(), player->GetPositionZ()}};
+        for (uint32 i = 0; i < 16 && path.back().x > 5152.0f; ++i)
+        {
+            auto const& a = path.back();
+            float const x = a.x - 1.0f;
+            float const y = a.y + dy * towardBridge;
+            float const z = map->GetHeight(phase, x, y, a.z + 0.8f, true, 2.0f);
+            if (std::abs(z - a.z) > 0.8f || std::abs(z - 409.0f) > 1.0f ||
+                !map->isInLineOfSight(a.x, a.y, a.z + 1.4f, x, y, z + 1.4f, phase, LINEOFSIGHT_ALL_CHECKS,
+                                      VMAP::ModelIgnoreFlags::Nothing))
+                break;
+            path.emplace_back(x, y, z);
+        }
+        if (path.back().x <= 5152.0f)
+        {
+            player->GetMotionMaster()->MoveSplinePath(&path, FORCED_MOVEMENT_RUN);
+            return true;
+        }
+    }
+    return false;
+}
+
 void Contest(Battlefield& field, Player* player, Position const& flag, time_t now, Duty duty = Duty::Workshop)
 {
     PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
@@ -1305,7 +1336,8 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
             bool const east = y < 2841.0f;
             Position const bend(5161.7f, east ? 2823.0f : 2859.0f, 409.19f);
             Position const bridge(5145.9f, east ? 2835.5f : 2846.5f, 409.0f);
-            bool const moved = (offset > 21.0f && Advance(player, bend)) || Advance(player, bridge);
+            bool const moved =
+                LeaveCannonWall(player) || (offset > 21.0f && Advance(player, bend)) || Advance(player, bridge);
             if (moved)
                 LOG_DEBUG("playerbots", "Wintergrasp: retrace {} gun approach for {}", east ? "east" : "west",
                           player->GetGUID().ToString());
