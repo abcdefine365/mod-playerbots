@@ -669,7 +669,18 @@ static Position EntranceApproach(Player* ghost, ReturnRoute& route, AreaTrigger 
                                      {8996.0f, -1146.4f, 1057.0f}, {8990.2f, -1127.0f, 1051.8f},
                                      {8985.4f, -1105.9f, 1047.6f}, {8955.2f, -1074.2f, 1045.4f},
                                      {8927.0f, -1041.6f, 1041.5f}, {8925.0f, -1008.9f, 1039.6f}};
+    // The Caverns of Time entrance is around the north bend and below the graveyard.
+    static Position const timeways[] = {
+        {-8167.7f, -4617.8f, -128.3f}, {-8179.4f, -4599.6f, -134.4f}, {-8222.7f, -4595.7f, -148.1f},
+        {-8266.7f, -4597.3f, -160.8f}, {-8309.3f, -4597.3f, -172.1f}, {-8350.0f, -4596.4f, -178.0f},
+        {-8380.2f, -4613.7f, -187.1f}, {-8418.9f, -4626.3f, -194.3f}, {-8450.2f, -4628.0f, -202.3f},
+        {-8471.1f, -4626.3f, -204.8f}, {-8504.3f, -4595.9f, -210.4f}, {-8525.4f, -4591.0f, -211.3f},
+        {-8523.0f, -4553.5f, -210.9f}, {-8518.8f, -4524.4f, -210.5f}, {-8554.0f, -4491.2f, -212.8f},
+        {-8585.8f, -4446.7f, -210.8f}, {-8614.6f, -4417.6f, -208.9f}, {-8630.4f, -4397.5f, -208.5f},
+        {-8676.5f, -4405.3f, -206.2f}, {-8723.9f, -4410.8f, -203.8f}, {-8754.5f, -4448.1f, -200.0f}};
     std::span<Position const> approach;
+    if (route.Portal == 5150)
+        approach = timeways;
     if (route.Portal == 5010)
         approach = stone;
     if (route.Portal == 5215)
