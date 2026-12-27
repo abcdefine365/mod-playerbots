@@ -325,12 +325,14 @@ struct StrandPlan final : DataMap::Base
             float cost;
             ObjectGuid guard;
             ObjectGuid engine;
+            bool rider;
         };
         std::map<ObjectGuid, ObjectGuid> boarding;
         for (auto const& [id, order] : orders)
             if (order.vehicle)
                 boarding.emplace(order.vehicle, id);
 
+        std::array<ObjectGuid, BG_SA_TITAN_RELIC> leaders{};
         std::vector<Pair> pairs;
         for (ObjectGuid const& guid : engines)
         {
@@ -344,7 +346,10 @@ struct StrandPlan final : DataMap::Base
 
             uint32 const lane = Front(driver);
             if (seat && lane < advance.size() && (advance[lane] == 0.0f || engine->GetPositionX() < advance[lane]))
+            {
                 advance[lane] = engine->GetPositionX();
+                leaders[lane] = guid;
+            }
             for (Player* member : candidates)
             {
                 ObjectGuid const id = member->GetGUID();
@@ -374,10 +379,17 @@ struct StrandPlan final : DataMap::Base
                 else if (!engine->getAttackers().empty())
                     cost -= 10.0f;
 
-                pairs.push_back({cost, id, guid});
+                pairs.push_back({cost, id, guid,
+                                 reinforce && seat && member->IsMounted() && !member->IsInCombat() &&
+                                     !member->GetVictim() &&
+                                     member->GetPositionX() > engine->GetPositionX() + EscortLeash});
             }
         }
 
+        // Let a rider catch the leading driver before the rear wave takes all the reinforcements.
+        for (Pair& pair : pairs)
+            if (pair.rider && std::ranges::find(leaders, pair.engine) != leaders.end())
+                pair.cost -= EscortRange;
         std::ranges::sort(pairs, {}, &Pair::cost);
         std::vector<ObjectGuid> covered;
         for (Pair const& pair : pairs)
@@ -677,6 +689,16 @@ bool StrandAction::Escort(Creature* engine)
     if (!engine || !engine->IsAlive() || !engine->GetVehicleKit() || !engine->GetVehicleKit()->GetPassenger(0) ||
         !bot->IsWithinDistInMap(engine, EscortRange) || !bot->IsFriendlyTo(engine))
         return false;
+
+    // Ride through the old line before engaging a ranged attacker on the edge of the lane.
+    if (bot->IsMounted() && !bot->IsInCombat() && !bot->GetVictim() && engine->isMoving() &&
+        bot->GetPositionX() > engine->GetPositionX() + 15.0f)
+    {
+        auto& bg = *bot->GetBattleground()->ToBattlegroundSA();
+        uint32 const front = StrandPlan::Get(bg).Front(bot);
+        if (front != BG_SA_TITAN_RELIC)
+            return Approach(GatePoint(front, 5.0f), 3.0f);
+    }
 
     // Keep heals and self-defense. Other fighters can switch to a nearby attacker of the demolisher.
     if (Unit* threat = InterceptTarget(bot, engine))
