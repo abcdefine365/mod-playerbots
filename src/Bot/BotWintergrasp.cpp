@@ -27,6 +27,7 @@
 #include "Group.h"
 #include "Log.h"
 #include "Map.h"
+#include "MapMgr.h"
 #include "MotionMaster.h"
 #include "MoveSplineInit.h"
 #include "Opcodes.h"
@@ -88,6 +89,7 @@ struct War
     std::map<ObjectGuid, time_t> leaving;
     std::map<ObjectGuid, time_t> nextMove;
     std::array<WorkshopOrder, PVP_TEAMS_COUNT> orders{};
+    std::array<std::map<ObjectGuid, time_t>, PVP_TEAMS_COUNT> vehicles;
 };
 
 uint32 targetPerTeam = 0;
@@ -391,7 +393,7 @@ struct Fleet
     uint32 demolishers = 0;
     uint32 engines = 0;
 
-    void Count(Player* player)
+    void Count(Player* player, time_t now)
     {
         Unit* base = player->GetVehicleBase();
         if (!base || player->GetVehicle()->GetPassenger(0) != player)
@@ -409,7 +411,12 @@ struct Fleet
             case NPC_WINTERGRASP_SIEGE_ENGINE_HORDE:
                 ++engines;
                 break;
+            default:
+                return;
         }
+        auto& tracked = war.vehicles[player->GetTeamId()];
+        if (base->GetCreatorGUID() == player->GetGUID() || tracked.contains(base->GetGUID()))
+            tracked[base->GetGUID()] = now;
     }
 
     bool CanBuild(Battlefield& field, TeamId team, uint32 volunteers) const
@@ -571,6 +578,98 @@ bool BuildVehicle(Player* player, Fleet const& fleet, time_t now)
     order.next = now + 12;
     // The engineer checks the slot count again. Its spell creates the vehicle and assigns the driver.
     return SelectOption(player, engineer->GetGUID(), action);
+}
+
+// Keep only the vehicles observed under volunteer control. A public vehicle occupied by a player
+// is never a crew assignment, and an empty driver seat gets a grace period before replacement.
+ObjectGuid StaffVehicle(TeamId team, std::vector<ObjectGuid> const& volunteers, time_t now)
+{
+    Map* map = sMapMgr->FindBaseMap(MAP_NORTHREND);
+    if (!map)
+        return {};
+
+    auto& fleet = war.vehicles[team];
+    std::erase_if(fleet,
+                  [map, now](auto const& pair)
+                  {
+                      Creature* base = map->GetCreature(pair.first);
+                      return now > pair.second + 120 || !base || !base->IsAlive() || !base->GetVehicleKit();
+                  });
+
+    for (auto const& [guid, last] : fleet)
+    {
+        Creature* base = map->GetCreature(guid);
+        if (!base || !base->IsInWorld() || base->isMoving() || !base->GetVehicleKit())
+            continue;
+
+        Unit* driver = base->GetVehicleKit()->GetPassenger(0);
+        Unit* seat = base;
+        if (driver)
+        {
+            if (!BotWintergrasp::IsVolunteer(driver->ToPlayer()) ||
+                base->GetEntry() != (team == TEAM_ALLIANCE ? NPC_WINTERGRASP_SIEGE_ENGINE_ALLIANCE
+                                                           : NPC_WINTERGRASP_SIEGE_ENGINE_HORDE))
+                continue;
+
+            seat = base->GetVehicleKit()->GetPassenger(7);
+            if (!seat || seat->GetEntry() != (team == TEAM_ALLIANCE ? NPC_WINTERGRASP_SIEGE_ENGINE_TURRET_ALLIANCE
+                                                                    : NPC_WINTERGRASP_SIEGE_ENGINE_TURRET_HORDE))
+                continue;
+        }
+        else if (now < last + 6 || base->GetVehicleKit()->IsVehicleInUse())
+            continue;
+
+        if (!seat->IsAlive() || !seat->GetVehicleKit() || !seat->GetVehicleKit()->HasEmptySeat(0) ||
+            !seat->HasNpcFlag(UNIT_NPC_FLAG_SPELLCLICK))
+            continue;
+
+        Player* candidate = nullptr;
+        float distance = 25.0f;
+        for (ObjectGuid volunteer : volunteers)
+        {
+            if (war.leaving.contains(volunteer) || war.orders[team].builder == volunteer)
+                continue;
+
+            Player* player = sRandomPlayerbotMgr.GetPlayerBot(volunteer);
+            if (!BotWintergrasp::IsVolunteer(player) || player->GetVehicle() || player->GetTransport() ||
+                !player->IsAlive() || player->IsInCombat() || player->IsNonMeleeSpellCast(false) ||
+                player->IsRooted() || !player->InSamePhase(seat) || player->IsHostileTo(seat))
+                continue;
+
+            if (!driver && !player->HasAura(SPELL_LIEUTENANT) &&
+                (base->GetEntry() != NPC_WINTERGRASP_CATAPULT || !player->HasAura(SPELL_CORPORAL)))
+                continue;
+
+            float const range = player->GetExactDist2d(base);
+            if (range < distance && player->CanSeeOrDetect(seat) && player->IsWithinLOSInMap(seat))
+            {
+                distance = range;
+                candidate = player;
+            }
+        }
+        if (!candidate)
+            continue;
+
+        ObjectGuid const chosen = candidate->GetGUID();
+        if (distance > INTERACTION_DISTANCE)
+        {
+            if (!candidate->isMoving())
+                Advance(candidate, base->GetPosition());
+            return chosen;
+        }
+
+        if (candidate->IsMounted())
+        {
+            WorldPacket cancel(CMSG_CANCEL_MOUNT_AURA);
+            candidate->GetSession()->HandleCancelMountAuraOpcode(cancel);
+            return chosen;
+        }
+        candidate->GetMotionMaster()->Clear();
+        candidate->StopMoving();
+        seat->HandleSpellClick(candidate);
+        return chosen;
+    }
+    return {};
 }
 
 void DriveToWorkshop(Player* player, time_t now)
@@ -766,7 +865,7 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
             {
                 volunteers.push_back(guid);
                 if (Ready(player))
-                    fleet.Count(player);
+                    fleet.Count(player, now);
             }
         }
         // A teleport or release can change membership. Only iterate the local snapshot here.
@@ -789,11 +888,13 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
             !waiting && war.leaving.empty() && fleet.CanBuild(*field, team, uint32(volunteers.size()));
         if (!order.builder.IsEmpty() && (!production || order.deadline <= now || !roster.contains(order.builder)))
             order = {};
+        ObjectGuid const crew =
+            !waiting && war.leaving.empty() ? StaffVehicle(team, volunteers, now) : ObjectGuid::Empty;
         for (uint32 slot = 0; slot < volunteers.size(); ++slot)
         {
             ObjectGuid const guid = volunteers[slot];
             Player* player = GetPlayerBot(guid);
-            if (war.leaving.contains(guid) || !BotWintergrasp::IsVolunteer(player))
+            if (guid == crew || war.leaving.contains(guid) || !BotWintergrasp::IsVolunteer(player))
                 continue;
 
             if (player->isDead())
