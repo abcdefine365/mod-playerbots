@@ -84,9 +84,10 @@ bool ArenaStep(PlayerbotAI* ai, Position const& goal)
         return false;
 
     float const bearing = player->GetAngle(&goal);
-    for (float offset : {0.0f, 0.55f, -0.55f})
+    for (float offset : {0.0f, 0.55f, -0.55f, 1.05f, -1.05f})
     {
-        float const step = std::min(distance, 8.0f);
+        // The champions' chest spawns in the center. Take a short side step around its collision.
+        float const step = offset == 0.0f ? std::min(distance, 8.0f) : std::min(distance * 0.5f, 4.0f);
         float const dx = step * std::cos(bearing + offset);
         float const dy = step * std::sin(bearing + offset);
         float const z = player->GetPositionZ();
@@ -95,7 +96,8 @@ bool ArenaStep(PlayerbotAI* ai, Position const& goal)
         float const x = player->GetPositionX() + dx;
         float const y = player->GetPositionY() + dy;
         float const floor = player->GetMapHeight(x, y, z + 2.0f, true, 5.0f);
-        if (!std::isfinite(mid) || !std::isfinite(floor) || std::abs(mid - z) > 1.0f || std::abs(floor - mid) > 1.0f ||
+        if (!std::isfinite(mid) || !std::isfinite(floor) || std::abs(mid - z) > 1.5f ||
+            std::abs(mid - ARENA_CENTER.GetPositionZ()) > 1.5f || std::abs(floor - mid) > 1.5f ||
             std::abs(floor - ARENA_CENTER.GetPositionZ()) > 1.5f || !OnArenaFloor(x, y) ||
             !player->IsWithinLOS(x, y, floor + 1.0f))
             continue;
@@ -838,6 +840,16 @@ bool ToCMountAction::StartRound(Player* tank)
         if (stage && bot->GetExactDist(tank) > 5.0f && bot->IsStandState() && bot->GetHealthPct() >= 65.0f)
             return ArenaStep(botAI, tank->GetPosition());
         return false;
+    }
+
+    // Assemble by the announcer, away from the next three soldier spawns. Keep the readiness check
+    // for starting the round even if the tank reaches the announcer before the last follower.
+    if (stage && announcer && announcer->IsGossip() && bot->GetHealthPct() >= 75.0f)
+    {
+        Position rally = announcer->GetPosition();
+        rally.m_positionY -= 3.5f;
+        if (bot->GetExactDist2d(rally) > 1.0f)
+            return ArenaStep(botAI, rally);
     }
 
     if (!ready)
