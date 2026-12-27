@@ -373,8 +373,10 @@ struct StrandPlan final : DataMap::Base
                 float cost = distance + (seat ? 0.0f : 15.0f);
                 if (following)
                     cost -= EscortPreference;
+                // Do not trade an occupied vehicle within reach for a long ride to another wave.
+                // A nearby interception still wins over routine guard duty.
                 if (distance < 20.0f)
-                    cost -= 25.0f;
+                    cost -= seat ? 55.0f : 25.0f;
                 if (intercept)
                     cost -= (distance < 20.0f ? 120.0f : 75.0f);
                 else if (seat && !engine->getAttackers().empty())
@@ -714,7 +716,7 @@ bool StrandAction::Escort(Creature* engine)
             float const travel = bot->GetExactDist(goal);
             // A mounted guard can overtake the driver between surveys. Hold the line for
             // the passing engine instead of doubling back to a position it has already left.
-            if (remaining > 15.0f && travel + 5.0f <= remaining && bot->GetExactDist(engine) < EscortLeash)
+            if (remaining > 15.0f && travel + 5.0f <= remaining && bot->GetExactDist(engine) < 18.0f)
             {
                 if (bot->isMoving() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
                     bot->StopMoving();
@@ -722,7 +724,8 @@ bool StrandAction::Escort(Creature* engine)
             }
             if (remaining > 15.0f && travel + 5.0f > remaining)
             {
-                if (travel > 55.0f && !bot->IsMounted() && botAI->DoSpecificAction("check mount state", Event(), true))
+                if (travel > 55.0f && bot->GetExactDist(engine) > 20.0f && !bot->IsMounted() &&
+                    botAI->DoSpecificAction("check mount state", Event(), true))
                     return true;
                 return Approach(goal, 3.0f);
             }
