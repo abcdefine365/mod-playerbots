@@ -66,7 +66,7 @@ bool Clickable(GameObject* object)
 // to leave the skirmish. Do not stop a cast, drop a target or pull a healer off the group.
 bool CanRejoin(Player* guard, Creature* engine, float distance)
 {
-    if (distance < 10.0f || distance > 65.0f || !guard->getAttackers().empty() || guard->GetHealthPct() < 55.0f ||
+    if (distance < 8.0f || distance > 95.0f || !guard->getAttackers().empty() || guard->GetHealthPct() < 55.0f ||
         PlayerbotAI::IsHeal(guard) || guard->IsNonMeleeSpellCast(false))
         return false;
 
@@ -236,6 +236,7 @@ struct StrandPlan final : DataMap::Base
         auto assign = [&](WorldObject* target, bool attacker, float range, bool flag = false, uint32 post = 0)
         {
             Player* best = nullptr;
+            float bestCost = range + 60.0f;
             for (Player* member : candidates)
             {
                 if ((member->GetTeamId() == state.attackers) != attacker || orders.contains(member->GetGUID()) ||
@@ -249,10 +250,21 @@ struct StrandPlan final : DataMap::Base
                         continue;
                 }
                 float const distance = member->GetExactDist(target);
-                if (distance < range)
+                if (distance >= range)
+                    continue;
+                // Prefer a spare driver over pulling a close escort back to a respawned engine.
+                // Still allow the escort to board when no other candidate is in range.
+                float cost = distance;
+                auto const last = previous.find(member->GetGUID());
+                if (attacker && !flag && last != previous.end() && last->second.escort)
+                    if (Creature* convoy = bg.GetBgMap()->GetCreature(last->second.escort);
+                        convoy && convoy->IsAlive() && convoy->GetVehicleKit() &&
+                        convoy->GetVehicleKit()->GetPassenger(0) && member->GetExactDist(convoy) < EscortLeash)
+                        cost += 60.0f;
+                if (cost < bestCost)
                 {
                     best = member;
-                    range = distance;
+                    bestCost = cost;
                 }
             }
             if (best)
@@ -332,7 +344,7 @@ struct StrandPlan final : DataMap::Base
                 if (distance >= EscortRange || (!seat && (distance > 75.0f || member->IsInCombat())) ||
                     (distance > EscortLeash && !intercept &&
                      (member->IsInCombat() || member->GetVictim() || member->IsNonMeleeSpellCast(false)) &&
-                     !(seat && following && CanRejoin(member, engine, distance))))
+                     !(seat && (following || distance < 45.0f) && CanRejoin(member, engine, distance))))
                     continue;
 
                 float cost = distance + (seat ? 0.0f : 15.0f);
@@ -653,7 +665,7 @@ bool StrandAction::Escort(Creature* engine)
 
     // A moving engine outruns a guard that stops at its last sampled position. Use the same open
     // approach as its driver until the engine stops or the guard reaches the front of the group.
-    if (engine->isMoving() && engine->getAttackers().empty() && bot->GetExactDist(engine) < EscortLeash)
+    if (engine->isMoving() && bot->GetExactDist(engine) < EscortLeash)
     {
         auto& bg = *bot->GetBattleground()->ToBattlegroundSA();
         uint32 const front = StrandPlan::Get(bg).Front(bot);
@@ -679,7 +691,7 @@ bool StrandAction::Escort(Creature* engine)
         botAI->DoSpecificAction("check mount state", Event(), true))
         return true;
 
-    return Approach(engine->GetPosition(), 6.0f);
+    return Approach(engine->GetPosition(), 3.0f);
 }
 
 bool StrandAction::Execute(Event /*event*/)
