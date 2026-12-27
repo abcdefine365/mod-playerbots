@@ -28,13 +28,18 @@ public:
 
     float GetValue(Action* action) override
     {
-        // Only decline a new opportunistic player attack. Never interrupt combat or block self-defense.
-        if (!dynamic_cast<AttackEnemyPlayerAction*>(action) || bot->IsInCombat() || bot->GetVictim() ||
-            !bot->getAttackers().empty() || bot->GetVehicle() || bot->GetTransport() || botAI->HasGameClientMaster())
+        if (!dynamic_cast<AttackEnemyPlayerAction*>(action) || bot->GetVictim() || bot->GetVehicle() ||
+            bot->GetTransport() || botAI->HasGameClientMaster())
             return 1.0f;
 
         Battleground* bg = bot->GetBattleground();
         if (!bg || bg->GetStatus() != STATUS_IN_PROGRESS || bg->GetBgMap() != bot->GetMap())
+            return 1.0f;
+
+        if (bg->ToBattlegroundSA() && StrandAction::CanRideThrough(bot) &&
+            !context->GetValue<Unit*>("current target")->Get())
+            return 0.0f;
+        if (bot->IsInCombat() || !bot->getAttackers().empty())
             return 1.0f;
 
         ObjectGuid guid;
