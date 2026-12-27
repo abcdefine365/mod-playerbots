@@ -1058,6 +1058,17 @@ private:
                 return (base->GetEntry() == NPC_GLAIVE_THROWER_A || base->GetEntry() == NPC_GLAIVE_THROWER_H) &&
                        base->GetPositionY() > -550.0f;
             });
+        // Cover the first exposed stretch of the workshop road before the vehicles reach the keep.
+        // Use the existing gate approach for side gates and for vehicles already past the bend.
+        bool const front = _route->Slot == EnemyGates(team)[0].Slot;
+        bool workshopWave = std::ranges::any_of(convoy,
+                                                [this](Unit* base)
+                                                {
+                                                    return (base->GetEntry() == NPC_DEMOLISHER ||
+                                                            base->GetEntry() == NPC_SIEGE_ENGINE_A ||
+                                                            base->GetEntry() == NPC_SIEGE_ENGINE_H) &&
+                                                           base->GetExactDist(Park()) > 155.0f;
+                                                });
         bool arriving =
             std::ranges::any_of(convoy, [this](Unit* base) { return base->GetExactDist(Park()) > EscortSupportRange; });
         auto available = [this](Player* foot)
@@ -1094,6 +1105,7 @@ private:
 
             arriving = true;
             docksWave |= docks;
+            workshopWave |= !docks;
             std::vector<std::pair<float, ObjectGuid>> ready;
             for (Player* foot : infantry)
             {
@@ -1117,7 +1129,14 @@ private:
             return;
 
         _meetingPoint = Park();
-        if (docksWave)
+        if (front && workshopWave && !docksWave)
+        {
+            float const x = team == TEAM_ALLIANCE ? 930.0f : 620.0f;
+            float const z = island->GetBgMap()->GetHeight(x, -805.0f, 60.0f);
+            if (z > INVALID_HEIGHT)
+                _meetingPoint = Position{x, -805.0f, z};
+        }
+        else if (docksWave)
             _meetingPoint = team == TEAM_ALLIANCE ? Position{984.0f, -544.0f, 24.0f} : Position{530.0f, -535.0f, 26.0f};
 
         std::vector<std::pair<float, ObjectGuid>> ahead;
