@@ -93,6 +93,7 @@ struct War
 {
     time_t recruitAfter = 0;
     time_t escortUntil = 0;
+    std::map<ObjectGuid, uint32> assaultSlots;
     std::map<ObjectGuid, Trip> traveling;
     std::map<ObjectGuid, time_t> retryAfter;
     std::map<ObjectGuid, time_t> leaving;
@@ -1444,6 +1445,28 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
     }
 }
 
+// A resurrection teleport can hide a volunteer for one update. Only a roster exit frees that slot.
+void AssignAssaultSlots(GuidUnorderedSet const& roster, std::vector<ObjectGuid> const& volunteers)
+{
+    auto& slots = war.assaultSlots;
+    std::erase_if(slots, [&roster](auto const& pair) { return !roster.contains(pair.first); });
+    std::array<bool, MaxVolunteers> used{};
+    for (auto const& pair : slots)
+        used[pair.second] = true;
+
+    uint32 next = 0;
+    for (ObjectGuid guid : volunteers)
+    {
+        if (slots.contains(guid))
+            continue;
+        while (next < used.size() && used[next])
+            ++next;
+        if (next == used.size())
+            break;
+        slots.emplace(guid, next++);
+    }
+}
+
 // One intact tower preserves ten minutes. Hold the middle road, then protect the surviving flank.
 TowerRoute const* RallyTower(Front const& front)
 {
@@ -1721,6 +1744,8 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
         bool const unlocked = objective && objective->GetEntry() == GO_WINTERGRASP_TITAN_S_RELIC;
         GameObject* door = unlocked ? nullptr : objective;
         bool const assault = door && door->GetEntry() == SouthGate;
+        if (assault)
+            AssignAssaultSlots(roster, volunteers);
         TowerRoute const* rally = assault && volunteers.size() >= 12 ? RallyTower(front) : nullptr;
         uint32 const guards = std::min(10u, uint32(volunteers.size() + 7) / 8);
         if (assault && (fleet.engines || fleet.demolishers))
@@ -1815,17 +1840,19 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
             if (order.builder == guid)
                 order = {};
 
-            if (rally && slot % 5 == 0 && slot / 5 < guards)
+            auto const assignment = assault ? war.assaultSlots.find(guid) : war.assaultSlots.end();
+            uint32 const dutySlot = assignment != war.assaultSlots.end() ? assignment->second : slot;
+            if (rally && dutySlot % 5 == 0 && dutySlot / 5 < guards)
             {
                 ProtectTower(*field, player, *rally, now);
                 continue;
             }
-            if (assault && now < war.escortUntil && (slot % 5 == 1 || slot % 5 == 4))
+            if (assault && now < war.escortUntil && (dutySlot % 5 == 1 || dutySlot % 5 == 4))
             {
                 EscortSiege(*field, player, fleet, now);
                 continue;
             }
-            uint32 const index = front.Objective(team, field->GetAttackerTeam() == team, slot);
+            uint32 const index = front.Objective(team, field->GetAttackerTeam() == team, dutySlot);
             Contest(*field, player, WorkshopFlags[index], now, coverBridge && !waiting ? Duty::Cannon : Duty::Workshop);
         }
     }
