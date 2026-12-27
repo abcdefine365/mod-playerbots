@@ -683,7 +683,15 @@ static Position EntranceApproach(Player* ghost, ReturnRoute& route, AreaTrigger 
         {-8523.0f, -4553.5f, -210.9f}, {-8518.8f, -4524.4f, -210.5f}, {-8554.0f, -4491.2f, -212.8f},
         {-8585.8f, -4446.7f, -210.8f}, {-8614.6f, -4417.6f, -208.9f}, {-8630.4f, -4397.5f, -208.5f},
         {-8676.5f, -4405.3f, -206.2f}, {-8723.9f, -4410.8f, -203.8f}, {-8754.5f, -4448.1f, -200.0f}};
+    // The direct line toward Gundrak runs into the outer wall. Approach the ramp from the north.
+    static Position const gundrak[] = {
+        {6624.0f, -4746.7f, 451.6f}, {6627.9f, -4724.5f, 452.7f}, {6624.7f, -4701.8f, 452.7f},
+        {6621.2f, -4670.3f, 451.2f}, {6637.9f, -4653.4f, 452.6f}, {6657.5f, -4634.1f, 452.2f},
+        {6672.4f, -4616.5f, 452.0f}, {6700.2f, -4616.5f, 453.9f}, {6716.9f, -4629.8f, 452.7f},
+        {6707.1f, -4649.1f, 446.6f}, {6706.4f, -4657.4f, 444.4f}};
     std::span<Position const> approach;
+    if (route.Portal == 5205)
+        approach = gundrak;
     if (route.Portal == 5150)
         approach = timeways;
     if (route.Portal == 5010)
@@ -696,6 +704,10 @@ static Position EntranceApproach(Player* ghost, ReturnRoute& route, AreaTrigger 
         ++route.Approach;
     if (route.Approach < approach.size())
         return approach[route.Approach];
+
+    // Enter the trigger on the connected side of the ramp. Its center sits on a separate mesh.
+    if (route.Portal == 5205)
+        return Position(6702.2f, -4664.3f, 441.8f);
 
     // A trigger's center may be high above the walkable floor of its box.
     float z = portal.z;
