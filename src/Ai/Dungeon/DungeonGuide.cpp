@@ -1101,6 +1101,25 @@ bool Update(PlayerbotAI* ai)
         if (bot == tank)
             CancelOrder(ai, state);
 
+        // The resurrection selector cannot see a body behind Garfrost's boulders. A short
+        // walk can restore sight while the corpse is still available to the normal class AI.
+        if (!party.Human && state.Control == Mode::Active && bot == party.Healer && Available(bot) &&
+            bot->GetMapId() == MAP_PIT_OF_SARON && bot->IsStandState() && ai->CanMove() &&
+            std::none_of(party.Members.begin(), party.Members.end(),
+                         [](Player* member) { return member->IsAlive() && member->HealthBelowPct(65); }))
+        {
+            for (Player* member : party.Members)
+            {
+                if (member->getDeathState() != DeathState::Corpse || member->isResurrectRequested() ||
+                    bot->GetExactDist(member) > 24.0f || bot->GetExactDist(member) < 2.0f ||
+                    std::abs(bot->GetPositionZ() - member->GetPositionZ()) > 3.0f ||
+                    bot->IsWithinLOS(member->GetPositionX(), member->GetPositionY(), member->GetPositionZ()))
+                    continue;
+                if (TryPath(bot, member->GetPosition()))
+                    return true;
+            }
+        }
+
         return bot == tank && state.Control == Mode::Active && party.Healer->IsAlive();
     }
 
