@@ -85,23 +85,26 @@ constexpr auto GundrakRoute(bool north)
         {1742.9f, 632.9f, 129.2f}, {1694.5f, 628.7f, 126.6f}, {1653.0f, 652.6f, 125.6f}, {1627.0f, 702.8f, 142.9f}};
     constexpr Landmark southWing[] = {
         {1742.6f, 864.1f, 129.3f}, {1692.1f, 890.5f, 132.9f}, {1588.3f, 865.8f, 154.3f}, {1609.4f, 800.8f, 145.4f}};
+    constexpr Landmark sideRoom[] = {{1708.0f, 935.0f, 116.0f}, Eck};
     static_assert(std::size(northStairs) == std::size(southStairs) && std::size(northWing) == std::size(southWing));
-    constexpr size_t count = std::size(northStairs) + std::size(northWing) * 2 + 3 + (Heroic ? 2 : 0);
+    constexpr size_t count = std::size(northStairs) + std::size(northWing) * 2 + 3 + (Heroic ? std::size(sideRoom) : 0);
     std::array<Landmark, count> path{};
     size_t i = 0;
     for (auto const& step : north ? northStairs : southStairs)
         path[i++] = step;
+    // The side room opens at Moorabi. Enter it now instead of walking back around the entire central pit.
+    if (Heroic && !north)
+        for (auto const& step : sideRoom)
+            path[i++] = step;
     for (auto const& step : north ? northWing : southWing)
         path[i++] = step;
     path[i++] = Colossus;
     for (size_t remaining = std::size(northWing); remaining; --remaining)
         path[i++] = (north ? southWing : northWing)[remaining - 1];
     path[i++] = north ? Moorabi : SladRan;
-    if constexpr (Heroic)
-    {
-        path[i++] = {1708.0f, 935.0f, 116.0f};
-        path[i++] = Eck;
-    }
+    if (Heroic && north)
+        for (auto const& step : sideRoom)
+            path[i++] = step;
     path[i] = GalDarah;
     return path;
 }
@@ -251,7 +254,17 @@ public:
                 return Activate(altars[i]);
         }
 
-        if (!allDefeated || (bot->GetMap()->IsHeroic() && instance.GetBossState(4) != DONE))
+        if (bot->GetMap()->IsHeroic() && !instance.IsBossDone(4))
+        {
+            // The last dweller summons Eck underwater. Wait until he swims up and springs onto the platform.
+            if (bot->GetExactDist(Eck.X, Eck.Y, Eck.Z) < 20.0f)
+                if (Creature* eck = bot->FindNearestCreature(Eck.Boss, 75.0f))
+                    return eck->HasReactState(REACT_PASSIVE);
+
+            return false;
+        }
+
+        if (!allDefeated)
             return false;
 
         if (bot->GetPositionX() >= BridgeExit - 0.5f && bot->GetPositionZ() < 150.0f)
@@ -384,7 +397,11 @@ std::span<Landmark const> Route(Player* player)
             bool const north =
                 instance && !instance->IsBossDone(1) && (instance->IsBossDone(0) || player->GetPositionY() < BridgeY);
             if (player->GetMap()->IsHeroic())
-                return north ? heroicNorth : heroicSouth;
+            {
+                // A north entry still has Eck ahead after both wing bosses die.
+                bool const pendingEck = instance && instance->IsBossDone(0) && !instance->IsBossDone(4);
+                return (north || pendingEck) ? heroicNorth : heroicSouth;
+            }
 
             return north ? northGundrak : southGundrak;
         }
