@@ -10,9 +10,34 @@
 #include <span>
 
 #include "DungeonRoute.h"
+#include "Player.h"
+#include "Timer.h"
 
 namespace DungeonDepths
 {
+inline constexpr Landmark PatrolBridge = {1264.8f, 32.0f, 33.6f};
+
+inline bool WaitForPatrol(Player* tank, Landmark const& point, uint32& wait)
+{
+    constexpr uint32 bjarngrim = 28586;
+    constexpr uint32 patrolCycleMs = 240000;
+    if (point.Boss != bjarngrim || !tank || tank->GetMapId() != 602 ||
+        tank->GetExactDist(PatrolBridge.X, PatrolBridge.Y, PatrolBridge.Z) > 18.0f)
+        return false;
+
+    // Intercept the general and his two lieutenants on the bridge before pulling the corner pack.
+    // His seven waypoints include four ten-second stops. Give him at most one patrol circuit.
+    uint32 const now = getMSTime();
+    if (!wait)
+        wait = now;
+    if (getMSTimeDiff(wait, now) >= patrolCycleMs || tank->FindNearestCreature(bjarngrim, 18.0f, true))
+        return false;
+
+    if (tank->isMoving())
+        tank->StopMoving();
+    return true;
+}
+
 // Boss entries follow the world spawns. Intermediate positions follow connected polygons in the local map tiles.
 inline std::span<Landmark const> Route(uint32 mapId)
 {
@@ -22,6 +47,7 @@ inline std::span<Landmark const> Route(uint32 mapId)
         {1317.6f, 108.5f, 40.3f},
         {1280.5f, 95.7f, 33.6f},
         {1264.8f, 53.3f, 33.6f},
+        PatrolBridge,
         {1262.0f, -26.9f, 33.5f, 28586},
         // Bjarngrim patrols. Clear the Stormforged pack at the corner even after an early kill.
         {1262.0f, -26.9f, 33.5f},

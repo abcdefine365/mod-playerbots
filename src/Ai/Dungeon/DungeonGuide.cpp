@@ -595,19 +595,8 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
 
     Landmark const& point = route[state.Step];
     Position const next(point.X, point.Y, point.Z);
-    // Bjarngrim and his two lieutenants can overlap the stationary pack. Let the patrol leave the corner.
-    if (point.Boss == 28586 && tank->GetExactDist(next) < 50.0f && tank->GetExactDist(next) > 22.0f)
-    {
-        Creature* general = tank->FindNearestCreature(28586, 55.0f, true);
-        if (general && !general->IsInCombat() && general->GetExactDist(next) < 24.0f &&
-            tank->FindNearestCreature(28578, 55.0f, true) && state.PatrolWait < 90)
-        {
-            if (tank->isMoving())
-                tank->StopMoving();
-            ++state.PatrolWait;
-            return;
-        }
-    }
+    if (DungeonDepths::WaitForPatrol(tank, point, state.PatrolWait))
+        return;
     Unit* target = Target(tank, next);
     if (target && IssuePull(ai, state, target, now))
         return;
