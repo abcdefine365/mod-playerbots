@@ -148,7 +148,20 @@ bool Inspect(Player* player, Party& party)
             party.Healer = member;
     }
 
-    return i == party.Members.size() && party.Leader && party.Healer;
+    if (i != party.Members.size() || !party.Leader || !party.Healer)
+        return false;
+
+    // Keep the controller first so a master change invalidates the previous player's consent.
+    if (PlayerbotAI* driver = GET_PLAYERBOT_AI(party.Leader); driver && driver->HasGameClientMaster())
+    {
+        party.Human = true;
+        auto owner = std::find(party.Roster.begin(), party.Roster.end(), driver->GetMaster()->GetGUID());
+        if (owner == party.Roster.end())
+            return false;
+
+        std::iter_swap(owner, party.Roster.begin());
+    }
+    return true;
 }
 
 void Reset(State& state, Party const& party)
@@ -189,7 +202,7 @@ bool Ready(Party const& party)
     return party.Healer->GetPowerPct(POWER_MANA) >= MinMana;
 }
 
-bool Walk(Player* player, Position const& goal)
+bool TryPath(Player* player, Position const& goal)
 {
     if (player->isMoving())
         return true;
@@ -231,6 +244,27 @@ bool Walk(Player* player, Position const& goal)
     return true;
 }
 
+bool Walk(Player* player, Position const& goal)
+{
+    if (TryPath(player, goal))
+        return true;
+
+    // A fight can end beside a pillar or on a table. Try a short step back onto the route.
+    float const bearing = player->GetAngle(&goal);
+    for (float offset : {0.0f, 0.7f, -0.7f, 1.2f, -1.2f})
+    {
+        float const x = player->GetPositionX() + 4.0f * std::cos(bearing + offset);
+        float const y = player->GetPositionY() + 4.0f * std::sin(bearing + offset);
+        float const z = player->GetMapHeight(x, y, player->GetPositionZ() + 2.0f, true, 5.0f);
+        if (std::abs(z - player->GetPositionZ()) > 2.0f || !player->IsWithinLOS(x, y, z + 1.0f))
+            continue;
+
+        if (TryPath(player, Position(x, y, z)))
+            return true;
+    }
+    return false;
+}
+
 bool Eligible(Player* tank, Unit* unit)
 {
     // Each forge master evades if the previous forge is active.
@@ -265,7 +299,8 @@ Unit* Target(Player* tank, Position const& next)
         float distance = tank->GetDistance(unit);
         if (unit->IsInCombat())
             distance -= SearchRange;
-        else if (distance > 12.0f && unit->GetExactDist(next) > tank->GetExactDist(next) + 3.0f)
+        else if (unit->GetEntry() != 27641 && distance > 12.0f &&
+                 unit->GetExactDist(next) > tank->GetExactDist(next) + 3.0f)
             continue;
 
         if (distance < best)
@@ -358,6 +393,147 @@ void Notify(PlayerbotAI* ai, char const* key, char const* fallback)
         ai->TellMaster(PlayerbotTextMgr::instance().GetBotTextOrDefault(key, fallback, {}));
 }
 
+void CancelOrder(PlayerbotAI* ai, State& state)
+{
+    Player* tank = ai->GetBot();
+    // PullRequestAction switches engines before the first shot. Never cancel an unrelated manual pull.
+    if (!tank->IsInCombat() && state.Request && state.LastPull)
+    {
+        PullStrategy* pull = PullStrategy::Get(ai);
+        Unit* target = pull ? pull->GetTarget() : nullptr;
+        if (target && target->GetGUID() == state.Request)
+        {
+            pull->OnPullEnded();
+            auto* current = ai->GetAiObjectContext()->GetValue<Unit*>("current target");
+            if (current->Get() == target)
+            {
+                current->Set(nullptr);
+                if (tank->IsAlive())
+                    ai->ChangeEngine(BOT_STATE_NON_COMBAT);
+            }
+        }
+    }
+
+    state.Request.Clear();
+    state.LastPull = 0;
+    state.Attempts = 0;
+    state.ReadyStep = 0;
+    state.BossWait = false;
+}
+
+// One landmark can contain several bosses or scripted starts. Bind the answer to the actual encounter.
+bool Confirm(PlayerbotAI* ai, State& state, uint32 key)
+{
+    if (!state.Human || !key)
+        return true;
+
+    if (state.ReadyStep == key)
+        return !state.BossWait;
+
+    state.ReadyStep = key;
+    state.BossWait = true;
+    if (ai->GetBot()->isMoving() && !ai->GetBot()->GetVehicle())
+        ai->GetBot()->StopMoving();
+
+    Notify(ai, "dungeon_guide_boss", "Ready for the boss? Use guide ready or guide pause.");
+    return false;
+}
+
+uint32 EventKey(Player* tank)
+{
+    InstanceScript* instance = tank->GetInstanceScript();
+    if (!instance)
+        return 0;
+
+    // Script keys use a separate range from creature entries.
+    constexpr uint32 event = 0x80000000u;
+    switch (tank->GetMapId())
+    {
+        case 575:
+            if (instance->GetData(0) == NOT_STARTED)
+                return event + 1;
+            if (instance->GetData(0) == DONE && instance->GetData(1) == NOT_STARTED)
+                return event + 2;
+            if (instance->GetData(1) == DONE && instance->GetData(2) == NOT_STARTED)
+                return event + 3;
+            break;
+        case 576:
+            if (instance->IsBossDone(0) && instance->IsBossDone(1) && instance->IsBossDone(2) &&
+                !instance->IsBossDone(7))
+                return event + 1;
+            break;
+        case 578:
+            if (instance->GetData(2) == DONE && instance->GetData(3) == NOT_STARTED)
+                return event + 1;
+            break;
+        case 595:
+        {
+            uint32 const stage = instance->GetData(0);
+            if (stage == 1 || stage == 3 || (stage >= 7 && stage <= 10))
+                return event + stage;
+            break;
+        }
+        case 599:
+            if (instance->GetData(0) == DONE && instance->GetData(1) == DONE &&
+                instance->GetBossState(2) == NOT_STARTED)
+                return event + (instance->IsBossDone(4) ? 2 : 1);
+            break;
+        case 601:
+            if (instance->IsBossDone(1) && !instance->IsBossDone(2) && tank->GetPositionZ() > 600.0f)
+                return event + 1;
+            break;
+        case 608:
+            if (instance->GetData(30) == NOT_STARTED)
+                return event + 1;
+            break;
+        case 619:
+            if (instance->IsBossDone(0) && !instance->IsBossDone(1) && instance->GetPersistentData(0) != DONE)
+                return event + 1;
+            break;
+        case 650:
+        {
+            uint32 const stage = instance->GetData(4);
+            if (stage <= 4 || stage == 6 || stage == 8)
+                return event + (stage <= 4 ? 1 : stage);
+            break;
+        }
+        case 658:
+            if (instance->GetData(0) == DONE && instance->GetData(1) == DONE && instance->GetData(4) < 6)
+                return event + (instance->GetData(4) < 5 ? 1 : 2);
+            break;
+        case 668:
+            if (!instance->IsBossDone(1))
+                return event + 1;
+            if (instance->GetPersistentData(1) && instance->GetBossState(2) == NOT_STARTED)
+                return event + 2;
+            break;
+    }
+    return 0;
+}
+
+bool IssuePull(PlayerbotAI* ai, State& state, Unit* target, uint32 now)
+{
+    bool const boss = target->ToCreature()->IsDungeonBoss();
+    if (boss && !Confirm(ai, state, target->GetEntry()))
+        return true;
+
+    if (state.LastPull && getMSTimeDiff(state.LastPull, now) < 5000)
+        return true;
+
+    ObjectGuid const guid = target->GetGUID();
+    if (!Pull(ai, target))
+        return false;
+
+    // Keep the dispatched GUID only until combat or the next noncombat tick so pause can cancel a pending shot.
+    state.LastPull = now;
+    state.Request = guid;
+    state.Attempts = 0;
+    if (boss)
+        state.ReadyStep = 0;
+
+    return true;
+}
+
 void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
 {
     Player* tank = party.Leader;
@@ -379,36 +555,12 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
 
     Landmark const& point = route[state.Step];
     Position const next(point.X, point.Y, point.Z);
-    Unit* target = state.Request ? ai->GetUnit(state.Request) : Target(tank, next);
-    if (state.Request && !Eligible(tank, target))
-    {
-        state.Request.Clear();
-        state.Control = Mode::Paused;
+    Unit* target = Target(tank, next);
+    if (target && IssuePull(ai, state, target, now))
         return;
-    }
 
-    if (target)
-    {
-        if (state.Human && target->ToCreature()->IsDungeonBoss() && state.ReadyStep != state.Step + 1)
-        {
-            if (!state.BossWait)
-                Notify(ai, "dungeon_guide_boss", "Ready for the boss? Use guide ready or guide pause.");
-
-            state.BossWait = true;
-            return;
-        }
-
-        if (state.LastPull && getMSTimeDiff(state.LastPull, now) < 5000)
-            return;
-
-        if (Pull(ai, target))
-        {
-            state.LastPull = now;
-            state.Request.Clear();
-            state.Attempts = 0;
-            return;
-        }
-    }
+    if (!target && state.Human && !Confirm(ai, state, EventKey(tank)))
+        return;
 
     if (!target && tank->GetMapId() == 578 && state.Step > 0)
         return;
@@ -446,51 +598,66 @@ Player* Tank(Player* member)
 
 bool Command(PlayerbotAI* ai, Player* owner, std::string const& text)
 {
-    if (!text.starts_with("guide "))
+    if (!owner || !text.starts_with("guide "))
         return false;
 
     Player* bot = ai->GetBot();
-    Party party;
-    if (owner != ai->GetMaster() || !ai->HasGameClientMaster() || Route(bot).empty() || !Inspect(bot, party) ||
-        party.Leader != bot || owner->GetGroup() != bot->GetGroup())
+    if (owner != ai->GetMaster() || !ai->HasGameClientMaster() || !bot->GetGroup() ||
+        owner->GetGroup() != bot->GetGroup() || Route(bot).empty() || IsSelfBot(bot))
         return false;
 
     State& state = Progress(ai);
+    // A death, transfer or temporary disconnect must not prevent the controller from stopping the route.
+    if ((text == "guide pause" || text == "guide follow") && state.Group == bot->GetGroup()->GetGUID())
+    {
+        bool const leading =
+            state.Control == Mode::Active || state.Control == Mode::Blocked || state.Control == Mode::Paused;
+        bool const moving = leading || state.Request;
+        CancelOrder(ai, state);
+        state.Control = text == "guide pause" && leading ? Mode::Paused : Mode::Follow;
+        if (moving && !bot->IsInCombat() && bot->IsAlive() && !bot->IsFalling() && !bot->GetVehicle())
+            bot->StopMoving();
+
+        return true;
+    }
+
+    Party party;
+    if (!Inspect(bot, party) || party.Leader != bot)
+        return false;
+
     if (!Current(state, party))
         Reset(state, party);
 
-    if (text == "guide pause" || text == "guide follow")
-    {
-        state.Control = text == "guide pause" ? Mode::Paused : Mode::Follow;
-        state.Request.Clear();
-        state.ReadyStep = 0;
-        if (!bot->IsInCombat())
-        {
-            if (PullStrategy* pull = PullStrategy::Get(ai); pull && state.LastPull && pull->HasTarget())
-                pull->OnPullEnded();
-
-            bot->StopMoving();
-        }
-        return true;
-    }
-
     if (text == "guide ready")
     {
-        if (state.BossWait && state.Control == Mode::Active)
-            state.ReadyStep = state.Step + 1;
+        if (state.BossWait && (state.Control == Mode::Active || state.Request))
+            state.BossWait = false;
 
         return true;
     }
 
-    if (text != "guide lead" && text != "guide resume" && text != "guide pull")
-        return false;
+    if (text == "guide pull")
+    {
+        Unit* selected = owner->GetSelectedUnit();
+        if (ai->GetState() != BOT_STATE_NON_COMBAT || !Ready(party) || !Eligible(bot, selected))
+            return true;
 
-    if (text == "guide pull" && !Eligible(bot, owner->GetSelectedUnit()))
+        // This command authorizes the marked target only. Preserve the previous control mode.
+        CancelOrder(ai, state);
+        state.Request = selected->GetGUID();
+        return true;
+    }
+
+    if (text == "guide resume" && state.Control != Mode::Paused && state.Control != Mode::Blocked)
         return true;
 
-    state.Request = text == "guide pull" ? owner->GetSelectedUnit()->GetGUID() : ObjectGuid::Empty;
-    state.Attempts = 0;
-    state.BossWait = false;
+    if (text != "guide lead" && text != "guide resume")
+        return false;
+
+    if (state.Control == Mode::Active)
+        return true;
+
+    CancelOrder(ai, state);
     state.Control = Mode::Active;
     return true;
 }
@@ -498,13 +665,38 @@ bool Command(PlayerbotAI* ai, Player* owner, std::string const& text)
 bool Update(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
-    if (!bot->GetGroup() || Route(bot).empty() || IsSelfBot(bot) || !bot->IsAlive() || bot->IsInCombat() ||
-        ai->GetState() != BOT_STATE_NON_COMBAT)
+    if (Route(bot).empty() || IsSelfBot(bot))
+        return false;
+
+    if (!bot->IsAlive())
+    {
+        State& state = Progress(ai);
+        if (state.Group)
+        {
+            CancelOrder(ai, state);
+            if (state.Human && state.Control == Mode::Active)
+            {
+                state.Control = Mode::Waiting;
+                state.Offered = false;
+            }
+        }
+        return false;
+    }
+
+    if (bot->IsInCombat() || ai->GetState() != BOT_STATE_NON_COMBAT)
         return false;
 
     Party party;
     if (!Inspect(bot, party))
+    {
+        State& state = Progress(ai);
+        if (state.Group && state.Human)
+        {
+            CancelOrder(ai, state);
+            state = {};
+        }
         return false;
+    }
 
     Player* tank = party.Leader;
     PlayerbotAI* driver = GET_PLAYERBOT_AI(tank);
@@ -515,6 +707,38 @@ bool Update(PlayerbotAI* ai)
     if (!Current(state, party))
         Reset(state, party);
 
+    if (state.Human && !driver->HasGameClientMaster())
+    {
+        if (bot == tank)
+            Reset(state, party);
+
+        return false;
+    }
+
+    // Let the existing class engines heal and resurrect. Keep the tank from initiating another pull.
+    if (std::any_of(party.Members.begin(), party.Members.end(), [](Player* member) { return !member->IsAlive(); }))
+    {
+        if (bot == tank)
+            CancelOrder(ai, state);
+
+        return bot == tank && state.Control == Mode::Active;
+    }
+
+    if (bot == tank && state.LastPull)
+        state.Request.Clear();
+
+    if (state.Request && !state.LastPull)
+    {
+        if (bot != tank)
+            return false;
+
+        Unit* target = ai->GetUnit(state.Request);
+        if (!Ready(party) || !Eligible(tank, target) || !IssuePull(ai, state, target, getMSTime()))
+            CancelOrder(ai, state);
+
+        return true;
+    }
+
     if (state.Control == Mode::Waiting && bot == tank && !state.Offered && ai->HasGameClientMaster())
     {
         state.Offered = true;
@@ -524,6 +748,21 @@ bool Update(PlayerbotAI* ai)
 
     if (state.Control == Mode::Waiting || state.Control == Mode::Follow)
         return false;
+
+    if (state.Control == Mode::Paused || state.Control == Mode::Blocked || state.BossWait)
+        return bot == tank;
+
+    if (state.Human && (bot->GetMapId() == 578 || bot->GetMapId() == 601 || bot->GetMapId() == 650))
+    {
+        uint32 const key = EventKey(tank);
+        if (key && state.ReadyStep != key)
+        {
+            if (bot == tank)
+                Confirm(ai, state, key);
+
+            return bot == tank;
+        }
+    }
 
     if (state.Control == Mode::Active && !party.Human && DungeonQuest::Update(ai))
         return true;
@@ -544,6 +783,9 @@ bool Update(PlayerbotAI* ai)
 
     if (state.Control == Mode::Active && bot->GetMapId() == 601 && DungeonDescent::Update(ai))
         return true;
+
+    if (state.Step >= Route(bot).size())
+        return false;
 
     if (!Available(bot) || !tank->IsAlive() || tank->IsInCombat() || !bot->IsStandState())
         return false;
