@@ -115,9 +115,10 @@ public:
         if (instance.GetBossState(door) == DONE || instance.GetBossState(sjonnir) == DONE)
             return false;
 
-        // The first two bosses use GetData. Brann's post-fight dialogue also toggles the Tribunal data.
+        // The first two bosses use GetData. Fresh escort and Tribunal boss slots can still be TO_BE_DECIDED.
         EncounterState const defense = instance.GetBossState(tribunal);
-        if (defense == NOT_STARTED && instance.GetBossState(escort) == NOT_STARTED &&
+        EncounterState const brannState = instance.GetBossState(escort);
+        if (defense != IN_PROGRESS && defense != DONE && brannState != IN_PROGRESS && brannState != DONE &&
             (instance.GetData(krystallus) != DONE || instance.GetData(maiden) != DONE))
             return false;
 

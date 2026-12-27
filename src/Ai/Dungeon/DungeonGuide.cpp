@@ -482,7 +482,7 @@ uint32 EventKey(Player* tank)
         }
         case MAP_HALLS_OF_STONE:
             if (instance->GetData(0) == DONE && instance->GetData(1) == DONE &&
-                instance->GetBossState(2) == NOT_STARTED)
+                instance->GetBossState(2) != IN_PROGRESS && !instance->IsBossDone(2))
                 return event + (instance->IsBossDone(4) ? 2 : 1);
             break;
         case MAP_AZJOL_NERUB:
