@@ -5,8 +5,22 @@
  */
 
 #include "ANTriggers.h"
+
+#include "Creature.h"
+#include "InstanceScript.h"
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
+
+bool AnubarakBurrowTrigger::IsActive()
+{
+    constexpr uint32 anubarakSlot = 2;
+    constexpr uint32 submerge = 53421;
+    InstanceScript* instance = bot->GetInstanceScript();
+    if (!instance || !bot->IsInCombat() || instance->GetBossState(anubarakSlot) != IN_PROGRESS)
+        return false;
+    Creature* boss = instance->GetCreature(anubarakSlot);
+    return boss && boss->IsAlive() && (boss->HasAura(submerge) || boss->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE));
+}
 
 bool KrikthirWebWrapTrigger::IsActive()
 {

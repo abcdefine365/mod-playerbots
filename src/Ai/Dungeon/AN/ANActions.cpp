@@ -9,6 +9,46 @@
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
 
+bool AnubarakBurrowAction::isUseful()
+{
+    constexpr uint32 azjolNerub = 601;
+    return bot->GetMapId() == azjolNerub && bot->IsInCombat();
+}
+
+bool AnubarakBurrowAction::Execute(Event /*event*/)
+{
+    constexpr uint32 guardian = 29216;
+    constexpr uint32 venomancer = 29217;
+    constexpr float regroupRadius = 18.0f;
+    constexpr float pursuitLimit = 28.0f;
+    Position const center = {550.62f, 253.59f, 223.97f};
+
+    // The last large add's death shortens the burrow phase. Keep melee inside the 32-yard arena.
+    if (!PlayerbotAI::IsHeal(bot))
+    {
+        Unit* current = AI_VALUE(Unit*, "current target");
+        Unit* focus = nullptr;
+        for (ObjectGuid const guid : AI_VALUE(GuidVector, "attackers"))
+        {
+            Unit* unit = botAI->GetUnit(guid);
+            if (!unit || !unit->IsAlive() || !unit->IsInCombat() || !unit->IsInMap(bot) ||
+                (unit->GetEntry() != guardian && unit->GetEntry() != venomancer) ||
+                unit->GetExactDist2d(&center) > pursuitLimit || !bot->IsValidAttackTarget(unit) ||
+                !bot->IsWithinLOSInMap(unit))
+                continue;
+            if (!focus || (unit->GetEntry() == venomancer && focus->GetEntry() != venomancer) ||
+                (unit == current && unit->GetEntry() == focus->GetEntry()))
+                focus = unit;
+        }
+        if (focus)
+            return current != focus && Attack(focus);
+    }
+    if (bot->GetExactDist2d(&center) <= regroupRadius)
+        return false;
+    return MoveTo(bot->GetMapId(), center.GetPositionX(), center.GetPositionY(), center.GetPositionZ(), false, false,
+                  true, false, MovementPriority::MOVEMENT_COMBAT);
+}
+
 bool AttackWebWrapAction::isUseful() { return !PlayerbotAI::IsHeal(bot); }
 bool AttackWebWrapAction::Execute(Event /*event*/)
 {

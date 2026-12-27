@@ -15,7 +15,8 @@ void WotlkDungeonANStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode("krik'thir watchers",
         { NextAction("krik'thir priority", ACTION_RAID + 4) }));
 
-    //Anub'arak
+    // Anub'arak
+    triggers.push_back(new TriggerNode("anub'arak burrow", {NextAction("anub'arak burrow", ACTION_RAID + 6)}));
     triggers.push_back(new TriggerNode("anub'arak pound",
         { NextAction("dodge pound", ACTION_MOVE + 5) }));
 }

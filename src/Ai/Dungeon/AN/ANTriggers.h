@@ -30,6 +30,13 @@ enum AzjolNerubIDs
 
 #define SPELL_POUND                 DUNGEON_MODE(bot, SPELL_POUND_N, SPELL_POUND_H)
 
+class AnubarakBurrowTrigger : public Trigger
+{
+public:
+    explicit AnubarakBurrowTrigger(PlayerbotAI* botAI) : Trigger(botAI, "anub'arak burrow") {}
+    bool IsActive() override;
+};
+
 class KrikthirWebWrapTrigger : public Trigger
 {
 public:

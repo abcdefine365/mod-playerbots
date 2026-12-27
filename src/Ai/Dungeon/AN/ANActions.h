@@ -10,6 +10,14 @@
 #include "AttackAction.h"
 #include "MovementActions.h"
 
+class AnubarakBurrowAction : public AttackAction
+{
+public:
+    explicit AnubarakBurrowAction(PlayerbotAI* botAI) : AttackAction(botAI, "anub'arak burrow") {}
+    bool isUseful() override;
+    bool Execute(Event event) override;
+};
+
 class AttackWebWrapAction : public AttackAction
 {
 public:
