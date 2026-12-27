@@ -11,6 +11,7 @@
 #include "FleeManager.h"
 #include "G3D/Vector3.h"
 #include "GameObject.h"
+#include "InstanceScript.h"
 #include "LastMovementValue.h"
 #include "LootObjectStack.h"
 #include "Map.h"
@@ -41,6 +42,50 @@
 #include <cstdlib>
 #include <iomanip>
 #include <string>
+
+namespace
+{
+// The Pinnacle mesh includes the shortcut through Ymiron's exit even before that portcullis opens.
+// Check each segment against the live doors so paths which turn around the room are still allowed.
+bool PinnaclePathOpen(Player* player, G3D::Vector3 const& goal, Movement::PointsArray const& points)
+{
+    InstanceScript* instance = player->GetInstanceScript();
+    if (!instance)
+        return true;
+
+    constexpr uint32 ymironDoor = 20, skadiDoor = 32;
+    for (uint32 key : {ymironDoor, skadiDoor})
+    {
+        GameObject* door = player->GetMap()->GetGameObject(instance->GetGuidData(key));
+        if (!door || door->GetGoState() != GO_STATE_READY)
+            continue;
+
+        auto blocked = [&](G3D::Vector3 const& from, G3D::Vector3 const& to)
+        {
+            float const x = door->GetPositionX(), y = door->GetPositionY();
+            if (std::abs(x - std::clamp(x, std::min(from.x, to.x), std::max(from.x, to.x))) > 15.0f ||
+                std::abs(y - std::clamp(y, std::min(from.y, to.y), std::max(from.y, to.y))) > 15.0f)
+                return false;
+
+            return !player->GetMap()->isInLineOfSight(from.x, from.y, from.z + 1.5f, to.x, to.y, to.z + 1.5f,
+                                                      player->GetPhaseMask(), LINEOFSIGHT_CHECK_GOBJECT_ALL,
+                                                      VMAP::ModelIgnoreFlags::Nothing);
+        };
+
+        G3D::Vector3 previous(player->GetPositionX(), player->GetPositionY(), player->GetPositionZ());
+        for (auto const& point : points)
+        {
+            if (blocked(previous, point))
+                return false;
+
+            previous = point;
+        }
+        if (blocked(previous, goal))
+            return false;
+    }
+    return true;
+}
+}  // namespace
 
 MovementAction::MovementAction(PlayerbotAI* botAI, std::string const name) : Action(botAI, name)
 {
@@ -221,6 +266,15 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
     }
     else if (exact_waypoint || disableMoveSplinePath || !generatePath)
     {
+        if (bot->GetMapId() == MAP_UTGARDE_PINNACLE)
+        {
+            PathGenerator path(bot);
+            if (generatePath)
+                path.CalculatePath(x, y, z, false);
+            if (!PinnaclePathOpen(bot, {x, y, z}, path.GetPath()))
+                return false;
+        }
+
         float distance = bot->GetExactDist(x, y, z);
         if (distance > 0.01f)
         {
@@ -246,7 +300,8 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
         float modifiedZ;
         Movement::PointsArray path =
             SearchForBestPath(x, y, z, modifiedZ, sPlayerbotAIConfig.MaxMovementSearchTime, normal_only);
-        if (modifiedZ == INVALID_HEIGHT)
+        if (modifiedZ == INVALID_HEIGHT ||
+            (bot->GetMapId() == MAP_UTGARDE_PINNACLE && !PinnaclePathOpen(bot, {x, y, modifiedZ}, path)))
             return false;
         float distance = bot->GetExactDist(x, y, modifiedZ);
         if (distance > 0.01f)
