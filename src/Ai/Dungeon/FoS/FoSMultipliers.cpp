@@ -16,7 +16,16 @@
 
 float MirroredSoulMultiplier::GetValue(Action* action)
 {
-    if (!ForgeOfSouls::MirrorsDamage(ForgeOfSouls::Devourer(bot)))
+    Unit* boss = ForgeOfSouls::Devourer(bot);
+    if (!boss)
+        return 1.0f;
+
+    // Formation and chase actions must not pull a bot back through the rotating beam.
+    if (ForgeOfSouls::Sweeps(boss) && dynamic_cast<MovementAction*>(action) &&
+        !dynamic_cast<DevourerOfSoulsAction*>(action) && !dynamic_cast<AttackAction*>(action))
+        return 0.0f;
+
+    if (!ForgeOfSouls::MirrorsDamage(boss))
         return 1.0f;
     if (dynamic_cast<CastHealingSpellAction*>(action) || dynamic_cast<CastBuffSpellAction*>(action))
         return 1.0f;

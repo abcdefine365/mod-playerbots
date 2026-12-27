@@ -159,9 +159,9 @@ bool DevourerOfSoulsAction::Execute(Event /*event*/)
 
     // The boss can rotate in either direction. Cross to the nearer rear flank as the arc approaches.
     constexpr float halfCircle = static_cast<float>(M_PI);
-    constexpr float flankAngle = 0.75f * halfCircle;
-    constexpr float flankRange = 7.0f;
-    if (!ForgeOfSouls::Sweeps(boss) || !boss->HasInArc(halfCircle, bot))
+    constexpr float flankAngle = 0.85f * halfCircle;
+    float const flankRange = PlayerbotAI::IsMelee(bot) ? 3.5f : 7.0f;
+    if (!ForgeOfSouls::Sweeps(boss) || !boss->HasInArc(1.25f * halfCircle, bot))
     {
         // The well pulses for four yards, even while the boss channels Mirrored Soul.
         if (Unit* well = ForgeOfSouls::NearbyWell(bot))
@@ -178,6 +178,6 @@ bool DevourerOfSoulsAction::Execute(Event /*event*/)
     float const x = boss->GetPositionX() + flankRange * std::cos(angle);
     float const y = boss->GetPositionY() + flankRange * std::sin(angle);
     return MoveTo(bot->GetMapId(), x, y, boss->GetPositionZ(), false, false, true, false,
-                  MovementPriority::MOVEMENT_COMBAT) ||
+                  MovementPriority::MOVEMENT_FORCED) ||
            stopped;
 }
