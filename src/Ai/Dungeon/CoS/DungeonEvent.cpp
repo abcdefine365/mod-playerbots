@@ -229,6 +229,9 @@ public:
                                                       28201, 27729, 27736, 26529, 26530};
             if (Creature* enemy = FindWave(waves, 185.0f, *bot, guid))
                 Approach(*enemy);
+            else if (instance.GetBossState(stage == CityWaves ? 0 : 1) == NOT_STARTED)
+                // Both wave bosses spawn by the town hall, beyond sight of the previous wave's street.
+                Approach({2351.45f, 1197.81f, 130.45f}, 5.0f);
             else
                 Approach({2210.0f, 1290.0f, 135.3f}, 6.0f);
         }
