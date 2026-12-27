@@ -9,6 +9,13 @@
 
 #include "AttackAction.h"
 
+class RegroupVioletHoldAction : public MovementAction
+{
+public:
+    RegroupVioletHoldAction(PlayerbotAI* botAI) : MovementAction(botAI, "regroup in violet hold") {}
+    bool Execute(Event event) override;
+};
+
 class AttackVioletHoldPortalAction : public AttackAction
 {
 public:

@@ -15,12 +15,14 @@ class WotlkDungeonVHActionContext : public NamedObjectContext<Action>
 public:
     WotlkDungeonVHActionContext()
     {
+        creators["regroup in violet hold"] = &WotlkDungeonVHActionContext::regroup;
         creators["attack violet hold portal keeper"] = &WotlkDungeonVHActionContext::attack_keeper;
         creators["attack erekem"] = &WotlkDungeonVHActionContext::attack_erekem;
         creators["attack ichor globule"] = &WotlkDungeonVHActionContext::attack_ichor_globule;
         creators["attack void sentry"] = &WotlkDungeonVHActionContext::attack_void_sentry;
     }
 private:
+    static Action* regroup(PlayerbotAI* botAI) { return new RegroupVioletHoldAction(botAI); }
     static Action* attack_keeper(PlayerbotAI* botAI) { return new AttackVioletHoldPortalAction(botAI); }
     static Action* attack_erekem(PlayerbotAI* botAI) { return new AttackErekemAction(botAI); }
     static Action* attack_ichor_globule(PlayerbotAI* botAI) { return new AttackIchorGlobuleAction(botAI); }

@@ -11,6 +11,7 @@ void WotlkDungeonVHStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
     triggers.push_back(new TriggerNode("violet hold portal target",
                                        {NextAction("attack violet hold portal keeper", ACTION_RAID + 1)}));
+    triggers.push_back(new TriggerNode("violet hold regroup", {NextAction("regroup in violet hold", ACTION_MOVE + 5)}));
 
     // Erekem
     triggers.push_back(new TriggerNode("erekem target",

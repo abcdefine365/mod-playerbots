@@ -6,9 +6,55 @@
 
 #include "VHTriggers.h"
 
+#include <cmath>
+
 #include "AreaDefines.h"
+#include "DungeonGuide.h"
+#include "Group.h"
+#include "InstanceScript.h"
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
+
+Player* VioletHoldRegroupTrigger::TankToRejoin(PlayerbotAI* ai)
+{
+    Player* player = ai->GetBot();
+    if (player->GetMapId() != MAP_VIOLET_HOLD || !player->IsInCombat() || player->isMoving() || !ai->CanMove() ||
+        player->IsNonMeleeSpellCast(false) || player->IsFalling() || ai->HasGameClientMaster() || IsSelfBot(player) ||
+        !PlayerbotAI::IsDps(player) || PlayerbotAI::IsTank(player) || PlayerbotAI::IsHeal(player))
+        return nullptr;
+
+    // During portal waves Blink can leave a ranged attacker on the far side of the stairs.
+    constexpr uint32 status = 30, waveCount = 33;
+    InstanceScript* instance = player->GetInstanceScript();
+    if (!instance || instance->GetData(status) != IN_PROGRESS || instance->GetData(waveCount) % 6 == 0)
+        return nullptr;
+
+    Unit* target = ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
+    if (target && target->IsAlive() && player->IsWithinLOSInMap(target))
+        return nullptr;
+
+    Player* tank = DungeonGuide::Tank(player);
+    if (!tank || !tank->IsAlive() || !tank->IsInCombat() || player->IsWithinLOSInMap(tank) ||
+        std::abs(player->GetPositionZ() - tank->GetPositionZ()) < 4.0f)
+        return nullptr;
+
+    PlayerbotAI* driver = GET_PLAYERBOT_AI(tank);
+    if (!driver || IsSelfBot(tank))
+        return nullptr;
+
+    auto* value = driver->GetAiObjectContext()->GetValue<DungeonGuide::State>("dungeon guide");
+    if (!value)
+        return nullptr;
+
+    DungeonGuide::State const& state = value->RefGet();
+    return state.Control == DungeonGuide::Mode::Active && !state.Human &&
+                   state.Group == player->GetGroup()->GetGUID() && state.Map == player->GetMapId() &&
+                   state.Instance == player->GetInstanceId()
+               ? tank
+               : nullptr;
+}
+
+bool VioletHoldRegroupTrigger::IsActive() { return TankToRejoin(botAI) != nullptr; }
 
 Unit* VioletHoldPortalTarget(PlayerbotAI* ai)
 {

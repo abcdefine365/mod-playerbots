@@ -15,6 +15,7 @@ class WotlkDungeonVHTriggerContext : public NamedObjectContext<Trigger>
 public:
     WotlkDungeonVHTriggerContext()
     {
+        creators["violet hold regroup"] = &WotlkDungeonVHTriggerContext::regroup;
         creators["violet hold portal target"] = &WotlkDungeonVHTriggerContext::portal_target;
         creators["erekem target"] = &WotlkDungeonVHTriggerContext::erekem_target;
         creators["ichoron target"] = &WotlkDungeonVHTriggerContext::ichoron_target;
@@ -23,6 +24,7 @@ public:
         creators["cyanigosa positioning"] = &WotlkDungeonVHTriggerContext::cyanigosa_positioning;
     }
 private:
+    static Trigger* regroup(PlayerbotAI* botAI) { return new VioletHoldRegroupTrigger(botAI); }
     static Trigger* portal_target(PlayerbotAI* botAI) { return new VioletHoldPortalTrigger(botAI); }
     static Trigger* erekem_target(PlayerbotAI* botAI) { return new ErekemTargetTrigger(botAI); }
     static Trigger* ichoron_target(PlayerbotAI* botAI) { return new IchoronTargetTrigger(botAI); }

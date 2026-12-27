@@ -25,8 +25,17 @@ enum VioletHoldIDs
 
 #define SPELL_SHROUD_OF_DARKNESS    DUNGEON_MODE(bot, SPELL_SHROUD_OF_DARKNESS_N, SPELL_SHROUD_OF_DARKNESS_H)
 
+class Player;
 class Unit;
 Unit* VioletHoldPortalTarget(PlayerbotAI* ai);
+
+class VioletHoldRegroupTrigger : public Trigger
+{
+public:
+    VioletHoldRegroupTrigger(PlayerbotAI* botAI) : Trigger(botAI, "violet hold regroup") {}
+    static Player* TankToRejoin(PlayerbotAI* ai);
+    bool IsActive() override;
+};
 
 class VioletHoldPortalTrigger : public Trigger
 {

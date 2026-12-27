@@ -5,9 +5,26 @@
  */
 
 #include "VHActions.h"
+
+#include "PathGenerator.h"
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
 #include "VHTriggers.h"
+
+bool RegroupVioletHoldAction::Execute(Event /*event*/)
+{
+    Player* tank = VioletHoldRegroupTrigger::TankToRejoin(botAI);
+    if (!tank)
+        return false;
+
+    PathGenerator path(bot);
+    if (!path.CalculatePath(tank->GetPositionX(), tank->GetPositionY(), tank->GetPositionZ()) ||
+        path.GetPathType() != PATHFIND_NORMAL)
+        return false;
+
+    return MoveTo(bot->GetMapId(), tank->GetPositionX(), tank->GetPositionY(), tank->GetPositionZ(), false, false, true,
+                  true, MovementPriority::MOVEMENT_COMBAT);
+}
 
 bool AttackVioletHoldPortalAction::Execute(Event /*event*/)
 {
