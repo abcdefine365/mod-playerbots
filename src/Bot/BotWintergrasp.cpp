@@ -1435,14 +1435,6 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
                           player->GetGUID().ToString());
             retry = now + (moved ? 2 : 6);
         }
-        else if (!defending && x > 4340.0f && x < 4370.0f && y > 3190.0f && y < 3225.0f &&
-                 player->GetPositionZ() > 380.0f && flag.GetPositionX() > 4400.0f)
-        {
-            // A post-resurrection chase can stop below the southwest graveyard, off the normal descent.
-            Position const bend(4376.4f, 3215.0f, 382.1f);
-            Position const landing(4355.7f, 3218.7f, 382.5f);
-            retry = now + (Advance(player, bend) || Advance(player, landing) ? 2 : 6);
-        }
         else if (!defending && x < 4860.0f && y > 2930.0f && y < 3350.0f && flag.GetPositionX() > 4900.0f)
         {
             // A long diagonal from the southwest graveyard ends in deep water. Rejoin the northern road in stages.
@@ -1452,7 +1444,10 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
                 road.Relocate(4740.0f, 3064.0f, 357.0f);
             else
                 road.Relocate(4875.0f, 3080.0f, 358.0f);
-            retry = now + (Advance(player, road) ? 2 : 6);
+            bool moved = Advance(player, road);
+            if (!moved && x < 4400.0f && y > 3150.0f && y < 3225.0f)
+                moved = Advance(player, Position(4355.7f, 3218.7f, 382.5f));
+            retry = now + (moved ? 2 : 6);
         }
         else if (defending && !guard && flag.GetPositionX() > 4800.0f && LeaveWesternBank(player, road))
             retry = now + (Advance(player, road) ? 2 : 6);
@@ -1863,8 +1858,12 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
                 continue;
             }
             // A point path can outlive combat and take an escort far off the road. Orders use spline paths.
+            // Combat can persist through a resurrection. Do not follow the old target off the graveyard ledge.
+            bool const leavingGraveyard = !defending && player->GetPositionX() > 4330.0f &&
+                                          player->GetPositionX() < 4355.0f && player->GetPositionY() > 3217.0f &&
+                                          player->GetPositionY() < 3240.0f && player->GetPositionZ() > 383.0f;
             bool const stalePursuit =
-                !defending && !player->IsInCombat() && !player->movespline->Finalized() &&
+                !defending && (!player->IsInCombat() || leavingGraveyard) && !player->movespline->Finalized() &&
                 !player->HasUnitMovementFlag(MOVEMENTFLAG_FALLING) &&
                 player->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE &&
                 GET_PLAYERBOT_AI(player)->GetState() == BOT_STATE_NON_COMBAT;
