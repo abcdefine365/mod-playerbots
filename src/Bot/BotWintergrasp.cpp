@@ -1305,7 +1305,7 @@ bool UnsafeGateMove(Player* player, bool coverBridge)
     // A retreat can reach the stairs before combat ends. Reject only point paths
     // that run into the closed gate or its gun pockets. Guard orders use spline paths.
     auto const& spline = player->movespline->_Spline();
-    if (coverBridge && x < 5250.0f && y < 2912.0f && player->GetPositionZ() < 415.0f &&
+    if (coverBridge && x < 5250.0f && y < 2912.0f &&
         player->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
     {
         for (int32 i = player->movespline->_currentSplineIdx() + 1; i <= spline.last(); ++i)
@@ -1313,7 +1313,10 @@ bool UnsafeGateMove(Player* player, bool coverBridge)
             auto const& point = spline.getPoint(i);
             // A chase from the courtyard can enter the same pocket from behind the gate.
             bool const entersGate = x >= 5167.0f ? point.x < 5167.0f : point.x > 5151.0f && point.x > x;
-            if (entersGate && std::abs(point.y - 2841.0f) < 71.0f)
+            if (player->GetPositionZ() < 415.0f && entersGate && std::abs(point.y - 2841.0f) < 71.0f)
+                return true;
+            // A retreat down the back of the east stair can end on the bastion ledge above the mesh.
+            if (x >= 5167.0f && point.x >= 5167.0f && point.x < 5180.0f && point.y < 2780.0f && point.y < y)
                 return true;
         }
     }
