@@ -20,6 +20,7 @@
 #include "DungeonDescent.h"
 #include "DungeonEvent.h"
 #include "DungeonKeys.h"
+#include "DungeonMount.h"
 #include "DungeonRoute.h"
 #include "Event.h"
 #include "GameTime.h"
@@ -66,6 +67,16 @@ constexpr Landmark KeepRoute[] = {
 
 std::span<Landmark const> Route(Player* player)
 {
+    static constexpr Landmark drakes[] = {{947.8f, 1045.8f, 360.05f, 27654},
+                                          {1285.6f, 1070.4f, 439.5f, 27447},
+                                          {1177.5f, 937.7f, 527.4f, 27655},
+                                          {1077.0f, 1086.2f, 655.5f, 27656}};
+    static constexpr Landmark trial[] = {{748.3f, 619.5f, 411.2f, 35451}};
+    if (player->GetMapId() == 578)
+        return drakes;
+    if (player->GetMapId() == 650)
+        return trial;
+
     static constexpr Landmark stone[] = {
         {1008.6f, 759.9f, 208.7f, 27977}, {842.6f, 666.0f, 190.1f, 27975}, {1295.2f, 667.2f, 189.7f, 27978}};
     static constexpr Landmark hold[] = {{1830.95f, 799.46f, 44.42f, 31134}};
@@ -279,6 +290,15 @@ bool Done(Player* tank, Landmark const& point)
         uint32 const id = point.Boss == 23953 ? 0 : point.Boss == 24201 ? 1 : 2;
         return instance->GetData(id) == DONE;
     }
+    if (tank->GetMapId() == 578)
+    {
+        uint32 const key = point.Boss == 27654 ? 0 : point.Boss == 27447 ? 1 : point.Boss == 27655 ? 2 : 3;
+        return instance->GetData(key) == DONE;
+    }
+
+    if (tank->GetMapId() == 650)
+        return (instance->GetCompletedEncounterMask() & 4u) != 0;
+
     if (tank->GetMapId() == 599)
     {
         if (point.Boss == 27978)
@@ -359,6 +379,9 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
             return;
         }
     }
+
+    if (!target && tank->GetMapId() == 578 && state.Step > 0)
+        return;
 
     if (!target && DungeonEvent::Update(ai))
         return;
@@ -468,6 +491,20 @@ bool Update(PlayerbotAI* ai)
 
     if (state.Control == Mode::Waiting || state.Control == Mode::Follow)
         return false;
+
+    if (state.Control == Mode::Active && bot->GetMapId() == 578 && DungeonMount::Update(ai))
+        return true;
+
+    if (state.Control == Mode::Active && bot->GetMapId() == 650)
+    {
+        InstanceScript* script = bot->GetInstanceScript();
+        if (!script)
+            return false;
+
+        uint32 const stage = script->GetData(4);
+        if (stage <= 4 || stage == 6 || stage == 8)
+            return tank == bot && DungeonMount::Update(ai);
+    }
 
     if (state.Control == Mode::Active && bot->GetMapId() == 601 && DungeonDescent::Update(ai))
         return true;

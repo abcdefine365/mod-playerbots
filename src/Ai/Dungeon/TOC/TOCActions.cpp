@@ -5,12 +5,19 @@
  */
 
 #include "TOCActions.h"
+
+#include <algorithm>
+#include <cmath>
+
 #include "AttackersValue.h"
 #include "CellImpl.h"
+#include "DungeonMount.h"
 #include "EquipAction.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
+#include "InstanceScript.h"
+#include "Opcodes.h"
 #include "Playerbots.h"
 #include "Position.h"
 #include "SpellMgr.h"
@@ -18,8 +25,6 @@
 #include "ThreatHelpers.h"
 #include "Timer.h"
 #include "Vehicle.h"
-#include <algorithm>
-#include <cmath>
 
 namespace
 {
@@ -80,10 +85,7 @@ void ExtendCooldown(Unit* vehicleBase, uint32 spellId, uint32 duration)
         vehicleBase->GetSpellHistory()->AddCooldown(spellId, 0, Milliseconds(duration));
 }
 
-bool IsShielded(Unit* unit)
-{
-    return unit->HasAura(SPELL_BOSS_DEFEND) || unit->HasAura(SPELL_MINIONS_DEFEND);
-}
+bool IsShielded(Unit* unit) { return unit->HasAura(SPELL_BOSS_DEFEND) || unit->HasAura(SPELL_MINIONS_DEFEND); }
 
 uint8 DefendStacks(Unit* unit)
 {
@@ -100,96 +102,84 @@ public:
                creature->GetExactDist2d(ARENA_CENTER) <= JOUST_SCAN_RANGE;
     }
 };
-}
+}  // namespace
 
 bool ToCLanceAction::Execute(Event /*event*/)
 {
-    // If already has lance equipped, do nothing
+    if (bot->GetVehicle() || !Trial::IsJoust(bot) || bot->HasItemOrGemWithIdEquipped(ITEM_LANCE, 1))
+        return false;
+
+    if (Item* lance = bot->GetItemByEntry(ITEM_LANCE))
+    {
+        if (!Player::IsInventoryPos(lance->GetPos()))
+            return false;
+
+        Item* main = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+        Item* off = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
+        mainHand = main ? main->GetGUID() : ObjectGuid::Empty;
+        offHand = off ? off->GetGUID() : ObjectGuid::Empty;
+        bot->SwapItem(lance->GetPos(), (INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_MAINHAND);
+        remembered = bot->HasItemOrGemWithIdEquipped(ITEM_LANCE, 1);
+        return remembered;
+    }
+
+    GameObject* rack = bot->FindNearestGameObject(OBJECT_LANCE_RACK, 100.0f);
+    if (!rack || !rack->isSpawned() || bot->IsNonMeleeSpellCast(false))
+        return false;
+
+    ItemPosCountVec space;
+    if (bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, space, ITEM_LANCE, 1) != EQUIP_ERR_OK)
+        return false;
+
+    if (!rack->IsWithinDistInMap(bot, rack->GetInteractionDistance()) || !bot->IsWithinLOSInMap(rack))
+        return MoveTo(rack, 1.5f);
+
+    botAI->RemoveShapeshift();
+    bot->StopMoving();
+    WorldPacket use(CMSG_GAMEOBJ_USE);
+    use << rack->GetGUID();
+    bot->GetSession()->HandleGameObjectUseOpcode(use);
+    return true;
+}
+
+bool ToCLanceAction::RestoreWeapons(Event event)
+{
+    Item* main = remembered && mainHand ? bot->GetItemByGuid(mainHand) : nullptr;
+    if (main && Player::IsInventoryPos(main->GetPos()))
+        bot->SwapItem(main->GetPos(), (INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_MAINHAND);
+    else if (remembered && !mainHand)
+    {
+        Item* lance = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+        ItemPosCountVec space;
+        if (lance && bot->CanStoreItem(NULL_BAG, NULL_SLOT, space, lance) == EQUIP_ERR_OK && !space.empty())
+            bot->SwapItem(lance->GetPos(), space.front().pos);
+    }
+    else
+    {
+        // A reconnect can discard the action context that recorded the original weapon.
+        EquipUpgradeAction(botAI).Execute(event);
+    }
+
     if (bot->HasItemOrGemWithIdEquipped(ITEM_LANCE, 1))
         return false;
 
-    // Store current mainhand item
-    Item* oldWeapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+    if (remembered && offHand && !bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
+        if (Item* off = bot->GetItemByGuid(offHand); off && Player::IsInventoryPos(off->GetPos()))
+            bot->SwapItem(off->GetPos(), (INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_OFFHAND);
 
-    // Search inventory for the lance item
-    Item* lanceItem = nullptr;
-
-    // Check main inventory
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; slot++)
-    {
-        Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-        if (item && item->GetEntry() == ITEM_LANCE)
-        {
-            lanceItem = item;
-            break;
-        }
-    }
-
-    // Check bags if not found in main inventory
-    if (!lanceItem)
-    {
-        for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; bag++)
-        {
-            Bag* pBag = bot->GetBagByPos(bag);
-            if (pBag)
-            {
-                for (uint8 slot = 0; slot < pBag->GetBagSize(); slot++)
-                {
-                    Item* item = bot->GetItemByPos(bag, slot);
-                    if (item && item->GetEntry() == ITEM_LANCE)
-                    {
-                        lanceItem = item;
-                        break;
-                    }
-                }
-            }
-            if (lanceItem)
-                break;
-        }
-    }
-
-    // If we found the lance, equip it
-    if (lanceItem)
-    {
-        // First unequip current weapon if it exists
-        if (oldWeapon)
-            bot->SwapItem(oldWeapon->GetPos(), lanceItem->GetPos());
-
-        else
-            bot->EquipItem(EQUIPMENT_SLOT_MAINHAND, lanceItem, true);
-
-        return true;
-    }
-
-    if (bot->HasItemCount(ITEM_LANCE, 1))
-        return false;
-
-    GameObject* lanceRack = bot->FindNearestGameObject(OBJECT_LANCE_RACK, 100.0f);
-    if (!lanceRack)
-        return false;
-
-    if (!lanceRack->IsWithinDistInMap(bot, INTERACTION_DISTANCE))
-        return MoveTo(lanceRack, INTERACTION_DISTANCE);
-
-    botAI->RemoveShapeshift();
-    bot->GetMotionMaster()->Clear();
-    bot->StopMoving();
-    lanceRack->Use(bot);
-
-    return false;
+    remembered = false;
+    return true;
 }
 
 bool ToCUELanceAction::Execute(Event event)
 {
-    if (!bot->HasItemOrGemWithIdEquipped(ITEM_LANCE, 1))
+    InstanceScript* instance = bot->GetMapId() == Trial::MapId ? bot->GetInstanceScript() : nullptr;
+    if (!instance || instance->GetData(Trial::Progress) < Trial::Dismounted || bot->GetVehicle() ||
+        !bot->HasItemOrGemWithIdEquipped(ITEM_LANCE, 1))
         return false;
 
-    // Call EquipUpgradeAction
-    EquipUpgradeAction equipUpgradeAction(botAI);
-    if (!equipUpgradeAction.Execute(event))
-        return false;
-
-    return false;
+    auto* lance = dynamic_cast<ToCLanceAction*>(botAI->GetAiObjectContext()->GetAction("toc lance"));
+    return lance && lance->RestoreWeapons(event);
 }
 
 void ToCMountedAction::ScanArena(std::vector<Unit*>& hostiles, std::vector<Unit*>& walking)
@@ -269,8 +259,7 @@ Unit* ToCMountedAction::FindTrampleTarget(std::vector<Unit*>& walking)
     if (walking.empty())
         return nullptr;
 
-    std::sort(walking.begin(), walking.end(),
-              [](Unit* a, Unit* b) { return a->GetGUID() < b->GetGUID(); });
+    std::sort(walking.begin(), walking.end(), [](Unit* a, Unit* b) { return a->GetGUID() < b->GetGUID(); });
 
     std::vector<ObjectGuid> riders = MountedRiders(true);
     for (size_t i = 0; i < riders.size() && i < walking.size(); ++i)
@@ -502,8 +491,8 @@ void ToCMountedAction::KiteDestination(Unit* target, float& x, float& y)
         kiteDir = lane % 2 ? -1 : 1;
 
     float radius = JOUST_KITE_RADIUS + static_cast<float>(lane % JOUST_KITE_RINGS) * JOUST_KITE_RING_GAP;
-    float bearing = target->GetExactDist2d(bot) > 0.5f ? target->GetAngle(bot)
-                                                         : bot->GetOrientation() + static_cast<float>(M_PI);
+    float bearing =
+        target->GetExactDist2d(bot) > 0.5f ? target->GetAngle(bot) : bot->GetOrientation() + static_cast<float>(M_PI);
     float limit = ARENA_RADIUS - ARENA_MARGIN;
 
     for (uint8 attempt = 0; attempt < 2; ++attempt)
@@ -652,8 +641,7 @@ bool ToCMountedAction::Execute(Event /*event*/)
 
 bool ToCMountAction::Execute(Event /*event*/)
 {
-    // do not switch vehicles yet
-    if (bot->GetVehicle())
+    if (bot->GetVehicle() || !Trial::IsJoust(bot) || !bot->HasAura(Trial::LanceEquipped))
         return false;
 
     Unit* vehicleToEnter = FindMount(botAI);
@@ -666,6 +654,9 @@ bool ToCMountAction::Execute(Event /*event*/)
 Unit* ToCMountAction::FindMount(PlayerbotAI* botAI)
 {
     Player* player = botAI->GetBot();
+    if (!Trial::IsJoust(player) || !player->HasAura(Trial::LanceEquipped))
+        return nullptr;
+
     Unit* preferredMount = nullptr;
     Unit* otherMount = nullptr;
     uint32 preferredEntry = FactionMountEntry(player);
@@ -673,10 +664,10 @@ Unit* ToCMountAction::FindMount(PlayerbotAI* botAI)
     for (GuidVector::iterator i = npcs.begin(); i != npcs.end(); i++)
     {
         Unit* vehicleBase = botAI->GetUnit(*i);
-        if (!vehicleBase)
+        if (!vehicleBase || !vehicleBase->IsAlive() || !vehicleBase->IsInMap(player))
             continue;
 
-        if (vehicleBase->HasUnitFlag(UNIT_FLAG_NOT_SELECTABLE))
+        if (vehicleBase->HasUnitFlag(UNIT_FLAG_NOT_SELECTABLE) || !vehicleBase->HasNpcFlag(UNIT_NPC_FLAG_SPELLCLICK))
             continue;
 
         if (!vehicleBase->IsFriendlyTo(player))
@@ -699,27 +690,61 @@ Unit* ToCMountAction::FindMount(PlayerbotAI* botAI)
 
 bool ToCMountAction::EnterVehicle(Unit* vehicleBase, bool moveIfFar)
 {
-    float dist = bot->GetDistance(vehicleBase);
-
-    if (dist > INTERACTION_DISTANCE && !moveIfFar)
-        return false;
-
-    if (dist > INTERACTION_DISTANCE)
-        return MoveTo(vehicleBase);
+    if (!vehicleBase->IsWithinDistInMap(bot, INTERACTION_DISTANCE) || !bot->IsWithinLOSInMap(vehicleBase))
+        return moveIfFar && MoveTo(vehicleBase, 1.5f);
 
     botAI->RemoveShapeshift();
+    if (bot->IsMounted())
+    {
+        WorldPacket emptyPacket;
+        bot->GetSession()->HandleCancelMountAuraOpcode(emptyPacket);
+    }
 
-    bot->GetMotionMaster()->Clear();
     bot->StopMoving();
-    vehicleBase->HandleSpellClick(bot);
+    return vehicleBase->HandleSpellClick(bot);
+}
 
-    if (!bot->IsOnVehicle(vehicleBase))
+bool ToCMountAction::StartRound()
+{
+    InstanceScript* instance = bot->GetInstanceScript();
+    if (!instance || bot->GetMapId() != Trial::MapId)
         return false;
 
-    // dismount because bots can enter vehicle on mount
-    WorldPacket emptyPacket;
-    bot->GetSession()->HandleCancelMountAuraOpcode(emptyPacket);
-    return true;
+    uint32 stage = instance->GetData(Trial::Progress);
+    if (stage != 0 && stage != Trial::ChampionsDead && stage != Trial::ArgentChallengeDone)
+        return false;
+
+    for (Player* member : botAI->GetAllPlayersInGroup())
+    {
+        if (!member || !member->IsInWorld() || !member->IsInMap(bot) || !member->IsAlive() || member->IsInCombat())
+            return false;
+
+        Unit* vehicle = member->GetVehicleBase();
+        if (stage == 0)
+        {
+            if (!vehicle || !vehicle->EntryEquals(NPC_ARGENT_WARHORSE, NPC_ARGENT_BATTLEWORG))
+                return false;
+        }
+        else if (vehicle || member->HasItemOrGemWithIdEquipped(ITEM_LANCE, 1))
+            return false;
+    }
+
+    constexpr uint32 announcerData = 5;
+    constexpr uint32 stageMenu = 10614;
+    Creature* announcer = instance->GetCreature(announcerData);
+    if (!announcer || !announcer->IsGossip())
+        return false;
+
+    if (!announcer->IsWithinDistInMap(bot, INTERACTION_DISTANCE) || !bot->IsWithinLOSInMap(announcer))
+        return MoveTo(announcer, 1.5f);
+
+    if (Unit* vehicle = bot->GetVehicleBase())
+        vehicle->StopMoving();
+    else
+        bot->StopMoving();
+
+    uint32 option = stage == 0 ? 0 : (stage == Trial::ChampionsDead ? 1 : 2);
+    return DungeonMount::ChooseStage(bot, announcer, stageMenu, option);
 }
 
 bool ToCEadricAction::Execute(Event /*event*/)

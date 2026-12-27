@@ -5,6 +5,8 @@
  */
 
 #include "OCTriggers.h"
+
+#include "DungeonMount.h"
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
 
@@ -12,7 +14,10 @@ bool DrakosUnstableSphereTrigger::IsActive()
 {
     // Doesn't seem to be much point trying to get melee to dodge this,
     // they get hit anyway and it just causes a lot of running around and chaos
-    if (PlayerbotAI::IsTank(bot)) { return false; }
+    if (PlayerbotAI::IsTank(bot))
+    {
+        return false;
+    }
 
     GuidVector targets = AI_VALUE(GuidVector, "nearest hostile npcs");
     for (auto& target : targets)
@@ -29,37 +34,36 @@ bool DrakosUnstableSphereTrigger::IsActive()
 bool DrakeMountTrigger::IsActive()
 {
     Player* master = botAI->GetMaster();
-    if (!master) { return false; }
-
-    return master->GetVehicleBase() && !bot->GetVehicleBase();
+    return master && botAI->HasGameClientMaster() && bot->IsInMap(master) && DungeonMount::Riding(master) &&
+           DungeonMount::CanBoard(bot);
 }
 
 bool DrakeDismountTrigger::IsActive()
 {
     Player* master = botAI->GetMaster();
-    if (!master) { return false; }
-
-    return !master->GetVehicleBase() && bot->GetVehicleBase();
+    return master && botAI->HasGameClientMaster() && bot->IsInMap(master) && !master->GetVehicleBase() &&
+           DungeonMount::Riding(bot);
 }
 
 bool GroupFlyingTrigger::IsActive()
 {
-    Player* master = botAI->GetMaster();
-    if (!master) { return false; }
+    if (!DungeonMount::Riding(bot))
+        return false;
 
-    return master->GetVehicleBase() && bot->GetVehicleBase();
+    if (Creature* boss = DungeonMount::EregosTarget(bot))
+        return boss->HasAura(SPELL_PLANAR_SHIFT);
+
+    Player* master = botAI->GetMaster();
+    return master && botAI->HasGameClientMaster() && bot->IsInMap(master) && DungeonMount::Riding(master);
 }
 
 bool DrakeCombatTrigger::IsActive()
 {
-    GuidVector targets = AI_VALUE(GuidVector, "possible targets");
-    return !targets.empty();
+    return DungeonMount::Riding(bot) &&
+           (bot->IsInCombat() || bot->GetVehicleBase()->IsInCombat() || DungeonMount::EregosTarget(bot));
 }
 
-bool VarosCloudstriderTrigger::IsActive()
-{
-    return FindThreatTarget(bot, "varos cloudstrider");
-}
+bool VarosCloudstriderTrigger::IsActive() { return FindThreatTarget(bot, "varos cloudstrider"); }
 
 bool UromArcaneExplosionTrigger::IsActive()
 {
@@ -67,7 +71,4 @@ bool UromArcaneExplosionTrigger::IsActive()
     return boss && boss->FindCurrentSpellBySpellId(SPELL_EMPOWERED_ARCANE_EXPLOSION);
 }
 
-bool UromTimeBombTrigger::IsActive()
-{
-    return bot->HasAura(SPELL_TIME_BOMB);
-}
+bool UromTimeBombTrigger::IsActive() { return bot->HasAura(SPELL_TIME_BOMB); }

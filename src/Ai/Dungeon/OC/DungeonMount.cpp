@@ -1,0 +1,415 @@
+/*
+ * This file is part of the mod-playerbots module for AzerothCore. See AUTHORS file for Copyright
+ * information; released under GNU GPL v2 license, redistribute/modify under version 2 of the License,
+ * or (at your option) any later version.
+ */
+
+#include "DungeonMount.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "DungeonGuide.h"
+#include "GossipDef.h"
+#include "InstanceScript.h"
+#include "MotionMaster.h"
+#include "MoveSplineInit.h"
+#include "OCActions.h"
+#include "OCMultipliers.h"
+#include "OCTriggers.h"
+#include "Opcodes.h"
+#include "Playerbots.h"
+#include "ScriptedGossip.h"
+#include "TOCActions.h"
+#include "TOCTriggers.h"
+#include "WorldSession.h"
+
+namespace
+{
+// instance_oculus uses its own encounter array, not InstanceScript::GetBossState.
+enum OculusData : uint32
+{
+    Drakos = 0,
+    Varos = 1,
+    Urom = 2,
+    Eregos = 3,
+    Constructs = 5
+};
+
+struct Drake
+{
+    uint32 item;
+    uint32 giver;
+    uint32 spell;
+};
+
+constexpr Drake Amber = {ITEM_AMBER_ESSENCE, NPC_ETERNOS_OC, SPELL_AMBER_ESSENCE};
+constexpr Drake Emerald = {ITEM_EMERALD_ESSENCE, NPC_VERDISA_OC, SPELL_EMERALD_ESSENCE};
+constexpr Drake Ruby = {ITEM_RUBY_ESSENCE, NPC_BELGARISTRASZ_OC, SPELL_RUBY_ESSENCE};
+
+bool OpenMenu(Player* player, ObjectGuid guid)
+{
+    if (!player->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_GOSSIP))
+        return false;
+
+    WorldPacket hello(CMSG_GOSSIP_HELLO);
+    hello << guid;
+    player->GetSession()->HandleGossipHelloOpcode(hello);
+    return player->PlayerTalkClass->GetGossipMenu().GetSenderGUID() == guid;
+}
+
+bool SelectMenu(Player* player, ObjectGuid guid, uint32 menuId, uint32 option)
+{
+    GossipMenu const& menu = player->PlayerTalkClass->GetGossipMenu();
+    if (menu.GetSenderGUID() != guid || menu.GetMenuId() != menuId)
+        return false;
+
+    auto const& choices = menu.GetMenuItems();
+    auto it = choices.find(option);
+    if (it == choices.end() || it->second.IsCoded || it->second.BoxMoney)
+        return false;
+
+    WorldPacket select(CMSG_GOSSIP_SELECT_OPTION);
+    select << guid << menuId << option;
+    player->GetSession()->HandleGossipSelectOptionOpcode(select);
+    return true;
+}
+
+bool SelectEssence(Player* player, ObjectGuid guid, uint32 action)
+{
+    GossipMenu const& menu = player->PlayerTalkClass->GetGossipMenu();
+    for (auto const& [index, choice] : menu.GetMenuItems())
+        if (choice.Sender == GOSSIP_SENDER_MAIN && choice.OptionType == action)
+            return SelectMenu(player, guid, menu.GetMenuId(), index);
+
+    return false;
+}
+
+Drake ChooseDrake(Player* bot)
+{
+    if (PlayerbotAI::IsTank(bot))
+        return Ruby;
+    if (PlayerbotAI::IsHeal(bot))
+        return Emerald;
+    return Amber;
+}
+
+Position NextPlatform(Player* tank, InstanceScript* instance)
+{
+    if (instance->GetData(Varos) != DONE)
+    {
+        uint32 killed = instance->GetData(Constructs);
+        if (killed >= 10)
+            return {1285.6f, 1070.36f, 439.515f};
+
+        // Two outer groups of three, then four individual constructs on the inner ring.
+        if (killed < 3)
+            return {1036.0f, 890.0f, 439.515f};
+        if (killed < 6)
+            return {1018.0f, 1201.0f, 439.515f};
+
+        static Position const ring[] = {{1071.59f, 1103.8f, 432.963f},
+                                        {1124.4f, 1109.75f, 432.963f},
+                                        {1129.71f, 993.231f, 432.963f},
+                                        {1076.91f, 994.304f, 432.963f}};
+        return ring[killed - 6];
+    }
+
+    if (instance->GetData(Urom) != DONE)
+    {
+        // Urom teleports between packs without setting IN_PROGRESS until the fourth pull.
+        if (Creature* mage = tank->GetMap()->GetCreature(instance->GetGuidData(Urom)))
+            return mage->GetPosition();
+        return {uromCoords[0][0], uromCoords[0][1], uromCoords[0][2]};
+    }
+
+    // Assemble just below the flying boss before opening with the Ruby drake.
+    return {1077.04f, 1086.21f, 639.0f};
+}
+
+bool FlightReady(PlayerbotAI* ai, Position const& destination, bool regroup)
+{
+    for (Player* member : ai->GetAllPlayersInGroup())
+    {
+        if (!member || !member->IsInWorld() || !ai->GetBot()->IsInMap(member) || !member->IsAlive())
+            return false;
+
+        // A faster rider may already be on foot when the last drake starts its descent.
+        if (!DungeonMount::Riding(member) && (regroup || member->GetExactDist(destination) > 20.0f))
+            return false;
+
+        if (regroup && member->GetVehicleBase()->GetExactDist(destination) > 15.0f)
+            return false;
+    }
+    return true;
+}
+
+bool SafeToLeave(Unit* drake)
+{
+    float z = drake->GetPositionZ();
+    float floor = drake->GetMap()->GetHeight(drake->GetPhaseMask(), drake->GetPositionX(), drake->GetPositionY(),
+                                             z + 2.0f, true, 8.0f);
+    return std::abs(z - floor) < 4.0f;
+}
+
+void FlyTo(Unit* drake, Position const& stop)
+{
+    Position point = stop;
+    if (drake->GetExactDist2d(stop) > 8.0f)
+    {
+        // Climb clear of the current platform before crossing an open gap.
+        float cruise = stop.GetPositionZ() < 450.0f ? 461.0f : 551.0f;
+        cruise = std::max(cruise, stop.GetPositionZ());
+        point.m_positionZ = cruise;
+        if (drake->GetPositionZ() + 3.0f < cruise)
+        {
+            point.m_positionX = drake->GetPositionX();
+            point.m_positionY = drake->GetPositionY();
+        }
+    }
+
+    DungeonMount::Approach(drake, point);
+}
+
+bool FlightWindow(InstanceScript* instance)
+{
+    return instance && instance->GetData(Drakos) == DONE && instance->GetData(Varos) != IN_PROGRESS &&
+           instance->GetData(Urom) != IN_PROGRESS && instance->GetData(Eregos) != IN_PROGRESS &&
+           instance->GetData(Eregos) != DONE;
+}
+}  // namespace
+
+void DungeonMount::Approach(Unit* drake, Position const& point)
+{
+    if (drake->GetExactDist(point) < 1.0f)
+        return;
+
+    MotionMaster* motion = drake->GetMotionMaster();
+    float x, y, z;
+    if (motion->GetDestination(x, y, z) && point.GetExactDist(x, y, z) < 1.0f)
+        return;
+
+    if (!drake->IsWithinLOS(point.GetPositionX(), point.GetPositionY(), point.GetPositionZ() + 1.0f))
+        return;
+
+    if (!drake->CanFly() || drake->HasUnitState(UNIT_STATE_NOT_MOVE) || drake->IsMovementPreventedByCasting())
+        return;
+
+    // A ground mesh path can drop the vehicle onto a lower ring. Fly the visible segment.
+    motion->Clear();
+    Movement::MoveSplineInit flight(drake);
+    flight.SetFly();
+    flight.MoveTo(point.GetPositionX(), point.GetPositionY(), point.GetPositionZ(), false);
+    flight.Launch();
+}
+
+Creature* DungeonMount::EregosTarget(Player* player)
+{
+    InstanceScript* instance = player->GetInstanceScript();
+    if (!instance || player->GetMapId() != OCULUS_MAP_ID || instance->GetData(Eregos) != IN_PROGRESS)
+        return nullptr;
+
+    return player->GetMap()->GetCreature(instance->GetGuidData(Eregos));
+}
+
+namespace
+{
+bool GuideDrakes(PlayerbotAI* ai, Player* tank, InstanceScript* instance)
+{
+    Player* bot = ai->GetBot();
+    if (instance->GetData(Eregos) == DONE && DungeonMount::Riding(bot))
+    {
+        // Normal and heroic rewards share the western landing.
+        Unit* drake = bot->GetVehicleBase();
+        Position cache(1015.06f, 1051.09f, 605.619f);
+        if (drake->GetExactDist(cache) > 2.5f)
+            DungeonMount::Approach(drake, cache);
+        else if (SafeToLeave(drake))
+            bot->ExitVehicle();
+        return true;
+    }
+
+    if (!FlightWindow(instance))
+        return false;
+
+    Position stop = NextPlatform(tank, instance);
+    Unit* drake = bot->GetVehicleBase();
+    if (!drake)
+    {
+        if (bot->GetExactDist(stop) < 20.0f)
+            return false;
+
+        MountDrakeAction(ai).Execute(Event());
+        return true;
+    }
+
+    if (!DungeonMount::Riding(bot) || drake->IsInCombat())
+        return false;
+
+    if (drake->GetExactDist(stop) > 2.5f)
+    {
+        if (FlightReady(ai, stop, false))
+            FlyTo(drake, stop);
+        return true;
+    }
+
+    if (instance->GetData(Urom) != DONE)
+    {
+        if (SafeToLeave(drake))
+            bot->ExitVehicle();
+        return true;
+    }
+
+    if (tank == bot && FlightReady(ai, stop, true))
+    {
+        Creature* boss = bot->GetMap()->GetCreature(instance->GetGuidData(Eregos));
+        if (boss && boss->CanFly() && boss->IsAlive() && drake->IsValidAttackTarget(boss) &&
+            !boss->HasAura(SPELL_PLANAR_SHIFT))
+        {
+            uint32 spell = SPELL_SEARING_WRATH;
+            if (drake->GetEntry() == NPC_EMERALD_DRAKE)
+                spell = SPELL_LEECHING_POISON;
+            else if (drake->GetEntry() == NPC_AMBER_DRAKE)
+                spell = SPELL_SHOCK_LANCE;
+
+            if (drake->HasSpell(spell) && ai->CanCastVehicleSpell(spell, boss))
+                ai->CastVehicleSpell(spell, boss);
+        }
+    }
+    return true;
+}
+}  // namespace
+
+bool DungeonMount::Update(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    if (!bot->IsAlive() || bot->IsInCombat() || !bot->GetInstanceScript())
+        return false;
+
+    Player* tank = DungeonGuide::Tank(bot);
+    if (!tank || !bot->IsInMap(tank))
+        return false;
+
+    if (bot->GetMapId() == Trial::MapId)
+        return tank == bot && ToCMountAction(ai).StartRound();
+
+    return bot->GetMapId() == OCULUS_MAP_ID && GuideDrakes(ai, tank, bot->GetInstanceScript());
+}
+
+bool DungeonMount::FinishLanding(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    if (ai->HasGameClientMaster() || !DungeonMount::Riding(bot))
+        return false;
+
+    InstanceScript* instance = bot->GetInstanceScript();
+    if (!instance || instance->GetData(Urom) == DONE)
+        return false;
+
+    // A ground pull can start before the last drake reaches the platform.
+    Position stop = NextPlatform(bot, instance);
+    Unit* drake = bot->GetVehicleBase();
+    if (drake->GetExactDist(stop) > 35.0f)
+        return false;
+    if (drake->GetExactDist(stop) > 2.5f)
+        FlyTo(drake, stop);
+    else if (SafeToLeave(drake))
+        bot->ExitVehicle();
+
+    return true;
+}
+
+bool DungeonMount::ChooseStage(Player* player, Creature* announcer, uint32 menuId, uint32 option)
+{
+    ObjectGuid guid = announcer->GetGUID();
+    return OpenMenu(player, guid) && SelectMenu(player, guid, menuId, option);
+}
+
+bool DungeonMount::Riding(Player* player)
+{
+    Unit* base = player->GetVehicleBase();
+    return base && player->GetMapId() == OCULUS_MAP_ID &&
+           base->EntryEquals(NPC_AMBER_DRAKE, NPC_EMERALD_DRAKE, NPC_RUBY_DRAKE);
+}
+
+bool DungeonMount::CanBoard(Player* player)
+{
+    InstanceScript* instance = player->GetMapId() == OCULUS_MAP_ID ? player->GetInstanceScript() : nullptr;
+    return FlightWindow(instance) && !player->IsInCombat() && player->IsAlive() && !player->GetVehicle() &&
+           !player->IsNonMeleeSpellCast(false);
+}
+
+bool MountDrakeAction::isPossible() { return DungeonMount::CanBoard(bot); }
+
+bool MountDrakeAction::Execute(Event /*event*/)
+{
+    if (!isPossible())
+        return false;
+
+    // Keep an existing choice. An exchange removes the previous item before checking bag space.
+    for (Drake const& drake : {Amber, Emerald, Ruby})
+    {
+        Item* essence = bot->GetItemByEntry(drake.item);
+        if (!essence)
+            continue;
+
+        if (bot->GetSpellHistory()->HasCooldown(drake.spell))
+            return false;
+
+        botAI->RemoveShapeshift();
+        bot->StopMoving();
+        if (!UseItemAuto(essence))
+            return false;
+
+        botAI->SetNextCheckDelay(1500);
+        return true;
+    }
+
+    return OccFlyDrakeAction(botAI).CollectEssence();
+}
+
+bool OccFlyDrakeAction::CollectEssence()
+{
+    Drake drake = ChooseDrake(bot);
+    Creature* giver = bot->FindNearestCreature(drake.giver, 85.0f);
+    if (!giver || !giver->IsGossip())
+        return false;
+
+    ItemPosCountVec dest;
+    if (bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, drake.item, 1) != EQUIP_ERR_OK)
+        return false;
+
+    if (!giver->IsWithinDistInMap(bot, INTERACTION_DISTANCE) || !bot->IsWithinLOSInMap(giver))
+        return MoveTo(giver, 1.5f);
+
+    bot->StopMoving();
+    ObjectGuid guid = giver->GetGUID();
+    if (!OpenMenu(bot, guid))
+        return false;
+
+    if (drake.giver == NPC_BELGARISTRASZ_OC && !SelectEssence(bot, guid, GOSSIP_ACTION_INFO_DEF))
+        return false;
+
+    return SelectEssence(bot, guid, GOSSIP_ACTION_INFO_DEF + 3) && bot->HasItemCount(drake.item, 1);
+}
+
+bool DismountDrakeAction::Execute(Event /*event*/)
+{
+    Player* master = botAI->GetMaster();
+    if (!master || !botAI->HasGameClientMaster() || !bot->IsInMap(master) || master->GetVehicleBase() ||
+        !master->IsAlive() || master->IsFalling() || !DungeonMount::Riding(bot))
+        return false;
+
+    Unit* drake = bot->GetVehicleBase();
+    if (drake->GetExactDist(master) > 4.0f)
+    {
+        DungeonMount::Approach(drake, master->GetPosition());
+        return true;
+    }
+
+    if (!SafeToLeave(drake))
+        return false;
+
+    bot->ExitVehicle();
+    return true;
+}

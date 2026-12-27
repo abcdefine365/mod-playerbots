@@ -5,7 +5,9 @@
  */
 
 #include "OCMultipliers.h"
+
 #include "ChooseTargetActions.h"
+#include "DungeonMount.h"
 #include "FollowActions.h"
 #include "GenericSpellActions.h"
 #include "MovementActions.h"
@@ -17,18 +19,11 @@
 
 float MountingDrakeMultiplier::GetValue(Action* action)
 {
-    // P.I.T.A bug where the bots will somehow interrupt their item spell use,
-    // even though the 0.5 sec cast goes off, it puts the drake essence on 15 sec cd
-    // and no drake comes down.
-    // It seems like this is due to moving/other actions being processed during the 0.5 secs.
-    // If we suppress everything, they seem to mount properly. A bit of a ham-fisted solution but it works
-    Player* master = botAI->GetMaster();
-    if (!master)
-        return 1.0f;
-
-    if (bot->GetMapId() != OCULUS_MAP_ID || !master->GetVehicleBase() || bot->GetVehicleBase()) { return 1.0f; }
-
-    if (!dynamic_cast<MountDrakeAction*>(action))
+    // Protect the short summon cast without starving movement to the essence vendor.
+    if (bot->GetMapId() == OCULUS_MAP_ID && !bot->GetVehicleBase() &&
+        (bot->FindCurrentSpellBySpellId(SPELL_AMBER_ESSENCE) || bot->FindCurrentSpellBySpellId(SPELL_RUBY_ESSENCE) ||
+         bot->FindCurrentSpellBySpellId(SPELL_EMERALD_ESSENCE)) &&
+        !dynamic_cast<MountDrakeAction*>(action))
         return 0.0f;
 
     return 1.0f;
@@ -36,7 +31,8 @@ float MountingDrakeMultiplier::GetValue(Action* action)
 
 float OccFlyingMultiplier::GetValue(Action* action)
 {
-    if (bot->GetMapId() != OCULUS_MAP_ID || !bot->GetVehicleBase()) { return 1.0f; }
+    if (!DungeonMount::Riding(bot))
+        return 1.0f;
 
     // Suppresses FollowAction as well as some attack-based movements
     if (dynamic_cast<MovementAction*>(action) && !dynamic_cast<OccFlyDrakeAction*>(action))
@@ -55,11 +51,13 @@ float UromMultiplier::GetValue(Action* action)
     }
 
     Unit* boss = FindThreatTarget(bot, "mage-lord urom");
-    if (!boss) { return 1.0f; }
+    if (!boss)
+    {
+        return 1.0f;
+    }
 
     // REAL BOSS FIGHT
-    if (boss->HasUnitState(UNIT_STATE_CASTING) &&
-        boss->FindCurrentSpellBySpellId(SPELL_EMPOWERED_ARCANE_EXPLOSION))
+    if (boss->HasUnitState(UNIT_STATE_CASTING) && boss->FindCurrentSpellBySpellId(SPELL_EMPOWERED_ARCANE_EXPLOSION))
     {
         if (dynamic_cast<MovementAction*>(action) && !dynamic_cast<AvoidArcaneExplosionAction*>(action))
             return 0.0f;
@@ -97,8 +95,11 @@ uint8 UromMultiplier::GetPhaseByCurrentPosition(Unit* unit)
 
 float EregosMultiplier::GetValue(Action* action)
 {
-    Unit* boss = FindThreatTarget(bot, "ley-guardian eregos");
-    if (!boss) { return 1.0f; }
+    Unit* boss = DungeonMount::EregosTarget(bot);
+    if (!boss)
+    {
+        return 1.0f;
+    }
 
     if (boss->HasAura(SPELL_PLANAR_SHIFT) && dynamic_cast<OccDrakeAttackAction*>(action))
         return 0.0f;

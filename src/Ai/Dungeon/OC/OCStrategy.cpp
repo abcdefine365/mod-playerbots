@@ -5,29 +5,23 @@
  */
 
 #include "OCStrategy.h"
+
 #include "OCMultipliers.h"
 
 void WotlkDungeonOccStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
     // Drakos the Interrogator
-    triggers.push_back(new TriggerNode("unstable sphere",
-        { NextAction("avoid unstable sphere", ACTION_MOVE + 5) }));
+    triggers.push_back(new TriggerNode("unstable sphere", {NextAction("avoid unstable sphere", ACTION_MOVE + 5)}));
 
     // DRAKES
-    triggers.push_back(new TriggerNode("drake mount",
-        { NextAction("mount drake", ACTION_RAID + 5) }));
-    triggers.push_back(new TriggerNode("drake dismount",
-        { NextAction("dismount drake", ACTION_RAID + 5) }));
-    triggers.push_back(new TriggerNode("group flying",
-        { NextAction("occ fly drake", ACTION_NORMAL + 1) }));
-    triggers.push_back(new TriggerNode("drake combat",
-        { NextAction("occ drake attack", ACTION_NORMAL + 5) }));
+    triggers.push_back(new TriggerNode("drake mount", {NextAction("mount drake", ACTION_RAID + 5)}));
+    triggers.push_back(new TriggerNode("drake dismount", {NextAction("dismount drake", ACTION_RAID + 5)}));
+    triggers.push_back(new TriggerNode("group flying", {NextAction("occ fly drake", ACTION_RAID + 2)}));
+    triggers.push_back(new TriggerNode("drake combat", {NextAction("occ drake attack", ACTION_RAID + 3)}));
 
     // Mage-Lord Urom
-    triggers.push_back(new TriggerNode("arcane explosion",
-        { NextAction("avoid arcane explosion", ACTION_MOVE + 5) }));
-    triggers.push_back(new TriggerNode("time bomb",
-        { NextAction("time bomb spread", ACTION_MOVE + 4) }));
+    triggers.push_back(new TriggerNode("arcane explosion", {NextAction("avoid arcane explosion", ACTION_MOVE + 5)}));
+    triggers.push_back(new TriggerNode("time bomb", {NextAction("time bomb spread", ACTION_MOVE + 4)}));
 }
 
 void WotlkDungeonOccStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)

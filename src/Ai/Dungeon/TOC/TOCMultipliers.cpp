@@ -5,6 +5,7 @@
  */
 
 #include "TOCMultipliers.h"
+
 #include "Action.h"
 #include "MovementActions.h"
 #include "Playerbots.h"
@@ -20,7 +21,7 @@ constexpr uint32 SPARE_MOUNT_CHECK_MS = 500;
 
 float ToCJoustMultiplier::GetValue(Action* action)
 {
-    if (botAI->GetState() != BOT_STATE_COMBAT)
+    if (botAI->GetState() != BOT_STATE_COMBAT || !Trial::IsJoust(bot))
         return 1.0f;
 
     Unit* vehicleBase = bot->GetVehicleBase();

@@ -5,6 +5,8 @@
  */
 
 #include "OCActions.h"
+
+#include "DungeonMount.h"
 #include "LastSpellCastValue.h"
 #include "OCTriggers.h"
 #include "Playerbots.h"
@@ -12,7 +14,10 @@
 
 bool AvoidUnstableSphereAction::Execute(Event /*event*/)
 {
-    if (!FindThreatTarget(bot, "drakos the interrogator")) { return false; }
+    if (!FindThreatTarget(bot, "drakos the interrogator"))
+    {
+        return false;
+    }
 
     float radius = 12.0f;
     float extraDistance = 1.0f;
@@ -39,178 +44,116 @@ bool AvoidUnstableSphereAction::Execute(Event /*event*/)
     return false;
 }
 
-bool MountDrakeAction::isPossible() { return bot->GetMapId() == OCULUS_MAP_ID; }
-bool MountDrakeAction::Execute(Event /*event*/)
-{
-    std::map<int32, int32> drakeAssignments;
-    // Composition can be adjusted - both 3/1/1 and 2/2/1 are good default comps
-    std::vector<uint8> composition = {2, 2, 1};
-    int32 myIndex = botAI->GetGroupSlotIndex(bot);
-
-    Player* master = botAI->GetMaster();
-    if (!master) { return false; }
-    Unit* vehicle = master->GetVehicleBase();
-    if (!vehicle) { return false; }
-
-    // Subtract the player's chosen mount type from the composition so player can play whichever they prefer
-    switch (vehicle->GetEntry())
-    {
-        case NPC_AMBER_DRAKE:
-            composition[0]--;
-            break;
-        case NPC_EMERALD_DRAKE:
-            composition[1]--;
-            break;
-        case NPC_RUBY_DRAKE:
-            composition[2]--;
-            break;
-    }
-
-    std::vector<Player*> players = botAI->GetAllPlayersInGroup();
-    for (Player* player : players)
-    {
-        if (!player || !player->IsInWorld() || player->IsDuringRemoveFromWorld())
-            continue;
-
-        WorldSession* session = player->GetSession();
-        if (!session || !session->IsHeadless())
-            continue;
-
-        int slot = botAI->GetGroupSlotIndex(player);
-        if (slot < 0)
-            continue;
-
-        for (uint8 i = 0; i < composition.size(); ++i)
-        {
-            if (composition[i] > 0)
-            {
-                drakeAssignments[slot] = DRAKE_ITEMS[i];
-                composition[i]--;
-                break;
-            }
-        }
-    }
-
-    // Correct/update the drake items in inventories incase assignments have changed
-    for (int64_t itemId : DRAKE_ITEMS)
-    {
-        Item* item = bot->GetItemByEntry(itemId);
-        if (!item) { continue; }
-
-        if (itemId == drakeAssignments[myIndex])
-        {
-            // Use our assigned drake
-            return UseItemAuto(item);
-        }
-        // Else assigned drake is different, destroy old drake
-        uint32 count = 1;
-        bot->DestroyItemCount(item, count, true);
-        break;
-    }
-
-    // Bot does not have the correct drake item
-    bot->AddItem(drakeAssignments[myIndex], 1);
-    return false;
-}
-
-bool DismountDrakeAction::Execute(Event /*event*/)
-{
-    if (bot->GetVehicle())
-    {
-        bot->ExitVehicle();
-        return true;
-    }
-    return false;
-}
-
 bool OccFlyDrakeAction::Execute(Event /*event*/)
 {
-    Player* master = botAI->GetMaster();
-    if (!master) { return false; }
-    Unit* masterVehicle = master->GetVehicleBase();
-    Unit* vehicleBase = bot->GetVehicleBase();
-    if (!vehicleBase || !masterVehicle) { return false; }
-
-    MotionMaster* mm = vehicleBase->GetMotionMaster();
-    Unit* boss = FindThreatTarget(bot, "ley-guardian eregos");
-    if (boss && !boss->HasAura(SPELL_PLANAR_SHIFT))
-    {
-        // Handle as boss encounter instead of formation flight
-        mm->Clear(false);
-        float distance = vehicleBase->GetExactDist(boss);
-        float range = 55.0f;    // Drake range is 60yd
-        if (distance > range)
-        {
-            mm->MoveForwards(boss, range - distance);
-            vehicleBase->SendMovementFlagUpdate();
-            return true;
-        }
-
-        vehicleBase->SetFacingToObject(boss);
-        mm->MoveIdle();
-        vehicleBase->SendMovementFlagUpdate();
+    if (!DungeonMount::Riding(bot))
         return false;
-    }
 
-    if (vehicleBase->GetExactDist(masterVehicle) > 20.0f)
+    Unit* drake = bot->GetVehicleBase();
+    if (Creature* boss = DungeonMount::EregosTarget(bot); boss && boss->HasAura(SPELL_PLANAR_SHIFT))
     {
-        // 3/4 of a circle, with frontal cone 90 deg unobstructed
-        float angle = botAI->GetGroupSlotIndex(bot) * (2*M_PI - M_PI_2)/5 + M_PI_2;
-        vehicleBase->SetCanFly(true);
-        mm->MoveFollow(masterVehicle, 15.0f, angle);
-        vehicleBase->SendMovementFlagUpdate();
+        // Climb together while the anomalies converge, then return to casting range.
+        Position retreat(1100.0f, 1050.0f, 720.0f);
+        DungeonMount::Approach(drake, retreat);
         return true;
     }
-    return false;
+
+    Player* master = botAI->GetMaster();
+    if (!master || !botAI->HasGameClientMaster() || !bot->IsInMap(master) || !DungeonMount::Riding(master))
+        return false;
+
+    Unit* masterVehicle = master->GetVehicleBase();
+    if (drake->GetExactDist(masterVehicle) < 20.0f)
+        return false;
+
+    float angle = botAI->GetGroupSlotIndex(bot) * (2 * M_PI - M_PI_2) / 5 + M_PI_2;
+    drake->GetMotionMaster()->MoveFollow(masterVehicle, 12.0f, angle);
+    drake->SendMovementFlagUpdate();
+    return true;
 }
 
 bool OccDrakeAttackAction::Execute(Event /*event*/)
 {
-    vehicleBase = bot->GetVehicleBase();
-    if (!vehicleBase) { return false; }
+    if (!DungeonMount::Riding(bot))
+        return false;
 
-    Unit* target = AI_VALUE(Unit*, "current target");
-
-    if (!target)
+    Unit* vehicleBase = bot->GetVehicleBase();
+    // The core kills a rider on hitting a grounded hostile with a non-area drake spell.
+    auto valid = [vehicleBase](Unit* unit)
     {
-        GuidVector npcs = AI_VALUE(GuidVector, "possible targets");
-        for (auto& npc : npcs)
+        return unit && unit->IsInWorld() && unit->IsInMap(vehicleBase) && unit->IsAlive() && unit->CanFly() &&
+               unit->IsInCombat() && vehicleBase->IsValidAttackTarget(unit) && !unit->HasAura(SPELL_PLANAR_SHIFT);
+    };
+
+    Unit* target = DungeonMount::EregosTarget(bot);
+    if (!valid(target))
+        target = AI_VALUE(Unit*, "current target");
+
+    if (!valid(target))
+    {
+        target = nullptr;
+        for (ObjectGuid const& guid : AI_VALUE(GuidVector, "possible targets"))
         {
-            Unit* unit = botAI->GetUnit(npc);
-            if (!unit || !unit->IsInCombat()) { continue; }
+            Unit* unit = botAI->GetUnit(guid);
+            if (!valid(unit))
+                continue;
 
             target = unit;
             break;
         }
     }
-    if (!target) { return false; }
+
+    if (!target)
+        return DungeonMount::FinishLanding(botAI);
+
+    if (vehicleBase->GetExactDist(target) > 52.0f)
+    {
+        DungeonMount::Approach(vehicleBase, target->GetPosition());
+        return true;
+    }
+
+    if (vehicleBase->isMoving())
+        vehicleBase->StopMoving();
+
+    if (!vehicleBase->HasInArc(CAST_ANGLE_IN_FRONT, target))
+    {
+        vehicleBase->SetFacingToObject(target);
+        return true;
+    }
 
     switch (vehicleBase->GetEntry())
     {
         case NPC_AMBER_DRAKE:
-            return AmberDrakeAction(target);
+            return AmberDrakeAction(vehicleBase, target);
         case NPC_EMERALD_DRAKE:
-            return EmeraldDrakeAction(target);
+            return EmeraldDrakeAction(vehicleBase, target);
         case NPC_RUBY_DRAKE:
-            return RubyDrakeAction(target);
+            return RubyDrakeAction(vehicleBase, target);
         default:
-            break;
+            return false;
     }
-    return false;
 }
 
 bool OccDrakeAttackAction::CastDrakeSpellAction(Unit* target, uint32 spellId, uint32 cooldown)
 {
-    if (botAI->CanCastVehicleSpell(spellId, target) && botAI->CastVehicleSpell(spellId, target))
+    Unit* vehicleBase = bot->GetVehicleBase();
+    if (vehicleBase && vehicleBase->HasSpell(spellId) && botAI->CanCastVehicleSpell(spellId, target) &&
+        botAI->CastVehicleSpell(spellId, target))
     {
-        vehicleBase->GetSpellHistory()->AddCooldown(spellId, 0, Milliseconds(cooldown));
+        if (cooldown && bot->GetVehicleBase() == vehicleBase &&
+            vehicleBase->GetSpellHistory()->GetRemainingCooldown(spellId) < cooldown)
+            vehicleBase->GetSpellHistory()->AddCooldown(spellId, 0, Milliseconds(cooldown));
         return true;
     }
     return false;
 }
 
-bool OccDrakeAttackAction::AmberDrakeAction(Unit* target)
+bool OccDrakeAttackAction::AmberDrakeAction(Unit* vehicleBase, Unit* target)
 {
+    // The third ability only unlocks on a fresh summon after Urom dies.
+    if (!vehicleBase->HasSpell(SPELL_TEMPORAL_RIFT))
+        return CastDrakeSpellAction(target, SPELL_SHOCK_LANCE, 0);
+
     Aura* shockCharges = target->GetAura(SPELL_SHOCK_CHARGE, vehicleBase->GetGUID());
     if (shockCharges && shockCharges->GetStackAmount() > 8)
     {
@@ -220,8 +163,7 @@ bool OccDrakeAttackAction::AmberDrakeAction(Unit* target)
     }
 
     // Deal with enrage after shock charges, as Stop Time adds 5 charges and they may get wasted
-    if (target->HasAura(SPELL_ENRAGED_ASSAULT) &&
-        !target->HasAura(SPELL_STOP_TIME) &&
+    if (target->HasAura(SPELL_ENRAGED_ASSAULT) && !target->HasAura(SPELL_STOP_TIME) &&
         !vehicleBase->GetSpellHistory()->HasCooldown(SPELL_STOP_TIME))
     {
         return CastDrakeSpellAction(target, SPELL_STOP_TIME, 60 * IN_MILLISECONDS);
@@ -235,7 +177,7 @@ bool OccDrakeAttackAction::AmberDrakeAction(Unit* target)
     return false;
 }
 
-bool OccDrakeAttackAction::EmeraldDrakeAction(Unit* target)
+bool OccDrakeAttackAction::EmeraldDrakeAction(Unit* vehicleBase, Unit* target)
 {
     Aura* poisonStacks = target->GetAura(SPELL_LEECHING_POISON, vehicleBase->GetGUID());
     if (!poisonStacks || (poisonStacks->GetStackAmount() < 3 || poisonStacks->GetDuration() < 4000))
@@ -260,7 +202,9 @@ bool OccDrakeAttackAction::EmeraldDrakeAction(Unit* target)
         }
 
         Unit* drake = unit->GetVehicleBase();
-        if (!drake || drake->IsFullHealth()) { continue; }
+        if (!drake || !drake->IsAlive() || !drake->IsInMap(vehicleBase) || drake->IsFullHealth() ||
+            !drake->EntryEquals(NPC_AMBER_DRAKE, NPC_EMERALD_DRAKE, NPC_RUBY_DRAKE))
+            continue;
 
         if (!healingTarget || drake->GetHealthPct() < healingTarget->GetHealthPct() - 15.0f)
         {
@@ -269,7 +213,7 @@ bool OccDrakeAttackAction::EmeraldDrakeAction(Unit* target)
     }
 
     Spell* currentSpell = vehicleBase->FindCurrentSpellBySpellId(SPELL_DREAM_FUNNEL);
-    if (healingTarget)
+    if (healingTarget && vehicleBase->HasSpell(SPELL_DREAM_FUNNEL))
     {
         if (!currentSpell || currentSpell->m_targets.GetUnitTarget() != healingTarget)
         {
@@ -277,11 +221,8 @@ bool OccDrakeAttackAction::EmeraldDrakeAction(Unit* target)
             float range = 55.0f;
             if (distance > range)
             {
-                MotionMaster* mm = vehicleBase->GetMotionMaster();
-                mm->Clear(false);
-                mm->MoveForwards(healingTarget, distance - range - 10.0f);
-                vehicleBase->SendMovementFlagUpdate();
-                return false;
+                DungeonMount::Approach(vehicleBase, healingTarget->GetPosition());
+                return true;
             }
             return CastDrakeSpellAction(healingTarget, SPELL_DREAM_FUNNEL, 0);
         }
@@ -295,17 +236,15 @@ bool OccDrakeAttackAction::EmeraldDrakeAction(Unit* target)
     return false;
 }
 
-bool OccDrakeAttackAction::RubyDrakeAction(Unit* target)
+bool OccDrakeAttackAction::RubyDrakeAction(Unit* vehicleBase, Unit* target)
 {
     Aura* evasiveCharges = vehicleBase->GetAura(SPELL_EVASIVE_CHARGES);
     Aura* evasiveManeuvers = vehicleBase->GetAura(SPELL_EVASIVE_MANEUVERS);
 
     if (evasiveCharges)
     {
-        if (evasiveManeuvers &&
-            !vehicleBase->GetSpellHistory()->HasCooldown(SPELL_MARTYR) &&
-            evasiveManeuvers->GetDuration() > 10000 &&
-            evasiveCharges->GetStackAmount() >= 5)
+        if (evasiveManeuvers && !vehicleBase->GetSpellHistory()->HasCooldown(SPELL_MARTYR) &&
+            evasiveManeuvers->GetDuration() > 10000 && evasiveCharges->GetStackAmount() >= 5)
         {
             return CastDrakeSpellAction(vehicleBase, SPELL_MARTYR, 10000);
         }
@@ -322,7 +261,10 @@ bool OccDrakeAttackAction::RubyDrakeAction(Unit* target)
 
 bool AvoidArcaneExplosionAction::Execute(Event /*event*/)
 {
-    if (!FindThreatTarget(bot, "mage-lord urom")) { return false; }
+    if (!FindThreatTarget(bot, "mage-lord urom"))
+    {
+        return false;
+    }
 
     Position const* closestPos = nullptr;
 
@@ -334,10 +276,13 @@ bool AvoidArcaneExplosionAction::Execute(Event /*event*/)
         }
     }
 
-    if (!closestPos) { return false; }
+    if (!closestPos)
+    {
+        return false;
+    }
 
-    return MoveNear(bot->GetMapId(), closestPos->GetPositionX(), closestPos->GetPositionY(),
-                    closestPos->GetPositionZ(), 2.0f, MovementPriority::MOVEMENT_COMBAT);
+    return MoveNear(bot->GetMapId(), closestPos->GetPositionX(), closestPos->GetPositionY(), closestPos->GetPositionZ(),
+                    2.0f, MovementPriority::MOVEMENT_COMBAT);
 }
 
 bool TimeBombSpreadAction::Execute(Event /*event*/)

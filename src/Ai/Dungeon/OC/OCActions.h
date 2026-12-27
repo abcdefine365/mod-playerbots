@@ -12,12 +12,8 @@
 #include "Position.h"
 #include "UseItemAction.h"
 
-Position const uromSafePositions[3] =
-{
-    Position(1138.88f, 1052.22f, 508.36f),
-    Position(1084.62f, 1079.71f, 508.36f),
-    Position(1087.42f, 1020.132f, 508.36f)
-};
+Position const uromSafePositions[3] = {Position(1138.88f, 1052.22f, 508.36f), Position(1084.62f, 1079.71f, 508.36f),
+                                       Position(1087.42f, 1020.132f, 508.36f)};
 
 class AvoidUnstableSphereAction : public MovementAction
 {
@@ -45,6 +41,7 @@ class OccFlyDrakeAction : public MovementAction
 {
 public:
     OccFlyDrakeAction(PlayerbotAI* botAI) : MovementAction(botAI, "occ fly drake") {}
+    bool CollectEssence();
     bool Execute(Event event) override;
 };
 
@@ -55,11 +52,10 @@ public:
     bool Execute(Event event) override;
 
 protected:
-    Unit* vehicleBase;
     bool CastDrakeSpellAction(Unit* target, uint32 spellId, uint32 cooldown);
-    bool AmberDrakeAction(Unit* target);
-    bool EmeraldDrakeAction(Unit* target);
-    bool RubyDrakeAction(Unit* target);
+    bool AmberDrakeAction(Unit* vehicleBase, Unit* target);
+    bool EmeraldDrakeAction(Unit* vehicleBase, Unit* target);
+    bool RubyDrakeAction(Unit* vehicleBase, Unit* target);
 };
 
 class AvoidArcaneExplosionAction : public MovementAction

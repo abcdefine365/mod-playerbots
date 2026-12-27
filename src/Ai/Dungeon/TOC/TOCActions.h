@@ -12,11 +12,17 @@
 #include "ObjectGuid.h"
 #include "Position.h"
 
-class ToCLanceAction : public AttackAction
+class ToCLanceAction : public MovementAction
 {
 public:
-    ToCLanceAction(PlayerbotAI* botAI) : AttackAction(botAI, "toc lance") {}
+    ToCLanceAction(PlayerbotAI* botAI) : MovementAction(botAI, "toc lance") {}
     bool Execute(Event event) override;
+    bool RestoreWeapons(Event event);
+
+private:
+    ObjectGuid mainHand;
+    ObjectGuid offHand;
+    bool remembered = false;
 };
 
 class ToCUELanceAction : public AttackAction
@@ -29,8 +35,7 @@ public:
 class ToCMountedAction : public MovementAction
 {
 public:
-    ToCMountedAction(PlayerbotAI* botAI, std::string const name = "toc mounted")
-        : MovementAction(botAI, name) {}
+    ToCMountedAction(PlayerbotAI* botAI, std::string const name = "toc mounted") : MovementAction(botAI, name) {}
     bool Execute(Event event) override;
 
 private:
@@ -78,18 +83,17 @@ private:
 class ToCMountAction : public MovementAction
 {
 public:
-    ToCMountAction(PlayerbotAI* botAI, std::string const name = "toc mount")
-        : MovementAction(botAI, name) {}
+    ToCMountAction(PlayerbotAI* botAI, std::string const name = "toc mount") : MovementAction(botAI, name) {}
     bool Execute(Event event) override;
     bool EnterVehicle(Unit* vehicleBase, bool moveIfFar);
     static Unit* FindMount(PlayerbotAI* botAI);
+    bool StartRound();
 };
 
 class ToCEadricAction : public MovementAction
 {
 public:
-    ToCEadricAction(PlayerbotAI* botAI, std::string const name = "toc eadric")
-        : MovementAction(botAI, name) {}
+    ToCEadricAction(PlayerbotAI* botAI, std::string const name = "toc eadric") : MovementAction(botAI, name) {}
     bool Execute(Event event) override;
 };
 #endif
