@@ -592,6 +592,8 @@ public:
         // The game clock no longer advances after the last world update.
         using ShutdownClock = std::chrono::steady_clock;
         auto const start = ShutdownClock::now();
+        auto progress = start;
+        auto pending = CharacterDatabase.QueueSize();
         bool succeeded = false;
         auto marker = CharacterDatabase.AsyncQuery("SELECT 1");
         marker.WithCallback([&succeeded](QueryResult result) { succeeded = bool(result); });
@@ -599,13 +601,22 @@ public:
         {
             while (!marker.InvokeIfReady())
             {
-                if (ShutdownClock::now() - start >= std::chrono::seconds(10))
+                // A large population can take more than ten seconds even on a healthy database.
+                // Bound a stalled worker separately from the overall shutdown budget.
+                auto const now = ShutdownClock::now();
+                auto const queued = CharacterDatabase.QueueSize();
+                if (queued < pending)
+                {
+                    pending = queued;
+                    progress = now;
+                }
+                if (now - progress >= std::chrono::seconds(10) || now - start >= std::chrono::seconds(60))
                 {
                     LOG_ERROR("playerbots", "Character database shutdown marker timed out with {} queued tasks",
                               CharacterDatabase.QueueSize());
                     return;
                 }
-                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
         }
         catch (std::future_error const& error)
