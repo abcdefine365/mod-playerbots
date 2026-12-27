@@ -1,26 +1,106 @@
-# DragonCore WotLK · Playerbots
+# DragonCore Playerbots
 
-This independent fork pairs [DragonCore](https://github.com/abcdefine365/dragoncore) with
-[mod-playerbots](https://github.com/abcdefine365/mod-playerbots) for Wrath of the Lich King 3.3.5a.
-It builds on [AzerothCore](https://github.com/mod-playerbots/azerothcore-wotlk) and the
-[Playerbots project](https://github.com/mod-playerbots/mod-playerbots). The original project documentation follows.
+The **DragonCore** fork of mod-playerbots adds coordinated battleground tactics to Wrath of the Lich King 3.3.5a.
+Bots share objectives and change roles as the fight moves. After a gate falls on Strand of the Ancients,
+mounted reinforcements can ride past a skirmish to catch the lead demolisher while nearby guards protect its driver.
 
-| Use | Core branch | Module branch |
+[Get the matching server][dc-core] · [Build both repositories](#build-the-development-pair) ·
+[Try a bot match](#try-strand-of-the-ancients)
+
+## What the bots do
+
+### Siege and transport
+
+- **Strand of the Ancients** — Bots can queue without a player, stay on moving boats and switch sides for
+  round two. Drivers advance through open gates while escorts intercept threats and sappers carry seaforium.
+  Defenders can send reserves to the final gate before the attackers arrive.
+- **Isle of Conquest** — The team compares the three gates by health, defenders and travel cost, then
+  concentrates fire on one. A stalled siege can trigger a switch. Infantry cover glaive throwers, plant
+  charges and move clear of the blast. Bots can fire from a moving gunship, parachute into the keep,
+  repair a broken keep cannon and take its seat. A breach opens the route to the enemy commander.
+
+### Objectives and reinforcements
+
+- **Alterac Valley** — Teams assign guards to tower and bunker flags and send groups to the mines.
+  Before attacking a general, bots check how many marshals or warmasters remain and whether tanks and
+  healers are ready. Another tank can take over if the lead tank dies.
+- **Warsong Gulch** — Two escorts can meet the friendly carrier at the ramp or tunnel exit. Teammates
+  replace fallen escorts and divide the remaining work between home defense and recovering the stolen flag.
+- **Arathi Basin** — When two bases come under attack, reinforcements split between them. A local guard
+  stays until relieved. Capturing bots close the last few yards to the banner before trying to use it.
+- **Eye of the Storm** — Teams weigh a flag turn-in against points from holding towers. If they lose
+  their last tower, escorts can protect the carrier while the group retakes one. Relief assignments
+  account for local strength and travel time.
+
+Explore the [team tactics](src/Ai/Base/Actions/BattleGroundTactics.cpp),
+[Strand rounds](src/Ai/Base/Actions/StrandAction.cpp), [gate selection](src/Ai/Base/Actions/IsleGateChoice.h)
+and [vehicle actions](src/Ai/Base/Actions/VehicleActions.cpp).
+
+## Large bot populations
+
+During [server shutdown](src/Script/Playerbots.cpp), the module gives queued character saves time to finish
+before the server clears online flags. It stops waiting after 10 seconds without progress or 60 seconds in total.
+With multiple character database workers, some writes can still be in progress when the queue empties.
+
+## Try Strand of the Ancients
+
+On a server with random bots enabled, edit the existing entries in `modules/playerbots.conf` under the
+server's configuration directory. This example targets one level 80 Strand match and turns off automatic
+starts for the other five battlegrounds.
+
+```ini
+Playerbots.RandomBotJoinBG = 1
+Playerbots.RandomBotAutoJoinBG = 1
+Playerbots.RandomBotAutoJoinSABrackets = 1
+Playerbots.RandomBotAutoJoinBGSACount = 1
+Playerbots.RandomBotAutoJoinBGWSCount = 0
+Playerbots.RandomBotAutoJoinBGABCount = 0
+Playerbots.RandomBotAutoJoinBGAVCount = 0
+Playerbots.RandomBotAutoJoinBGEYCount = 0
+Playerbots.RandomBotAutoJoinBGICCount = 0
+```
+
+Restart `worldserver` and let the random bot population reach its target. A full bot match needs 15 eligible
+level 80 bots per faction. Watch for the landing, the first gate breach and the change of sides in round two.
+
+Each `Count` sets the target number of matches per bracket. Strand uses bracket `1` for level 80.
+See [playerbots.conf.dist](conf/playerbots.conf.dist) for each map's bracket IDs and default counts.
+
+## Build the development pair
+
+Choose matching branches from one row. Keep the development and stable builds in separate directories.
+
+| Version | Server | Bot module |
 | --- | --- | --- |
-| Development | `dragon-dev` | `dragon-dev` |
-| Stable comparison | `Playerbot` | `master` |
-
-Development starts from the Playerbots team's stable core (`Playerbot`) and module (`master`).
-Only those two upstream branches supply updates. The archived `test-staging` branches are frozen.
-Follow this table for DragonCore. Branch and contribution instructions below the divider refer to upstream.
+| Development | [dragon-dev][dc-core] | [dragon-dev][dc-bots] |
+| Stable comparison | [Playerbot][dc-release-core] | [master][dc-release-bots] |
 
 ```sh
 git clone -b dragon-dev https://github.com/abcdefine365/dragoncore.git
-git clone -b dragon-dev https://github.com/abcdefine365/mod-playerbots.git dragoncore/modules/mod-playerbots
+cd dragoncore
+git clone -b dragon-dev https://github.com/abcdefine365/mod-playerbots.git modules/mod-playerbots
 ```
 
-The Ubuntu workflow builds the selected pair and logs both commit IDs. Keep the module in
-`modules/mod-playerbots`. Use a separate build directory for each pair.
+Install the [platform prerequisites][dc-install] and configure CMake with both repositories in place.
+The [paired build][ci] records the exact revisions it compiles.
+
+## Upstream projects
+
+DragonCore takes updates from the Playerbots team's [stable core][dc-base-core] and [stable module][dc-base-bots].
+Our former `test-staging` branches are frozen. Use the DragonCore commands above for this fork.
+The build badges and installation instructions in the original README refer to upstream.
+
+[dc-core]: https://github.com/abcdefine365/dragoncore/tree/dragon-dev
+[dc-bots]: https://github.com/abcdefine365/mod-playerbots/tree/dragon-dev
+[dc-release-core]: https://github.com/abcdefine365/dragoncore/tree/Playerbot
+[dc-release-bots]: https://github.com/abcdefine365/mod-playerbots/tree/master
+[dc-base-core]: https://github.com/mod-playerbots/azerothcore-wotlk/tree/Playerbot
+[dc-base-bots]: https://github.com/mod-playerbots/mod-playerbots/tree/master
+[dc-install]: https://github.com/mod-playerbots/mod-playerbots/wiki/Installation-Guide
+[ci]: https://github.com/abcdefine365/mod-playerbots/actions/workflows/core_build.yml?query=branch%3Adragon-dev
+
+<details>
+<summary>Original Playerbots README, credits and upstream links</summary>
 
 ---
 
@@ -108,3 +188,5 @@ Also, a thank you to the many contributors who've helped build this project:
 <a href="https://github.com/mod-playerbots/mod-playerbots/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=mod-playerbots/mod-playerbots" />
 </a>
+
+</details>
