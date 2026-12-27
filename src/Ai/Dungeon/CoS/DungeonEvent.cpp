@@ -10,8 +10,10 @@
 #include <list>
 #include <vector>
 
+#include "AiObjectContext.h"
 #include "AreaDefines.h"
 #include "Creature.h"
+#include "DungeonGuide.h"
 #include "DungeonNav.h"
 #include "GameObject.h"
 #include "GossipDef.h"
@@ -118,9 +120,16 @@ public:
         // The first two bosses use GetData. Fresh escort and Tribunal boss slots can still be TO_BE_DECIDED.
         EncounterState const defense = instance.GetBossState(tribunal);
         EncounterState const brannState = instance.GetBossState(escort);
-        if (defense != IN_PROGRESS && defense != DONE && brannState != IN_PROGRESS && brannState != DONE &&
-            (instance.GetData(krystallus) != DONE || instance.GetData(maiden) != DONE))
-            return false;
+        if (defense != IN_PROGRESS && defense != DONE && brannState != IN_PROGRESS && brannState != DONE)
+        {
+            if (instance.GetData(krystallus) != DONE || instance.GetData(maiden) != DONE)
+                return false;
+
+            // Finish the corridor sweep before asking Brann to walk his escort path.
+            auto* guide = botAI->GetAiObjectContext()->GetValue<DungeonGuide::State>("dungeon guide");
+            if (!guide || guide->RefGet().Step + 1 < Route(bot).size())
+                return false;
+        }
 
         Creature* brann = bot->GetMap()->GetCreature(instance.GetGuidData(Brann));
         if (defense == IN_PROGRESS)
@@ -352,10 +361,30 @@ std::span<Landmark const> Route(Player* player)
 {
     // The two sides of the Krystallus tunnel overlap at different heights. Follow the lower loop both ways.
     static constexpr Landmark stone[] = {
-        {1140.3f, 749.7f, 195.8f},        {1135.4f, 684.7f, 196.8f}, {1054.7f, 672.4f, 203.4f},
-        {1053.8f, 736.3f, 200.2f},        {1058.2f, 827.1f, 185.9f}, {987.0f, 841.5f, 187.0f},
-        {1008.6f, 759.9f, 208.7f, 27977}, {987.0f, 841.5f, 187.0f},  {1058.2f, 827.1f, 185.9f},
-        {1053.8f, 736.3f, 200.2f},        {1043.2f, 681.5f, 203.7f}, {842.6f, 666.0f, 190.1f, 27975},
+        {1140.3f, 749.7f, 195.8f},
+        {1135.4f, 684.7f, 196.8f},
+        {1054.7f, 672.4f, 203.4f},
+        {1053.8f, 736.3f, 200.2f},
+        {1058.2f, 827.1f, 185.9f},
+        {987.0f, 841.5f, 187.0f},
+        {1008.6f, 759.9f, 208.7f, 27977},
+        {987.0f, 841.5f, 187.0f},
+        {1058.2f, 827.1f, 185.9f},
+        {1053.8f, 736.3f, 200.2f},
+        {1043.2f, 681.5f, 203.7f},
+        {842.6f, 666.0f, 190.1f, 27975},
+        // Clear the Dark Rune patrols along Brann's path 280701 before returning to his starting alcove.
+        {1043.2f, 681.5f, 203.7f},
+        {1040.8f, 585.5f, 207.2f},
+        {1041.9f, 524.3f, 207.9f},
+        {1038.5f, 470.5f, 207.7f},
+        {998.9f, 437.2f, 207.4f},
+        {973.3f, 421.4f, 206.0f},
+        {951.7f, 416.1f, 206.0f},
+        {946.6f, 386.1f, 206.0f},
+        {951.7f, 416.1f, 206.0f},
+        {998.9f, 437.2f, 207.4f},
+        {1038.5f, 470.5f, 207.7f},
         {1295.2f, 667.2f, 189.7f, 27978}};
     static constexpr Landmark hold[] = {{1892.29f, 805.70f, 38.44f, 31134}};
     static constexpr Landmark culling[] = {{2193.2f, 1224.8f, 137.7f, 26533}};
