@@ -39,6 +39,7 @@ constexpr float EscortLeash = 25.0f;
 constexpr float EscortMountRange = 28.0f;
 constexpr float EscortPreference = 20.0f;
 constexpr float PickupRange = 40.0f;
+constexpr float ReinforcementRide = 55.0f;
 constexpr uint32 ChargeItem = 39213;
 constexpr uint32 ChargeAura = 52418;
 constexpr uint32 HurlBoulder = 52338;
@@ -566,8 +567,22 @@ bool StrandAction::isUseful()
 bool StrandAction::Approach(Position const& destination, float stop)
 {
     Unit* mover = bot->GetVehicleBase() ? bot->GetVehicleBase() : bot;
-    if (mover->GetExactDist(destination) <= stop)
+    float const distance = mover->GetExactDist(destination);
+    if (distance <= stop)
         return true;
+
+    // Respawn, banner capture and bomb pickup all interrupt mounted travel.
+    // Check the actual leg so nearby interactions still happen immediately.
+    if (mover == bot && distance >= ReinforcementRide && !bot->IsMounted() && !bot->GetTransport() &&
+        !bot->IsInCombat() && !bot->GetVictim() && botAI->GetState() == BOT_STATE_NON_COMBAT &&
+        bot->GetPositionX() < BeachX)
+    {
+        auto& bg = *bot->GetBattleground()->ToBattlegroundSA();
+        auto const& plan = StrandPlan::Get(bg);
+        if (plan.state.active && plan.state.attackers == bot->GetTeamId() &&
+            botAI->DoSpecificAction("check mount state", Event(), true))
+            return true;
+    }
 
     return MoveTo(bot->GetMapId(), destination.GetPositionX(), destination.GetPositionY(), destination.GetPositionZ(),
                   false, false, false, true, MovementPriority::MOVEMENT_COMBAT) ||
