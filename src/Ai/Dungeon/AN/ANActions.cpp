@@ -7,6 +7,7 @@
 #include "ANActions.h"
 
 #include "ANTriggers.h"
+#include "DungeonGuide.h"
 #include "Map.h"
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
@@ -95,6 +96,7 @@ bool CounterWatcherPack(PlayerbotAI* ai, Unit* skirmisher, Unit* caster, Unit* w
     bool const stun = skirmisher && !skirmisher->IsCrowdControlled();
     bool const tank = PlayerbotAI::IsTank(player);
     bool const taunt = tank && watcher && watcher->GetVictim() && watcher->GetVictim() != player;
+    bool const burst = tank && watcher && (skirmisher || caster) && player->GetHealthPct() < 80.0f;
     switch (player->getClass())
     {
         case CLASS_SHAMAN:
@@ -106,12 +108,13 @@ bool CounterWatcherPack(PlayerbotAI* ai, Unit* skirmisher, Unit* caster, Unit* w
                    (stun && player->GetComboPoints(skirmisher) >= 2 && cast("kidney shot", skirmisher)) ||
                    (stun && skirmisher->GetVictim() == player && cast("evasion", player));
         case CLASS_DEATH_KNIGHT:
-            return interrupt("mind freeze") || (taunt && cast("dark command", watcher));
+            return interrupt("mind freeze") || interrupt("strangulate") || (taunt && cast("dark command", watcher)) ||
+                   (burst && cast("icebound fortitude", player));
         case CLASS_WARRIOR:
             return interrupt("shield bash") || (taunt && cast("taunt", watcher)) ||
-                   (stun && cast("concussion blow", skirmisher));
+                   (burst && cast("shield block", player)) || (stun && cast("concussion blow", skirmisher));
         case CLASS_PALADIN:
-            return (taunt && cast("hand of reckoning", watcher)) ||
+            return (taunt && cast("hand of reckoning", watcher)) || (burst && cast("divine protection", player)) ||
                    (stun && !PlayerbotAI::IsHeal(player) && cast("hammer of justice", skirmisher));
         case CLASS_DRUID:
             return (taunt && cast("growl", watcher)) ||
@@ -122,6 +125,32 @@ bool CounterWatcherPack(PlayerbotAI* ai, Unit* skirmisher, Unit* caster, Unit* w
             return false;
     }
 }
+
+bool StabilizeTank(PlayerbotAI* ai)
+{
+    Player* healer = ai->GetBot();
+    if (healer->getClass() != CLASS_DRUID || !PlayerbotAI::IsHeal(healer) || healer->IsCrowdControlled() ||
+        healer->IsNonMeleeSpellCast(false) || healer->GetHealthPct() < 30.0f)
+        return false;
+
+    Player* tank = DungeonGuide::Tank(healer);
+    if (!tank || !tank->IsAlive() || !tank->IsInCombat() || tank->GetHealthPct() >= 65.0f ||
+        !healer->IsWithinLOSInMap(tank) || !healer->IsWithinDistInMap(tank, 38.0f))
+        return false;
+
+    // A watcher, a shadowcaster and a fixating skirmisher can all land their first attacks together.
+    // Reserve this response for a tank actively taking damage from the formation.
+    for (Unit* attacker : tank->getAttackers())
+    {
+        if (!attacker || !Krikthir::WatcherPriority(attacker->GetEntry()))
+            continue;
+
+        auto cast = [ai, tank](char const* spell)
+        { return ai->CanCastSpell(spell, tank) && ai->CastSpell(spell, tank); };
+        return cast("swiftmend") || cast("nourish") || cast("regrowth");
+    }
+    return false;
+}
 }  // namespace
 
 bool WatchersTargetAction::isUseful()
@@ -131,6 +160,9 @@ bool WatchersTargetAction::isUseful()
 
 bool WatchersTargetAction::Execute(Event /*event*/)
 {
+    if (bot->GetMap()->IsHeroic() && StabilizeTank(botAI))
+        return true;
+
     Unit* current = AI_VALUE(Unit*, "current target");
     if ((current && current->IsAlive() && current->GetEntry() == NPC_WEB_WRAP) ||
         !AI_VALUE(GuidVector, "prioritized targets").empty())

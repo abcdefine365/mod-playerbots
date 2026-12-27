@@ -9,6 +9,10 @@
 #include <array>
 #include <cmath>
 
+#include "AttackersValue.h"
+#include "Creature.h"
+#include "DungeonDepths.h"
+#include "DungeonGuide.h"
 #include "InstanceScript.h"
 #include "Map.h"
 #include "MotionMaster.h"
@@ -16,6 +20,8 @@
 #include "MoveSplineInit.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
+#include "Playerbots.h"
+#include "Timer.h"
 
 namespace DungeonDescent
 {
@@ -40,6 +46,79 @@ std::array<Position, 3> const Openings = {{
     {530.5f, 551.0f, PoolLevel},
 }};
 
+bool PrepareWatchers(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    if (bot->IsInCombat() || bot->IsNonMeleeSpellCast(false) || !bot->IsStandState() || bot->GetPositionZ() < 770.0f ||
+        bot->GetPositionY() < 680.0f || bot->GetPositionY() > 735.0f)
+        return false;
+
+    bool const tank = PlayerbotAI::IsTank(bot);
+    if (bot->getClass() == CLASS_DRUID)
+    {
+        if (tank && bot->GetShapeshiftForm() != FORM_DIREBEAR && bot->GetShapeshiftForm() != FORM_BEAR &&
+            ai->CanCastSpell("dire bear form", bot) && ai->CastSpell("dire bear form", bot))
+            return true;
+
+        if (!tank && PlayerbotAI::IsHeal(bot) && bot->GetPowerPct(POWER_MANA) > 45.0f)
+        {
+            Player* leader = DungeonGuide::Tank(bot);
+            if (leader && leader->GetPositionY() < 705.0f && !ai->HasAura("rejuvenation", leader) &&
+                bot->IsWithinLOSInMap(leader) && ai->CanCastSpell("rejuvenation", leader))
+                return ai->CastSpell("rejuvenation", leader);
+        }
+    }
+
+    if (!tank || ai->HasGameClientMaster())
+        return false;
+
+    auto& guide = ai->GetAiObjectContext()->GetValue<DungeonGuide::State>("dungeon guide")->RefGet();
+    if (guide.Human || guide.Control != DungeonGuide::Mode::Active || guide.Request || guide.Map != AzjolNerub ||
+        guide.Instance != bot->GetInstanceId())
+        return false;
+
+    // Stop between the entrance pack and Silthik before the next ordinary step reaches melee range.
+    // Regroup on each new approach, but never wait indefinitely for a cooldown or a straggler.
+    if (bot->GetPositionY() > 698.0f)
+    {
+        guide.PatrolWait = 0;
+        return false;
+    }
+    if (bot->GetPositionY() < 689.0f || bot->GetPositionX() < 538.0f || bot->GetPositionX() > 555.0f)
+        return false;
+
+    Creature* skirmisher = bot->FindNearestCreature(28734, 34.0f);
+    if (!skirmisher || skirmisher->IsInCombat() || skirmisher->GetPositionX() < 540.0f ||
+        skirmisher->GetPositionY() > 675.0f || std::abs(skirmisher->GetPositionZ() - bot->GetPositionZ()) > 8.0f ||
+        !skirmisher->IsHostileTo(bot) || !AttackersValue::IsPossibleTarget(skirmisher, bot) ||
+        !bot->IsWithinLOSInMap(skirmisher))
+        return false;
+
+    uint32 const now = getMSTime();
+    if (!guide.PatrolWait)
+        guide.PatrolWait = now;
+    uint32 const elapsed = getMSTimeDiff(guide.PatrolWait, now);
+    if (elapsed >= 10000)
+        return false;
+    if (bot->isMoving())
+        bot->StopMoving();
+    if (elapsed < 2000)
+        return true;
+
+    auto const members = ai->GetAllPlayersInGroup();
+    if (members.size() != 5)
+        return false;
+    for (Player* member : members)
+        if (!member || !member->IsAlive() || !member->IsStandState() || member->IsInCombat() || member->IsFalling() ||
+            member->IsRooted() || member->IsCrowdControlled() || member->IsInFlight() ||
+            member->IsNonMeleeSpellCast(false) || member->GetHealthPct() < 85.0f ||
+            !member->IsWithinDistInMap(bot, 12.0f) || !member->IsWithinLOSInMap(bot) ||
+            (PlayerbotAI::IsHeal(member) && member->GetPowerPct(POWER_MANA) < 50.0f))
+            return true;
+
+    return DungeonDepths::PullAtRange(ai, skirmisher);
+}
+
 bool ClearDrop(Player* bot, Position const& point, float& surface)
 {
     float const x = point.GetPositionX();
@@ -62,12 +141,7 @@ bool Update(PlayerbotAI* ai)
         return false;
 
     InstanceScript* instance = bot->GetInstanceScript();
-    // The guide controls travel between packs. Enter bear form before pulling Silthik on heroic.
-    if (instance && bot->GetMap()->IsHeroic() && !instance->IsBossDone(0) && bot->getClass() == CLASS_DRUID &&
-        bot->GetPositionZ() > 770.0f && bot->GetPositionY() > 680.0f && bot->GetPositionY() < 735.0f &&
-        !bot->IsInCombat() && !bot->IsNonMeleeSpellCast(false) && bot->IsStandState() && PlayerbotAI::IsTank(bot) &&
-        bot->GetShapeshiftForm() != FORM_DIREBEAR && bot->GetShapeshiftForm() != FORM_BEAR &&
-        ai->CanCastSpell("dire bear form", bot) && ai->CastSpell("dire bear form", bot))
+    if (instance && bot->GetMap()->IsHeroic() && !instance->IsBossDone(0) && PrepareWatchers(ai))
         return true;
 
     if (!instance || instance->GetBossState(Hadronox) != DONE || instance->GetBossState(Anubarak) == DONE)
