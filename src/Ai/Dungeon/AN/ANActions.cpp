@@ -6,7 +6,12 @@
 
 #include "ANActions.h"
 
+#include <algorithm>
+#include <cmath>
+#include <list>
+
 #include "ANTriggers.h"
+#include "Creature.h"
 #include "DungeonGuide.h"
 #include "Map.h"
 #include "Playerbots.h"
@@ -25,6 +30,34 @@ bool AnubarakBurrowAction::Execute(Event /*event*/)
     constexpr float regroupRadius = 18.0f;
     constexpr float pursuitLimit = 28.0f;
     Position const center = {550.62f, 253.59f, 223.97f};
+
+    // Impale Target shows 53455 for four seconds before the four-yard burst on either difficulty.
+    // Stay on the arena floor and check every warning before choosing a side to step toward.
+    constexpr uint32 impaleTarget = 29184, warning = 53455;
+    std::list<Creature*> spikes;
+    bot->GetCreatureListWithEntryInGrid(spikes, impaleTarget, 16.0f);
+    spikes.remove_if(
+        [this](Creature* spike)
+        { return !spike->HasAura(warning) || std::abs(spike->GetPositionZ() - bot->GetPositionZ()) > 4.0f; });
+    for (Creature* spike : spikes)
+    {
+        if (bot->GetExactDist2d(spike) >= 5.0f || !IsMovingAllowed())
+            continue;
+
+        for (float offset : {0.0f, 1.57f, -1.57f, 3.14f})
+        {
+            float const angle = spike->GetAngle(bot) + offset;
+            Position const safe(spike->GetPositionX() + 7.0f * std::cos(angle),
+                                spike->GetPositionY() + 7.0f * std::sin(angle), center.GetPositionZ());
+            if (safe.GetExactDist2d(&center) > pursuitLimit ||
+                !bot->IsWithinLOS(safe.GetPositionX(), safe.GetPositionY(), safe.GetPositionZ() + 1.5f) ||
+                std::any_of(spikes.begin(), spikes.end(),
+                            [&safe](Creature* other) { return other->GetExactDist2d(&safe) < 6.0f; }))
+                continue;
+            return MoveTo(bot->GetMapId(), safe.GetPositionX(), safe.GetPositionY(), safe.GetPositionZ(), false, false,
+                          true, false, MovementPriority::MOVEMENT_FORCED);
+        }
+    }
 
     // The last large add's death shortens the burrow phase. Keep melee inside the 32-yard arena.
     if (!PlayerbotAI::IsHeal(bot))
@@ -233,7 +266,10 @@ bool AnubarakDodgePoundAction::isUseful() { return !AI_VALUE2(bool, "behind", "c
 bool AnubarakDodgePoundAction::Execute(Event /*event*/)
 {
     Unit* boss = FindThreatTarget(bot, "anub'arak");
-    if (!boss) { return false; }
+    if (!boss)
+    {
+        return false;
+    }
 
     float distance = bot->GetExactDist2d(boss->GetPosition());
     // Extra units to move into the boss, instead of being just 1 pixel past his midpoint.
