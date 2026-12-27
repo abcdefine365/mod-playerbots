@@ -9,7 +9,9 @@
 
 #include <span>
 
+#include "DungeonNav.h"
 #include "DungeonRoute.h"
+#include "InstanceScript.h"
 #include "Map.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
@@ -17,7 +19,42 @@
 
 namespace DungeonDepths
 {
+inline constexpr Landmark WestApproach = {1317.6f, 108.5f, 40.3f};
+inline constexpr Landmark WestTurn = {1280.5f, 95.7f, 33.6f};
 inline constexpr Landmark PatrolBridge = {1264.8f, 32.0f, 33.6f};
+inline constexpr Landmark BridgeExit = {1262.0f, -26.9f, 33.5f};
+
+inline bool RejoinBridge(Player* bot, Player* tank)
+{
+    if (!bot || !tank || bot == tank || bot->GetMapId() != 602 || !bot->IsInMap(tank) || !bot->GetGroup() ||
+        bot->GetGroup() != tank->GetGroup() || bot->IsInCombat() || bot->GetVehicle() ||
+        bot->GetExactDist(tank) < 50.0f)
+        return false;
+
+    // The shortest path back from the portal crosses an uncleared patrol on the east bridge.
+    // Reuse the west crossing only after the group has cleared it and continued to the forge.
+    constexpr float arrival = 6.0f;
+    float const x = bot->GetPositionX();
+    float const y = bot->GetPositionY();
+    if (x < 1230.0f || x > 1380.0f || y <= BridgeExit.Y + arrival || (y < 125.0f && bot->GetPositionZ() > 47.0f))
+        return false;
+
+    InstanceScript* instance = bot->GetInstanceScript();
+    constexpr uint32 bjarngrim = 0;
+    constexpr uint32 volkhan = 3;
+    if (!instance || instance->GetBossState(bjarngrim) != DONE ||
+        (tank->GetPositionY() > BridgeExit.Y && instance->GetBossState(volkhan) != DONE))
+        return false;
+
+    Landmark goal = BridgeExit;
+    if (y > WestApproach.Y + arrival)
+        goal = WestApproach;
+    else if (x > WestTurn.X + arrival && y > PatrolBridge.Y)
+        goal = WestTurn;
+    else if (y > PatrolBridge.Y + arrival)
+        goal = PatrolBridge;
+    return DungeonGuide::WalkStep(bot, Position(goal.X, goal.Y, goal.Z));
+}
 
 inline bool PullAtRange(PlayerbotAI* ai, Unit* target)
 {
@@ -81,13 +118,13 @@ inline std::span<Landmark const> Route(uint32 mapId)
     static constexpr Landmark hallsOfLightning[] = {
         {1332.1f, 179.5f, 53.7f},
         {1331.9f, 138.7f, 48.0f},
-        {1317.6f, 108.5f, 40.3f},
-        {1280.5f, 95.7f, 33.6f},
+        WestApproach,
+        WestTurn,
         {1264.8f, 53.3f, 33.6f},
         PatrolBridge,
-        {1262.0f, -26.9f, 33.5f, 28586},
+        {BridgeExit.X, BridgeExit.Y, BridgeExit.Z, 28586},
         // Bjarngrim patrols. Clear the Stormforged pack at the corner even after an early kill.
-        {1262.0f, -26.9f, 33.5f},
+        BridgeExit,
         {1280.7f, -31.1f, 33.5f},
         // The forge has two floors. Cross the lower hall and climb the far ramp to Volkhan.
         {1309.5f, -28.5f, 39.1f},
