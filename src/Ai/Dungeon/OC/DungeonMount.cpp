@@ -225,6 +225,10 @@ void FlyTo(Unit* drake, Position const& stop)
             point.m_positionZ = opening.GetPositionZ();
         else if (inner && drake->GetExactDist2d(opening) < 3.0f)
             point = opening;
+        // Returning riders can keep their essence. Move beyond the floor above the entrance before climbing.
+        else if (drake->GetExactDist(1055.93f, 986.85f, 361.07f) < 34.0f &&
+                 drake->GetExactDist2d(1040.0f, 968.0f) > 2.0f)
+            point.Relocate(1040.0f, 968.0f, 375.0f);
         else if (drake->GetPositionZ() + 3.0f < cruise)
         {
             point.m_positionX = drake->GetPositionX();
@@ -239,6 +243,9 @@ void FlyTo(Unit* drake, Position const& stop)
         }
         else if (inner)
             point.Relocate(opening.GetPositionX(), opening.GetPositionY(), cruise);
+        // A returning rider approaching the far side of the ring must also pass outside the supports.
+        else if ((killed == 6 || killed == 7) && drake->GetPositionX() < 1060.0f && drake->GetPositionY() < 1095.0f)
+            point.Relocate(1010.0f, 1110.0f, cruise);
         // The central spire blocks the flight to the ninth construct and the approach to Varos.
         else if (killed == 8 && drake->GetPositionY() > 1051.0f)
             point.Relocate(1205.0f, 1050.0f, cruise);
