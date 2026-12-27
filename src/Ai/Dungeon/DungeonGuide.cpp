@@ -18,6 +18,7 @@
 #include "Creature.h"
 #include "DungeonDepths.h"
 #include "DungeonDescent.h"
+#include "DungeonEvent.h"
 #include "DungeonKeys.h"
 #include "DungeonRoute.h"
 #include "Event.h"
@@ -65,6 +66,17 @@ constexpr Landmark KeepRoute[] = {
 
 std::span<Landmark const> Route(Player* player)
 {
+    static constexpr Landmark stone[] = {
+        {1008.6f, 759.9f, 208.7f, 27977}, {842.6f, 666.0f, 190.1f, 27975}, {1295.2f, 667.2f, 189.7f, 27978}};
+    static constexpr Landmark hold[] = {{1830.95f, 799.46f, 44.42f, 31134}};
+    static constexpr Landmark culling[] = {{1550.08f, 574.41f, 92.79f, 26533}};
+    if (player->GetMapId() == 599)
+        return stone;
+    if (player->GetMapId() == 608)
+        return hold;
+    if (player->GetMapId() == 595)
+        return culling;
+
     if (player->GetMapId() == Keep)
         return KeepRoute;
 
@@ -267,6 +279,16 @@ bool Done(Player* tank, Landmark const& point)
         uint32 const id = point.Boss == 23953 ? 0 : point.Boss == 24201 ? 1 : 2;
         return instance->GetData(id) == DONE;
     }
+    if (tank->GetMapId() == 599)
+    {
+        if (point.Boss == 27978)
+            return instance->GetBossState(3) == DONE;
+
+        return instance->GetData(point.Boss == 27977 ? 0 : 1) == DONE;
+    }
+    if (tank->GetMapId() == 608 || tank->GetMapId() == 595)
+        return (instance->GetCompletedEncounterMask() & (tank->GetMapId() == 608 ? 4u : 8u)) != 0;
+
     if (!DungeonKeys::Route(tank).empty())
         return DungeonKeys::Done(tank, point.Boss);
 
@@ -337,6 +359,9 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
             return;
         }
     }
+
+    if (!target && DungeonEvent::Update(ai))
+        return;
 
     if (!target && DungeonKeys::Update(ai))
         return;
