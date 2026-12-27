@@ -92,6 +92,7 @@ struct WorkshopOrder
 struct War
 {
     time_t recruitAfter = 0;
+    time_t escortUntil = 0;
     std::map<ObjectGuid, Trip> traveling;
     std::map<ObjectGuid, time_t> retryAfter;
     std::map<ObjectGuid, time_t> leaving;
@@ -430,6 +431,9 @@ struct Fleet
     uint32 demolishers = 0;
     uint32 engines = 0;
     uint32 catapultLimit = 1;
+    static constexpr float NoColumn = 1000.0f;
+    float frontDistance = NoColumn;
+    Position vanguard;
 
     void Count(Player* player, time_t now)
     {
@@ -451,6 +455,15 @@ struct Fleet
                 break;
             default:
                 return;
+        }
+        if (base->GetEntry() != NPC_WINTERGRASP_CATAPULT && base->IsAlive())
+        {
+            float const distance = base->GetExactDist2d(5163.0f, 2841.0f);
+            if (distance < frontDistance)
+            {
+                frontDistance = distance;
+                vanguard = base->GetPosition();
+            }
         }
         auto& tracked = war.vehicles[player->GetTeamId()];
         if (base->GetCreatorGUID() == player->GetGUID() || tracked.contains(base->GetGUID()))
@@ -1421,6 +1434,22 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
     }
 }
 
+// Screen the lead vehicle on the road. Hold the bridge for the next crew after a loss.
+void EscortSiege(Battlefield& field, Player* player, Fleet const& fleet, time_t now)
+{
+    Position next;
+    if (!GetSiegeApproach(player, next))
+        next.Relocate(5138.0f, 2841.0f, 408.5f);
+
+    // Let the column catch up before the final push.
+    if (fleet.frontDistance > 155.0f && fleet.frontDistance < Fleet::NoColumn &&
+        player->GetExactDist2d(5163.0f, 2841.0f) + 30.0f < fleet.frontDistance &&
+        player->GetExactDist2d(fleet.vanguard) < 70.0f)
+        next = player->GetPosition();
+    if (next.GetPositionZ() > INVALID_HEIGHT)
+        Contest(field, player, next, now, Duty::Bridge);
+}
+
 // The static mesh connects the lower floor to the wrong level. Trace the actual stairs from the courtyard.
 bool ClimbToRelic(Player* player, GameObject* relic)
 {
@@ -1652,6 +1681,9 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
         GameObject* objective = defending ? nullptr : keep;
         bool const unlocked = objective && objective->GetEntry() == GO_WINTERGRASP_TITAN_S_RELIC;
         GameObject* door = unlocked ? nullptr : objective;
+        bool const assault = door && door->GetEntry() == SouthGate;
+        if (assault && (fleet.engines || fleet.demolishers))
+            war.escortUntil = now + 30;
         Counterattack counter;
         if (coverBridge)
         {
@@ -1740,6 +1772,11 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
             if (order.builder == guid)
                 order = {};
 
+            if (assault && now < war.escortUntil && (slot % 5 == 1 || slot % 5 == 4))
+            {
+                EscortSiege(*field, player, fleet, now);
+                continue;
+            }
             uint32 const index = front.Objective(team, field->GetAttackerTeam() == team, slot);
             Contest(*field, player, WorkshopFlags[index], now, coverBridge && !waiting ? Duty::Cannon : Duty::Workshop);
         }
