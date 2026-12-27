@@ -260,7 +260,7 @@ bool ClimbTempleRamp(Player* player, float limit)
 
 // Re-entering players must take the balcony and descend the stairs. The mesh treats the shortcut
 // to Ymiron's room as the shortest path to the rest of the dungeon even when the door is closed.
-bool PinnacleDetour(Player* player)
+bool PinnacleDetour(Player* player, InstanceScript& instance)
 {
     float const x = player->GetPositionX(), y = player->GetPositionY();
     if (x > 440.0f && y > -365.0f && y < -275.0f)
@@ -271,6 +271,12 @@ bool PinnacleDetour(Player* player)
 
     if (x > 284.0f && x < 345.0f && y > -295.0f)
         return DungeonGuide::WalkStep(player, {273.8f, -303.7f, 100.6f});
+
+    // After a wipe on Ymiron the exit is still locked. Keep the party on the long route
+    // through Svala's stairs and Gortok until it reaches the cleared gauntlet. The return
+    // stairs from Skadi are east of this wing and must never send players back here.
+    if (x < 345.0f && y > -470.0f && instance.GetData(2) == DONE)
+        return DungeonGuide::WalkStep(player, {Skadi.X, Skadi.Y, Skadi.Z});
 
     return false;
 }
@@ -448,7 +454,7 @@ public:
             return true;
         }
 
-        if (instance.GetData(3) != DONE && PinnacleDetour(bot))
+        if (instance.GetData(3) != DONE && PinnacleDetour(bot, instance))
             return true;
 
         if (instance.GetData(1) == NOT_STARTED)
@@ -691,7 +697,7 @@ bool RejoinPinnacle(PlayerbotAI* ai, Player* tank)
         (instance->GetData(0) != DONE && (tank->GetPositionX() > 420.0f || tank->GetPositionY() > -305.0f)))
         return false;
 
-    return PinnacleDetour(bot);
+    return PinnacleDetour(bot, *instance);
 }
 
 bool FollowBridge(PlayerbotAI* ai, Player* tank)
