@@ -81,7 +81,7 @@ inline bool PullAtRange(PlayerbotAI* ai, Unit* target)
         case CLASS_PALADIN:
             return cast("hand of reckoning");
         case CLASS_DEATH_KNIGHT:
-            return cast("death grip") || cast("icy touch") || cast("dark command");
+            return cast("death grip") || cast("dark command") || cast("icy touch");
         case CLASS_DRUID:
             return cast("faerie fire (feral)") || cast("growl");
         default:
@@ -232,7 +232,7 @@ inline std::span<Landmark const> Route(uint32 mapId)
     static constexpr Landmark drakTharonKeep[] = {
         {-507.3f, -514.7f, 11.1f},  {-530.5f, -545.7f, 5.1f},          {-531.4f, -581.9f, 2.6f},
         {-470.6f, -594.9f, 2.1f},   {-395.1f, -604.2f, 1.5f},          {-363.9f, -611.9f, 5.5f},
-        {-336.3f, -633.4f, 11.7f},  {-308.4f, -648.7f, 11.3f},         {-266.2f, -660.1f, 26.5f, 26630},
+        {-334.5f, -634.7f, 11.7f},  {-308.4f, -648.7f, 11.3f},         {-266.2f, -660.1f, 26.5f, 26630},
         {-260.1f, -687.7f, 26.7f},  {-290.0f, -717.5f, 27.4f},         {-322.3f, -705.5f, 27.5f},
         {-353.9f, -721.9f, 28.7f},  {-379.3f, -737.7f, 27.3f, 26631},  {-409.0f, -732.8f, 28.7f},
         {-422.0f, -703.3f, 28.7f},  {-415.6f, -667.6f, 26.9f},         {-480.0f, -651.6f, 28.7f},
