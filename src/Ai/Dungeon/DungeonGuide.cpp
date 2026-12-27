@@ -61,8 +61,11 @@ constexpr float MinMana = 35.0f;
 constexpr float SearchRange = 23.0f;
 constexpr float StepSize = 11.0f;
 constexpr float Arrival = 5.0f;
+// Pull the patrolling weaponsmith from the open aisle. A backstep beside the rack at (292, -51)
+// can leave the healer inside its collision model and out of sight of the tank.
 constexpr Landmark KeepRoute[] = {
-    {208.0f, -67.0f, 24.0f},         {262.0f, -59.0f, 24.0f},   {348.0f, -56.0f, 23.0f},
+    {208.0f, -67.0f, 24.0f},         {262.0f, -59.0f, 24.0f},   {278.0f, -45.0f, 24.68f},
+    {290.0f, -40.0f, 24.68f},        {309.0f, -39.5f, 24.68f},  {348.0f, -56.0f, 23.0f},
     {349.0f, -39.0f, 24.0f},         {385.0f, -16.0f, 24.0f},   {347.0f, 4.0f, 24.0f},
     {373.0f, 48.0f, 25.0f},          {362.0f, 102.0f, 30.0f},   {345.0f, 155.0f, 30.0f},
     {338.0f, 210.0f, 30.0f},         {326.0f, 251.0f, 30.0f},   {217.0f, 203.0f, 40.0f},
