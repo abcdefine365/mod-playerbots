@@ -10,8 +10,10 @@
 #include <array>
 #include <cmath>
 
+#include "AiObjectContext.h"
 #include "AreaDefines.h"
 #include "Creature.h"
+#include "DungeonGuide.h"
 #include "DungeonNav.h"
 #include "GameObject.h"
 #include "InstanceScript.h"
@@ -22,6 +24,7 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
+#include "Timer.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -265,10 +268,41 @@ public:
         return false;
     }
 
+    bool WaitForPlagueWalker()
+    {
+        // Intercept the Plague Walker and its two escorts at the entrance end of their patrol.
+        // Further in, the next Web Winder can drag the healer straight into another pack.
+        if (!bot->GetMap()->IsHeroic() || botAI->HasGameClientMaster() ||
+            bot->GetExactDist(508.41f, -1009.82f, 37.56f) >= 8.0f)
+            return false;
+
+        Creature* patrol = bot->FindNearestCreature(30283, 90.0f, true);
+        if (!patrol || patrol->GetSpawnId() != 131901 || patrol->IsInCombat())
+            return false;
+
+        auto* value = botAI->GetAiObjectContext()->GetValue<DungeonGuide::State>("dungeon guide");
+        if (!value || value->RefGet().Human || value->RefGet().Control != DungeonGuide::Mode::Active)
+            return false;
+
+        uint32& wait = value->RefGet().PatrolWait;
+        uint32 const now = getMSTime();
+        if (!wait)
+            wait = now;
+        if (getMSTimeDiff(wait, now) >= 120 * IN_MILLISECONDS)
+            return false;
+
+        if (bot->isMoving())
+            bot->StopMoving();
+        return true;
+    }
+
     bool OldKingdom(InstanceScript& instance)
     {
         if (instance.IsBossDone(2) && !instance.IsBossDone(3))
             return ClimbTempleRamp(bot, TempleRampEnd);
+
+        if (!instance.IsBossDone(0) && WaitForPlagueWalker())
+            return true;
 
         if (instance.GetBossState(0) != DONE || instance.GetBossState(1) == DONE)
             return false;
