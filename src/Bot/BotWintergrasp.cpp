@@ -319,7 +319,14 @@ void Contest(Battlefield& field, Player* player, Position const& flag, time_t no
 
     time_t& retry = war.nextMove[player->GetGUID()];
     if (now >= retry)
-        retry = now + (Advance(player, flag) ? 2 : 6);
+    {
+        // The central inner wall has a permanent arch. Approach it head-on from the keep.
+        Position goal = flag;
+        if (field.GetDefenderTeam() == player->GetTeamId() && player->GetPositionX() >= 5265.0f &&
+            player->GetPositionY() > 2771.0f && player->GetPositionY() < 2909.0f)
+            goal = {5261.0f, 2841.0f, 409.3f};
+        retry = now + (Advance(player, goal) ? 2 : 6);
+    }
 }
 
 uint32 ReadCount(char const* name, int32 minimum, int32 fallback)
