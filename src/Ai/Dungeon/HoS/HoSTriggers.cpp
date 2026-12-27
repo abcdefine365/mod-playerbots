@@ -10,11 +10,25 @@
 
 bool KrystallusGroundSlamTrigger::IsActive()
 {
-    if (!FindThreatTarget(bot, "krystallus")) { return false; }
+    Unit* boss = FindThreatTarget(bot, "krystallus");
+    if (!boss || !bot->IsInCombat() || bot->Unit::IsFalling())
+        return false;
 
-    // Check both of these... the spell is applied first, debuff later.
-    // Neither is active for the full duration so we need to trigger off both
-    return bot->HasAura(SPELL_GROUND_SLAM) || bot->HasAura(DEBUFF_GROUND_SLAM);
+    if (bot->HasAura(SPELL_GROUND_SLAM) || bot->HasAura(DEBUFF_GROUND_SLAM))
+        return true;
+
+    // Ranged players arrive stacked on the ramp. Spread before the knockback carries the stack out of reach.
+    if (PlayerbotAI::IsTank(bot) || (!PlayerbotAI::IsRanged(bot) && !PlayerbotAI::IsHeal(bot)) ||
+        bot->IsNonMeleeSpellCast(false) || bot->isMoving() || bot->GetExactDist(boss) > 30.0f)
+        return false;
+
+    for (ObjectGuid const guid : AI_VALUE(GuidVector, "group members"))
+    {
+        Unit* ally = botAI->GetUnit(guid);
+        if (ally && ally != bot && ally->IsAlive() && ally->IsInMap(bot) && bot->GetExactDist(ally) < 9.0f)
+            return true;
+    }
+    return false;
 }
 
 bool SjonnirLightningRingTrigger::IsActive()
