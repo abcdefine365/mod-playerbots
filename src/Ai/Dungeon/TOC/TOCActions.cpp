@@ -720,6 +720,22 @@ bool ToCMountAction::StartRound(Player* tank)
         stage != Trial::ArgentChallengeDone)
         return false;
 
+    if (stage == 0 && !bot->GetVehicle())
+    {
+        // The non-combat engine can still be choosing outdoor activities immediately after entry.
+        // Use the cached action so that it remembers both weapons for the dismount.
+        if (!bot->HasItemOrGemWithIdEquipped(ITEM_LANCE, 1))
+        {
+            auto* lance = dynamic_cast<ToCLanceAction*>(botAI->GetAiObjectContext()->GetAction("toc lance"));
+            return lance && lance->Execute(Event());
+        }
+
+        return Execute(Event());
+    }
+
+    if (stage == Trial::Dismounted && !bot->GetVehicle() && bot->HasItemOrGemWithIdEquipped(ITEM_LANCE, 1))
+        return ToCUELanceAction(botAI).Execute(Event());
+
     constexpr uint32 announcerData = 5;
     constexpr uint32 stageMenu = 10614;
     Creature* announcer = instance->GetCreature(announcerData);
