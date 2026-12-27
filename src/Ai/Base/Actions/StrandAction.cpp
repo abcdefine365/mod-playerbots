@@ -389,7 +389,7 @@ struct StrandPlan final : DataMap::Base
         // Let a rider catch the leading driver before the rear wave takes all the reinforcements.
         for (Pair& pair : pairs)
             if (pair.rider && std::ranges::find(leaders, pair.engine) != leaders.end())
-                pair.cost -= EscortRange;
+                pair.cost = std::max(-EscortLeash, pair.cost - EscortRange);
         std::ranges::sort(pairs, {}, &Pair::cost);
         std::vector<ObjectGuid> covered;
         for (Pair const& pair : pairs)
@@ -692,7 +692,7 @@ bool StrandAction::Escort(Creature* engine)
 
     // Ride through the old line before engaging a ranged attacker on the edge of the lane.
     if (bot->IsMounted() && !bot->IsInCombat() && !bot->GetVictim() && engine->isMoving() &&
-        bot->GetPositionX() > engine->GetPositionX() + 15.0f)
+        bot->GetPositionX() > engine->GetPositionX() + EscortLeash)
     {
         auto& bg = *bot->GetBattleground()->ToBattlegroundSA();
         uint32 const front = StrandPlan::Get(bg).Front(bot);
@@ -724,7 +724,7 @@ bool StrandAction::Escort(Creature* engine)
 
     // A moving engine outruns a guard that stops at its last sampled position. Use the same open
     // approach as its driver until the engine stops or the guard reaches the front of the group.
-    if (engine->isMoving() && engine->getAttackers().empty() && bot->GetExactDist(engine) < EscortLeash)
+    if (engine->isMoving() && bot->GetExactDist(engine) < EscortLeash)
     {
         auto& bg = *bot->GetBattleground()->ToBattlegroundSA();
         uint32 const front = StrandPlan::Get(bg).Front(bot);
