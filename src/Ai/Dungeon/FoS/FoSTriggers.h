@@ -15,7 +15,10 @@ class Unit;
 
 namespace ForgeOfSouls
 {
+Unit* Bronjahm(Player* player);
+bool Soulstorm(Unit* boss);
 Unit* Devourer(Player* player);
+Unit* NearbyWell(Player* player);
 bool MirrorsDamage(Unit* boss);
 bool Sweeps(Unit* boss);
 }  // namespace ForgeOfSouls
@@ -25,13 +28,12 @@ enum ForgeOfSoulsBronjahmIDs
     // Bronjahm
     NPC_CORRUPTED_SOUL_FRAGMENT = 36535,
 
-    SPELL_CORRUPT_SOUL          = 68839,
-    SPELL_SOULSTORM_VISUAL      = 68870,
-    SPELL_SOULSTORM_VISUAL2     = 68904,
-    SPELL_SOULSTORM             = 68872,
+    SPELL_CORRUPT_SOUL = 68839,
+    SPELL_SOULSTORM_VISUAL = 68870,
+    SPELL_SOULSTORM = 68872,
 
     // Devourer of Souls
-    SPELL_WAILING_SOULS         = 68899,
+    SPELL_WAILING_SOULS = 68899,
 };
 
 class MoveFromBronjahmTrigger : public Trigger

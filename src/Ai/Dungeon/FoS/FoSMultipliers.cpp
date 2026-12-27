@@ -5,13 +5,14 @@
  */
 
 #include "FoSMultipliers.h"
+
 #include "ChooseTargetActions.h"
 #include "FoSActions.h"
 #include "FoSTriggers.h"
 #include "GenericSpellActions.h"
 #include "MovementActions.h"
 #include "Playerbots.h"
-#include "ThreatHelpers.h"
+#include "ReachTargetActions.h"
 
 float MirroredSoulMultiplier::GetValue(Action* action)
 {
@@ -29,40 +30,29 @@ float MirroredSoulMultiplier::GetValue(Action* action)
 
 float BronjahmMultiplier::GetValue(Action* action)
 {
-    if (!FindThreatTarget(bot, "bronjahm"))
+    Unit* boss = ForgeOfSouls::Bronjahm(bot);
+    if (!boss)
         return 1.0f;
 
-    if (dynamic_cast<TankAssistAction*>(action))
-        return 0.0f;
-
-    if (bot->HasAura(SPELL_CORRUPT_SOUL))
+    // During the storm, ordinary ranged repositioning would take the party out of the safe area.
+    if (ForgeOfSouls::Soulstorm(boss))
     {
-        if (dynamic_cast<MovementAction*>(action) && !dynamic_cast<MoveFromBronjahmAction*>(action))
-        {
+        if (dynamic_cast<MovementAction*>(action) && !dynamic_cast<AttackAction*>(action) &&
+            !dynamic_cast<ReachMeleeAction*>(action) && !dynamic_cast<ReachPartyMemberToHealAction*>(action))
             return 0.0f;
-        }
-    }
-    return 1.0f;
-}
-
-float AttackFragmentMultiplier::GetValue(Action* action)
-{
-    Unit* fragment = nullptr;
-
-    GuidVector targets = AI_VALUE(GuidVector, "possible targets no los");
-
-    for (auto& target : targets)
-    {
-        Unit* unit = botAI->GetUnit(target);
-        if (unit && unit->GetEntry() == NPC_CORRUPTED_SOUL_FRAGMENT)
-        {
-            fragment = unit;
-            break;
-        }
+        return 1.0f;
     }
 
-    if (fragment && PlayerbotAI::IsDps(bot) && dynamic_cast<BronjahmGroupPositionAction*>(action))
+    if (bot->HasAura(SPELL_CORRUPT_SOUL) && dynamic_cast<MovementAction*>(action) &&
+        !dynamic_cast<MoveFromBronjahmAction*>(action))
         return 0.0f;
 
+    if (dynamic_cast<DpsAssistAction*>(action) || dynamic_cast<TankAssistAction*>(action))
+    {
+        Unit* current = AI_VALUE(Unit*, "current target");
+        if (current && current->IsAlive() &&
+            (current->GetEntry() == NPC_CORRUPTED_SOUL_FRAGMENT || (PlayerbotAI::IsTank(bot) && current == boss)))
+            return 0.0f;
+    }
     return 1.0f;
 }

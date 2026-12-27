@@ -23,11 +23,4 @@ public:
     float GetValue(Action* action) override;
 };
 
-class AttackFragmentMultiplier : public Multiplier
-{
-public:
-    AttackFragmentMultiplier(PlayerbotAI* botAI) : Multiplier(botAI, "attack fragment") { }
-    float GetValue(Action* action) override;
-};
-
 #endif

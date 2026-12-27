@@ -9,25 +9,43 @@
 #include "Creature.h"
 #include "InstanceScript.h"
 #include "Playerbots.h"
-#include "ThreatHelpers.h"
 
 namespace ForgeOfSouls
 {
 constexpr uint32 DungeonMap = 632;
+constexpr uint32 BronjahmSlot = 0;
 constexpr uint32 DevourerSlot = 1;
+constexpr uint32 WellOfSouls = 36536;
 constexpr uint32 MirroredSoul = 69051;
 constexpr uint32 WailingAura = 68875;
 constexpr uint32 WailingAuraAlt = 68876;
 
-Unit* Devourer(Player* player)
+static Unit* ActiveBoss(Player* player, uint32 slot)
 {
     if (!player || player->GetMapId() != DungeonMap || !player->IsInCombat())
         return nullptr;
     InstanceScript* instance = player->GetInstanceScript();
-    if (!instance || instance->GetBossState(DevourerSlot) != IN_PROGRESS)
+    if (!instance || instance->GetBossState(slot) != IN_PROGRESS)
         return nullptr;
-    Creature* boss = instance->GetCreature(DevourerSlot);
+    Creature* boss = instance->GetCreature(slot);
     return boss && boss->IsAlive() ? boss : nullptr;
+}
+
+Unit* Bronjahm(Player* player) { return ActiveBoss(player, BronjahmSlot); }
+
+bool Soulstorm(Unit* boss)
+{
+    // The teleport roots the boss before the first damaging tick.
+    return boss && (boss->HasUnitFlag(UNIT_FLAG_DISABLE_MOVE) || boss->HasAura(SPELL_SOULSTORM) ||
+                    boss->HasAura(SPELL_SOULSTORM_VISUAL));
+}
+
+Unit* Devourer(Player* player) { return ActiveBoss(player, DevourerSlot); }
+
+Unit* NearbyWell(Player* player)
+{
+    Creature* well = player->FindNearestCreature(WellOfSouls, 6.0f);
+    return well && player->GetExactDist2d(well) < 4.5f ? well : nullptr;
 }
 
 bool MirrorsDamage(Unit* boss)
@@ -44,46 +62,26 @@ bool Sweeps(Unit* boss)
 
 bool MoveFromBronjahmTrigger::IsActive()
 {
-    Unit* boss = FindThreatTarget(bot, "bronjahm");
-    if (!boss)
-        return false;
-
-    if (!boss->FindCurrentSpellBySpellId(SPELL_CORRUPT_SOUL))
-        return false;
-
-    if (!bot->HasAura(SPELL_CORRUPT_SOUL))
-        return false;
-
-    return true;
+    Unit* boss = ForgeOfSouls::Bronjahm(bot);
+    return boss && bot->HasAura(SPELL_CORRUPT_SOUL) && !ForgeOfSouls::Soulstorm(boss);
 }
 
 bool SwitchToSoulFragment::IsActive()
 {
-    if (!FindThreatTarget(bot, "bronjahm"))
-        return false;
-
-    Unit* corruptedSoul = bot->FindNearestCreature(NPC_CORRUPTED_SOUL_FRAGMENT, 50.0f);
-    bool activeSoulExists = corruptedSoul && corruptedSoul->IsAlive();
-
-    if (!activeSoulExists)
-        return false;
-
-    return true;
+    Unit* boss = ForgeOfSouls::Bronjahm(bot);
+    return boss && !ForgeOfSouls::Soulstorm(boss) && !bot->HasAura(SPELL_CORRUPT_SOUL) && !PlayerbotAI::IsHeal(bot) &&
+           !PlayerbotAI::IsTank(bot) && boss->FindNearestCreature(NPC_CORRUPTED_SOUL_FRAGMENT, 50.0f);
 }
 
 bool BronjahmPositionTrigger::IsActive()
 {
-    if (!FindThreatTarget(bot, "bronjahm"))
-        return false;
-
-    if (bot->HasAura(SPELL_CORRUPT_SOUL))
-        return false;
-
-    return true;
+    Unit* boss = ForgeOfSouls::Bronjahm(bot);
+    return boss && (ForgeOfSouls::Soulstorm(boss) || !bot->HasAura(SPELL_CORRUPT_SOUL));
 }
 
 bool DevourerOfSoulsTrigger::IsActive()
 {
     Unit* boss = ForgeOfSouls::Devourer(bot);
-    return ForgeOfSouls::MirrorsDamage(boss) || ForgeOfSouls::Sweeps(boss);
+    return boss && (ForgeOfSouls::MirrorsDamage(boss) || ForgeOfSouls::Sweeps(boss) || ForgeOfSouls::NearbyWell(bot) ||
+                    (!PlayerbotAI::IsHeal(bot) && !AI_VALUE(Unit*, "current target")));
 }

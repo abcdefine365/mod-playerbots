@@ -12,138 +12,78 @@
 #include "FoSTriggers.h"
 #include "Playerbots.h"
 #include "Spell.h"
-#include "ThreatHelpers.h"
 
 bool MoveFromBronjahmAction::Execute(Event /*event*/)
 {
-    Unit* boss = FindThreatTarget(bot, "bronjahm");
-    if (!boss)
+    Unit* boss = ForgeOfSouls::Bronjahm(bot);
+    if (!boss || !bot->HasAura(SPELL_CORRUPT_SOUL) || ForgeOfSouls::Soulstorm(boss) ||
+        bot->GetExactDist2d(boss) >= 15.0f)
         return false;
 
-    if (bot->GetExactDist2d(boss) < 10.0f)
-        return FleePosition(boss->GetPosition(), 15.0f, 2000U);
-    else
-        return true;
+    // The fragment spawns at the affected player when the debuff ends.
+    float const angle = boss->GetAngle(bot);
+    float x = boss->GetPositionX() + 17.0f * std::cos(angle);
+    float y = boss->GetPositionY() + 17.0f * std::sin(angle);
+    float z = boss->GetPositionZ();
+    if (!bot->GetMap()->CheckCollisionAndGetValidCoords(bot, bot->GetPositionX(), bot->GetPositionY(),
+                                                        bot->GetPositionZ(), x, y, z) ||
+        std::abs(z - bot->GetPositionZ()) > 3.0f || boss->GetExactDist2d(x, y) <= bot->GetExactDist2d(boss))
+        return false;
 
-    return false;
+    return MoveTo(bot->GetMapId(), x, y, z, false, false, true, false, MovementPriority::MOVEMENT_COMBAT);
 }
 
 bool AttackCorruptedSoulFragmentAction::Execute(Event /*event*/)
 {
-    GuidVector targets = AI_VALUE(GuidVector, "possible targets");
+    Unit* boss = ForgeOfSouls::Bronjahm(bot);
+    if (!boss || ForgeOfSouls::Soulstorm(boss) || PlayerbotAI::IsHeal(bot) || PlayerbotAI::IsTank(bot))
+        return false;
 
-    // If no valid skull target, search for corrupted soul fragment
-    for (auto i = targets.begin(); i != targets.end(); ++i)
-    {
-        Unit* unit = botAI->GetUnit(*i);
-        if (!unit || !unit->IsAlive())
-            continue;
+    Unit* fragment = boss->FindNearestCreature(NPC_CORRUPTED_SOUL_FRAGMENT, 50.0f);
+    if (!fragment || AI_VALUE(Unit*, "current target") == fragment || !bot->IsValidAttackTarget(fragment))
+        return false;
 
-        if (unit->GetEntry() == NPC_CORRUPTED_SOUL_FRAGMENT)
-        {
-            // Mark corrupted soul fragment with skull if in group and not already marked
-            if (Group* group = bot->GetGroup())
-            {
-                ObjectGuid currentSkullGuid = group->GetTargetIcon(7);
-                if (currentSkullGuid.IsEmpty() || currentSkullGuid != unit->GetGUID())
-                {
-                    group->SetTargetIcon(7, bot->GetGUID(), unit->GetGUID());  // 7 = skull
-                }
-            }
-            break;
-        }
-
-    }
-
-    return false;
+    // Switch damage dealers only. A public skull can also redirect the tank onto the passive add.
+    return Attack(fragment);
 }
 
 bool BronjahmGroupPositionAction::Execute(Event /*event*/)
 {
-    Unit* boss = FindThreatTarget(bot, "bronjahm");
+    Unit* boss = ForgeOfSouls::Bronjahm(bot);
     if (!boss)
         return false;
 
-    Aura* aura = botAI->GetAura("soulstorm", boss);
-    bool hasAura = aura;
-
-    Unit* corruptedSoul = bot->FindNearestCreature(NPC_CORRUPTED_SOUL_FRAGMENT, 50.0f);
-    bool activeSoulExists = corruptedSoul && corruptedSoul->IsAlive();
-
-    if (PlayerbotAI::IsTank(bot) && botAI->HasAggro(boss))
+    if (ForgeOfSouls::Soulstorm(boss))
     {
-        // If any corrupted soul exists, handle positioning carefully
-        if (activeSoulExists)
-        {
-            GuidVector npcs = AI_VALUE(GuidVector, "nearest hostile npcs");
-            for (auto& npc : npcs)
-            {
-                Unit* unit = botAI->GetUnit(npc);
-                if (unit && unit->GetEntry() == NPC_CORRUPTED_SOUL_FRAGMENT)
-                {
-                    // Soul exists - check positions
-                    float soulToBossDist = unit->GetExactDist2d(boss);
-                    float tankToBossDist = bot->GetExactDist2d(boss);
-                    float soulToTankDist = unit->GetExactDist2d(bot);
-
-                    // Handle edge case: if soul is between tank and boss
-                    // This happens when: (tankToBossDist > soulToBossDist) AND (soulToTankDist < tankToBossDist)
-                    if (tankToBossDist > soulToBossDist && soulToTankDist < tankToBossDist)
-                    {
-                        // Calculate position 5 yards behind boss from the soul's perspective
-                        float angle = boss->GetAngle(unit);                                  // Angle from boss to soul
-                        float oppositeAngle = Position::NormalizeOrientation(angle + M_PI);  // Opposite direction
-
-                        // Calculate position 5 yards behind boss
-                        float x = boss->GetPositionX() + 5.0f * cos(oppositeAngle);
-                        float y = boss->GetPositionY() + 5.0f * sin(oppositeAngle);
-                        float z = boss->GetPositionZ();
-
-                        return MoveTo(bot->GetMapId(), x, y, z, false, false, false, true,
-                                      MovementPriority::MOVEMENT_NORMAL);
-                    }
-
-                    // If soul is near boss, flee from boss
-                    if (soulToBossDist < 10.0f)
-                        return FleePosition(unit->GetPosition(), 13.0f, 1000U);
-
-                    // If soul exists but none of the above conditions, don't move to tank position yet
-                    bot->SetFacingToObject(boss);
-                    return true;
-                }
-            }
-        }
-        else
-        {
-            // No souls exist, safe to move to tank position
-            if (bot->GetExactDist2d(BRONJAHM_TANK_POSITION) > 5.0f)
-            {
-                return MoveTo(bot->GetMapId(), BRONJAHM_TANK_POSITION.GetPositionX(),
-                              BRONJAHM_TANK_POSITION.GetPositionY(), BRONJAHM_TANK_POSITION.GetPositionZ(), false,
-                              false, false, true, MovementPriority::MOVEMENT_NORMAL);
-            }
-        }
-    }
-    else
-    {
-        float maxMovement = 10.0f;
-
-        if (bot->GetExactDist2d(boss) > maxMovement && !activeSoulExists && (hasAura || boss->FindCurrentSpellBySpellId(SPELL_SOULSTORM_VISUAL) || boss->FindCurrentSpellBySpellId(SPELL_SOULSTORM_VISUAL2)))
-        {
-            if (PlayerbotAI::IsRanged(bot))
-            {
-                return Move(bot->GetAngle(boss), fmin(bot->GetExactDist2d(boss) - 6.5f, maxMovement));
-            }
-            else
-            {
-                return Move(bot->GetAngle(boss), fmin(bot->GetExactDist2d(boss) - 2.0f, maxMovement));
-            }
-        }
-        else
+        // Soulstorm excludes players inside ten yards. Leave room for ranged minimum distances.
+        bool const melee = PlayerbotAI::IsMelee(bot);
+        if (bot->GetExactDist2d(boss) <= 8.5f && (!melee || bot->IsWithinMeleeRange(boss)))
             return false;
+
+        float const angle = boss->GetAngle(bot);
+        float const radius = melee ? 3.0f : 7.0f;
+        float const x = boss->GetPositionX() + radius * std::cos(angle);
+        float const y = boss->GetPositionY() + radius * std::sin(angle);
+        return MoveTo(bot->GetMapId(), x, y, boss->GetPositionZ(), false, false, true, false,
+                      MovementPriority::MOVEMENT_COMBAT);
     }
 
-    return false;
+    if (!PlayerbotAI::IsTank(bot) || boss->GetVictim() != bot)
+        return false;
+
+    Position anchor = BRONJAHM_TANK_POSITION;
+    if (Unit* fragment = boss->FindNearestCreature(NPC_CORRUPTED_SOUL_FRAGMENT, 35.0f))
+    {
+        // Pull away from the incoming fragment without taking the boss out of healing range.
+        float const angle = fragment->GetAngle(boss);
+        anchor.m_positionX += 10.0f * std::cos(angle);
+        anchor.m_positionY += 10.0f * std::sin(angle);
+    }
+
+    if (bot->GetExactDist2d(anchor) <= 4.0f)
+        return false;
+    return MoveTo(bot->GetMapId(), anchor.GetPositionX(), anchor.GetPositionY(), anchor.GetPositionZ(), false, false,
+                  true, false, MovementPriority::MOVEMENT_COMBAT);
 }
 
 bool BronjahmGroupPositionAction::isUseful() { return true; }
@@ -185,7 +125,17 @@ bool DevourerOfSoulsAction::Execute(Event /*event*/)
     constexpr float flankAngle = 0.75f * halfCircle;
     constexpr float flankRange = 7.0f;
     if (!ForgeOfSouls::Sweeps(boss) || !boss->HasInArc(halfCircle, bot))
+    {
+        // The well pulses for four yards, even while the boss channels Mirrored Soul.
+        if (Unit* well = ForgeOfSouls::NearbyWell(bot))
+            if (StepOutOfArea(well->GetPosition(), 4.5f))
+                return true;
+
+        if (!ForgeOfSouls::MirrorsDamage(boss) && !PlayerbotAI::IsHeal(bot) && !AI_VALUE(Unit*, "current target"))
+            return EncounterHelpers::SelectTarget(botAI, boss);
+
         return stopped;
+    }
 
     float const angle = boss->GetOrientation() + (boss->GetRelativeAngle(bot) <= halfCircle ? flankAngle : -flankAngle);
     float const x = boss->GetPositionX() + flankRange * std::cos(angle);
