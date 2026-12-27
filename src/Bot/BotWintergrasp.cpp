@@ -1234,8 +1234,7 @@ public:
     using AttackEnemyPlayerAction::AttackEnemyPlayerAction;
 };
 
-// Check a moving defender after combat and forced movement have ended.
-bool HasStaleGateMove(Player* player)
+bool UnsafeGateMove(Player* player, bool coverBridge)
 {
     float const x = player->GetPositionX();
     float const y = player->GetPositionY();
@@ -1243,22 +1242,29 @@ bool HasStaleGateMove(Player* player)
         player->movespline->Finalized() || player->HasUnitMovementFlag(MOVEMENTFLAG_FALLING))
         return false;
 
-    // Combat point moves can outlive the fight and carry infantry below either cannon.
-    // Stop on the bridge while the road is still reachable. Guard orders use spline paths.
-    auto const next = player->movespline->CurrentDestination();
-    if (x < 5167.0f && y < 2912.0f && player->GetPositionZ() < 415.0f && next.x > x &&
+    // A retreat can reach the stairs before combat ends. Reject only point paths
+    // that run into the closed gate or its gun pockets. Guard orders use spline paths.
+    auto const& spline = player->movespline->_Spline();
+    if (coverBridge && x < 5167.0f && y < 2912.0f && player->GetPositionZ() < 415.0f &&
         player->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
-        return true;
+    {
+        for (int32 i = player->movespline->_currentSplineIdx() + 1; i <= spline.last(); ++i)
+        {
+            auto const& point = spline.getPoint(i);
+            if (point.x > 5151.0f && point.x > x && std::abs(point.y - 2841.0f) < 71.0f)
+                return true;
+        }
+    }
 
-    if (x < 5140.0f || y < 2870.0f)
+    if (player->IsInCombat() || x < 5140.0f || y < 2870.0f)
         return false;
 
     // Chase generators can issue short segments without exposing the complete detour.
     // On the low west road all valid guard and workshop orders turn back toward the keep or south.
+    auto const next = player->movespline->CurrentDestination();
     if (x > 5250.0f && y > 2970.0f && next.x > x && next.y > y)
         return true;
 
-    auto const& spline = player->movespline->_Spline();
     for (int32 i = player->movespline->_currentSplineIdx() + 1; i <= spline.last(); ++i)
     {
         auto const& point = spline.getPoint(i);
@@ -1674,14 +1680,14 @@ void RandomPlayerbotMgr::UpdateWintergrasp(uint32 diff)
             }
             // A lingering chase can keep the combat engine active after the player has left combat.
             // Recover before selecting another task, including construction and cannon duty.
-            if (defending && !player->IsInCombat() && !player->IsInFlight() && !player->GetTransport() &&
-                !player->IsNonMeleeSpellCast(false) && HasStaleGateMove(player))
+            if (defending && !player->IsInFlight() && !player->GetTransport() && !player->IsNonMeleeSpellCast(false) &&
+                UnsafeGateMove(player, coverBridge))
             {
                 PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
                 if (ai->CanMove())
                 {
-                    LOG_DEBUG("playerbots", "Wintergrasp: cancel stale gate move for {}", guid.ToString());
-                    if (ai->GetState() == BOT_STATE_COMBAT)
+                    LOG_DEBUG("playerbots", "Wintergrasp: cancel unsafe gate move for {}", guid.ToString());
+                    if (!player->IsInCombat() && ai->GetState() == BOT_STATE_COMBAT)
                         DropTargetAction(ai).Execute(Event());
                     player->GetMotionMaster()->Clear();
                     player->StopMoving();
