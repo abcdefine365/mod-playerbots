@@ -1352,6 +1352,13 @@ bool Update(PlayerbotAI* ai)
             }
         }
 
+        // Move past the inside edge of the first ambush before climbing to the tank.
+        if (state.Control == Mode::Active && !party.Human && bot->GetMapId() == MAP_PIT_OF_SARON &&
+            tank->GetExactDist(866.4f, 55.0f, 520.3f) < 9.0f && bot->GetExactDist(860.4f, 66.1f, 518.3f) < 8.0f &&
+            bot->GetPositionY() > 61.0f && !bot->IsWithinLOSInMap(tank) &&
+            TryPath(bot, Position(862.0f, 58.0f, 517.9f)))
+            return true;
+
         // The top of the web can project onto a different mesh from the far side of Hadronox's room.
         // Take the same ramp as the tank before trying to reach the far side directly.
         if (state.Control == Mode::Active && bot->GetMapId() == 601 && !bot->GetVehicle() &&
