@@ -304,7 +304,8 @@ bool RegroupGroundedParty(Party const& party)
         {
             return Available(member) && tank->IsWithinDistInMap(member, GatherRadius) && !member->GetVehicle() &&
                    !member->GetTransport() && !member->IsFlying() && !member->IsGravityDisabled() &&
-                   !member->IsHovering() && !member->IsInWater();
+                   !member->IsHovering() && !member->IsInWater() &&
+                   !DungeonKeys::OnGundrakBridge(member);
         }) ||
         std::none_of(party.Members.begin(), party.Members.end(),
                      [tank](Player* member) { return !tank->IsWithinLOSInMap(member); }))
@@ -322,6 +323,7 @@ bool RegroupGroundedParty(Party const& party)
             float const z = tank->GetMap()->GetHeight(tank->GetPhaseMask(), x, y,
                                                      tank->GetPositionZ() + 3.0f, true, 6.0f);
             if (!std::isfinite(z) || std::abs(z - tank->GetPositionZ()) > 3.0f ||
+                tank->GetMap()->IsInWater(tank->GetPhaseMask(), x, y, z, tank->GetCollisionHeight()) ||
                 !tank->IsWithinLOS(x, y, z) ||
                 !std::all_of(party.Members.begin(), party.Members.end(), [tank, x, y, z](Player* member)
                 {
@@ -1587,8 +1589,8 @@ bool Update(PlayerbotAI* ai)
                 if (Available(bot) && !bot->GetVehicle() && !bot->GetTransport() &&
                     (!bot->IsWithinDistInMap(tank, GatherRadius) || !bot->IsWithinLOSInMap(tank)))
                 {
-                    if ((bot->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM &&
-                         DungeonKeys::FollowBridge(ai, tank)) ||
+                    if (((bot->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM ||
+                          bot->GetMapId() == MAP_GUNDRAK) && DungeonKeys::FollowBridge(ai, tank)) ||
                         (bot->GetMapId() == MAP_UTGARDE_PINNACLE && DungeonKeys::RejoinPinnacle(ai, tank)))
                         return true;
                     Walk(bot, tank->GetPosition());
