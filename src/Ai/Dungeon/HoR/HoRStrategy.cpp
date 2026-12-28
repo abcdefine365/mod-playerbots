@@ -360,7 +360,8 @@ bool HoRDefendAction::Execute(Event /*event*/)
                 return botAI->CanCastSpell(defense, bot) && botAI->CastSpell(defense, bot);
         return false;
     }
-    if (!AI_VALUE(GuidVector, "prioritized targets").empty())
+    // An automatic focus must not suppress taunts and interrupts during the chase.
+    if (!AI_VALUE(GuidVector, "prioritized targets").empty() && (!escape || botAI->HasGameClientMaster()))
         return false;
 
     // The next wave can engage while the back line is still at the previous spawn.
