@@ -594,6 +594,25 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
 
             state.Step = uint32(i + 1);
         }
+
+        // A tank resurrected on the Forge road has lost its local step, but never returned to the portal.
+        // Rejoin a visible landmark on this floor without passing the first unfinished encounter.
+        if (tank->GetMapId() == MAP_THE_FORGE_OF_SOULS && !state.Human && !state.Step && !route.empty() &&
+            tank->GetExactDist(route[0].X, route[0].Y, route[0].Z) > 60.0f)
+        {
+            float nearest = 28.0f;
+            for (size_t i = 0; i < route.size() && !route[i].Boss; ++i)
+            {
+                Landmark const& candidate = route[i];
+                float const distance = tank->GetExactDist(candidate.X, candidate.Y, candidate.Z);
+                if (distance < nearest && std::abs(tank->GetPositionZ() - candidate.Z) < 5.0f &&
+                    tank->IsWithinLOS(candidate.X, candidate.Y, candidate.Z + 1.5f))
+                {
+                    nearest = distance;
+                    state.Step = uint32(i);
+                }
+            }
+        }
     }
 
     while (state.Step < route.size())
