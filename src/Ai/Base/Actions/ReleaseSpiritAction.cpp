@@ -162,11 +162,12 @@ bool AutoReleaseSpiritAction::WaitForResurrection()
         _waitStart = now;
     }
 
-    constexpr uint32 waitForResurrection = 120 * IN_MILLISECONDS;
+    // Leave time for the pull to end and for one reviver to cast on several allies in sequence.
+    bool const recovery = FrozenHallsRecovery(botAI);
+    uint32 const waitForResurrection = (recovery ? 240 : 120) * IN_MILLISECONDS;
     if (getMSTimeDiff(_waitStart, now) >= waitForResurrection)
         return false;
 
-    bool const recovery = FrozenHallsRecovery(botAI);
     // The Pit outro moves the living party back across the temporary fire barrier.
     // Keep the usual deadline while a reviver is still on the other side of the arena.
     InstanceScript* pit = bot->GetMapId() == MAP_PIT_OF_SARON ? bot->GetInstanceScript() : nullptr;
