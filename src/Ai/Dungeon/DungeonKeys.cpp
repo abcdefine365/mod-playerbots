@@ -128,7 +128,7 @@ bool BridgeOpen(Player* player)
 }
 
 // Use the live floor where the static mesh has a gap. Check every yard of the proposed step.
-bool SurfaceStep(Player* player, float endX, float endY)
+bool SurfaceStep(Player* player, float endX, float endY, float maxRise = 1.0f)
 {
     float const x = player->GetPositionX();
     float const y = player->GetPositionY();
@@ -150,7 +150,7 @@ bool SurfaceStep(Player* player, float endX, float endY)
         float const sampleX = x + fraction * (endX - x);
         float const sampleY = y + fraction * (endY - y);
         float const height = map->GetHeight(player->GetPhaseMask(), sampleX, sampleY, floor + 2.0f, true, 4.0f);
-        if (!std::isfinite(height) || std::abs(height - floor) > 1.0f ||
+        if (!std::isfinite(height) || std::abs(height - floor) > maxRise ||
             !map->isInLineOfSight(path.back().x, path.back().y, floor + 1.5f, sampleX, sampleY, height + 1.5f,
                                   player->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
             return false;
@@ -164,6 +164,22 @@ bool SurfaceStep(Player* player, float endX, float endY)
 
     player->GetMotionMaster()->MoveSplinePath(&path, FORCED_MOVEMENT_RUN);
     return true;
+}
+
+// The mesh projects the inner bend several yards below the actual cave floor.
+// Probe a short downhill step on the stone instead of aiming through the ledge.
+bool DescendCave(Player* player)
+{
+    float const x = player->GetPositionX();
+    if (player->GetExactDist(455.0f, -870.4f, -47.0f) > 14.0f || x <= 446.0f || player->GetPositionZ() < -56.0f)
+        return false;
+
+    float const endX = x - 3.0f;
+    float const y = player->GetPositionY();
+    for (float lane : {-872.0f, -869.0f, -875.0f})
+        if (SurfaceStep(player, endX, std::clamp(lane, y - 2.0f, y + 2.0f), 1.6f))
+            return true;
+    return false;
 }
 
 bool CrossBridge(Player* player, float limit)
@@ -376,6 +392,9 @@ public:
 
     bool OldKingdom(InstanceScript& instance)
     {
+        if (instance.IsBossDone(1) && bot->GetMap()->IsHeroic() && !instance.IsBossDone(4) && DescendCave(bot))
+            return true;
+
         if (instance.IsBossDone(2) && !instance.IsBossDone(3))
             return ClimbTempleRamp(bot, TempleRampEnd);
 
@@ -763,7 +782,9 @@ bool FollowBridge(PlayerbotAI* ai, Player* tank)
         return false;
 
     if (bot->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM)
-        return RejoinOldKingdom(ai, tank) ||
+        return (bot->GetMap()->IsHeroic() && tank->GetPositionX() < bot->GetPositionX() - 3.0f &&
+                tank->GetPositionZ() < bot->GetPositionZ() && DescendCave(bot)) ||
+               RejoinOldKingdom(ai, tank) ||
                (Done(bot, Jedoga.Boss) && !Done(bot, Volazj.Boss) && ClimbTempleRamp(bot, tank->GetPositionY()));
 
     // A release at the colossus can return followers to the top of the southern spiral.
