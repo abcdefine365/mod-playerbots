@@ -1490,8 +1490,9 @@ bool Update(PlayerbotAI* ai)
             {
                 if (Available(bot) && !bot->GetVehicle() && !bot->GetTransport() &&
                     (!bot->IsWithinDistInMap(tank, GatherRadius) || !bot->IsWithinLOSInMap(tank)))
-                    return Walk(bot, tank->GetPosition());
+                    Walk(bot, tank->GetPosition());
 
+                // A failed regrouping path must not hand this party to unrelated travel.
                 return true;
             }
             if (!Available(bot) || getMSTimeDiff(state.NextCheck, now) < 30 * IN_MILLISECONDS)
@@ -1499,7 +1500,10 @@ bool Update(PlayerbotAI* ai)
 
             state.NextCheck = now;
             if (!bot->IsWithinDistInMap(party.Healer, GatherRadius) || !bot->IsWithinLOSInMap(party.Healer))
-                return Walk(bot, party.Healer->GetPosition());
+            {
+                Walk(bot, party.Healer->GetPosition());
+                return true;
+            }
 
             if (!Ready(party))
             {
