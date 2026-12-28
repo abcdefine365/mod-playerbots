@@ -16,6 +16,7 @@
 #include "AttackAction.h"
 #include "AttackersValue.h"
 #include "CellImpl.h"
+#include "CombatManager.h"
 #include "Corpse.h"
 #include "Creature.h"
 #include "DungeonDepths.h"
@@ -1137,6 +1138,18 @@ bool Update(PlayerbotAI* ai)
         Progress(ai).QuietSince = 0;
         if (PlayerbotAI::IsTank(bot))
             Progress(ai).Request.Clear();
+
+        if (bot->GetMapId() == MAP_THE_NEXUS && PlayerbotAI::IsTank(bot) && !bot->GetVictim() &&
+            !ai->HasGameClientMaster() && Progress(ai).Control == Mode::Active && !bot->IsCrowdControlled() &&
+            !bot->IsNonMeleeSpellCast(false))
+            for (auto const& reference : bot->GetCombatManager().GetPvECombatRefs())
+            {
+                Unit* enemy = reference.second->GetOther(bot);
+                if (enemy && enemy->GetEntry() == 26918 && enemy->IsAlive() && enemy->IsInMap(bot) &&
+                    bot->IsValidAttackTarget(enemy) && bot->GetExactDist(enemy) < 60.0f &&
+                    bot->IsWithinLOSInMap(enemy))
+                    return Engage(ai).Start(enemy);
+            }
 
         // Krick keeps the party in combat during his speech even after the combat engine has
         // lost its last target. Do not start outdoor travel while the ambush trigger is closed.
