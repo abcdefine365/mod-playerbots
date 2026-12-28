@@ -24,6 +24,7 @@ bool Done(Player* player, uint32 bossEntry);
 // The guide calls Update for its ready tank and the rejoin helpers for its followers.
 bool Update(PlayerbotAI* ai);
 bool RecoverLanding(Player* player);
+bool UnsafePoint(PlayerbotAI* ai, uint32 map, float x, float y, float z);
 bool RejoinPinnacle(PlayerbotAI* ai, Player* tank);
 bool OnGundrakBridge(Player* player);
 bool WalkBridgeDeck(Player* player, float targetX);

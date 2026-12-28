@@ -33,6 +33,42 @@ namespace DungeonKeys
 {
 namespace
 {
+// A point order may be issued independently of the route, including during combat.
+// Keep the route constraints identical for requested and projected destinations.
+struct GroundPoint
+{
+    float X, Y, Z;
+};
+
+constexpr bool LeavesRoute(uint32 map, GroundPoint from, GroundPoint to)
+{
+    if (map == MAP_HALLS_OF_LIGHTNING)
+        return from.Z < 61.0f && to.Z > 61.0f && to.X > 1066.0f && to.X < 1078.0f &&
+               to.Y > -186.0f && to.Y < -165.0f;
+
+    if (map != MAP_PIT_OF_SARON)
+        return false;
+
+    // Preserve movement out of the pocket and along the road below it.
+    auto pocket = [](GroundPoint p)
+    {
+        return p.X > 856.0f && p.X < 863.0f && p.Y >= 60.0f && p.Y < 65.0f &&
+               p.Z > 516.0f && p.Z < 525.0f;
+    };
+    return !pocket(from) && pocket(to);
+}
+
+// Replay observed failures alongside valid approaches and escape directions.
+constexpr GroundPoint road{864.4f, 59.2f, 518.4f};
+constexpr GroundPoint rock{859.5f, 60.4f, 518.4f};
+constexpr GroundPoint aisle{1065.0f, -184.6f, 56.6f};
+static_assert(LeavesRoute(MAP_PIT_OF_SARON, road, rock));
+static_assert(!LeavesRoute(MAP_PIT_OF_SARON, rock, road));
+static_assert(!LeavesRoute(MAP_PIT_OF_SARON, road, {859.2f, 57.3f, 517.2f}));
+static_assert(!LeavesRoute(MAP_HALLS_OF_LIGHTNING, road, rock));
+static_assert(LeavesRoute(MAP_HALLS_OF_LIGHTNING, aisle, {1073.6f, -177.1f, 62.6f}));
+static_assert(!LeavesRoute(MAP_HALLS_OF_LIGHTNING, aisle, {1073.6f, -177.1f, 56.6f}));
+
 constexpr uint32 Stoutbeard = 26796;
 constexpr uint32 Kolurg = 26798;
 constexpr uint32 BridgeCollision = 192633;
@@ -925,6 +961,17 @@ bool DescendGarfrostBank(Player* player, Position const& goal)
                         player->GetPositionY() + 4.0f * std::sin(bearing + offset), 1.8f))
             return true;
     return false;
+}
+
+bool UnsafePoint(PlayerbotAI* ai, uint32 map, float x, float y, float z)
+{
+    if (map != MAP_PIT_OF_SARON && map != MAP_HALLS_OF_LIGHTNING)
+        return false;
+
+    Player* bot = ai->GetBot();
+    return bot->GetMapId() == map && !bot->GetVehicle() && !bot->GetTransport() &&
+           LeavesRoute(map, {bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}, {x, y, z}) &&
+           DungeonGuide::HasActiveParty(ai);
 }
 
 bool RecoverLanding(Player* player)
