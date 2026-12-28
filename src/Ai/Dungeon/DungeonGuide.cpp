@@ -277,7 +277,7 @@ bool Walk(Player* player, Position const& goal)
     if (DungeonKeys::WalkGundrakBank(player, goal) || DungeonKeys::WalkPitBend(player, goal))
         return true;
 
-    if (TryPath(player, goal))
+    if (TryPath(player, goal) || DungeonKeys::DescendGarfrostBank(player, goal))
         return true;
 
     // A fight can end beside a pillar or on a table. Try a short step back onto the route.

@@ -790,11 +790,31 @@ bool WalkPitBend(Player* player, Position const& goal)
     return false;
 }
 
+bool DescendGarfrostBank(Player* player, Position const& goal)
+{
+    if (player->GetMapId() != MAP_PIT_OF_SARON || player->IsInCombat() ||
+        player->GetPositionX() < 650.0f || player->GetPositionX() > 740.0f ||
+        player->GetPositionY() < -280.0f || player->GetPositionY() > -180.0f ||
+        player->GetPositionZ() < 535.0f || player->GetPositionZ() > 580.0f ||
+        goal.GetPositionZ() > 535.0f || !Done(player, 36494))
+        return false;
+
+    // A combat retreat can finish on the western bank, beyond the mesh search.
+    // Sample each yard down the actual slope rather than projecting to the arena.
+    float const bearing = player->GetAngle(&goal);
+    for (float offset : {0.0f, 0.5f, -0.5f, 1.0f, -1.0f, 1.4f, -1.4f})
+        if (SurfaceStep(player, player->GetPositionX() + 4.0f * std::cos(bearing + offset),
+                        player->GetPositionY() + 4.0f * std::sin(bearing + offset), 1.8f))
+            return true;
+    return false;
+}
+
 bool RecoverLanding(Player* player)
 {
     // A headless player can stop above the floor after Gravity Well or a fight on the Hadronox ramp.
     if (!player || !player->IsInWorld() ||
-        (player->GetMapId() != MAP_THE_NEXUS && player->GetMapId() != MAP_AZJOL_NERUB) || player->IsBeingTeleported() ||
+        (player->GetMapId() != MAP_THE_NEXUS && player->GetMapId() != MAP_AZJOL_NERUB &&
+         player->GetMapId() != MAP_PIT_OF_SARON) || player->IsBeingTeleported() ||
         !player->IsAlive() || player->IsInCombat() || IsRealPlayer(player) || IsSelfBot(player) ||
         player->GetVehicle() || player->GetTransport() || player->IsFlying() || player->IsGravityDisabled() ||
         player->IsHovering() || player->IsInWater() || player->IsCrowdControlled() || player->IsRooted() ||
@@ -803,7 +823,14 @@ bool RecoverLanding(Player* player)
 
     float const z = player->GetPositionZ();
     bool const ramp = player->GetMapId() == MAP_AZJOL_NERUB;
-    if (ramp)
+    bool const forge = player->GetMapId() == MAP_PIT_OF_SARON;
+    if (forge)
+    {
+        if (z < 520.0f || z > 580.0f || player->GetExactDist2d(712.0f, -215.0f) > 80.0f ||
+            !Done(player, 36494))
+            return false;
+    }
+    else if (ramp)
     {
         // The crusher pack can launch a player before Hadronox has climbed the tunnel.
         if (z < 730.0f || z > 753.0f || player->GetExactDist2d(525.0f, 527.8f) > 40.0f ||
@@ -814,8 +841,12 @@ bool RecoverLanding(Player* player)
     else if (player->GetExactDist2d(494.73f, 89.13f) > 40.0f || !Done(player, 26731))
         return false;
 
-    float const floor = player->GetMapHeight(player->GetPositionX(), player->GetPositionY(), z, true, 20.0f);
-    if (!std::isfinite(floor) || (ramp ? floor < 730.0f || floor > 745.0f : std::abs(floor + 16.04f) > 2.0f))
+    float const floor = forge
+        ? player->GetMap()->GetHeight(player->GetPhaseMask(), player->GetPositionX(), player->GetPositionY(),
+                                      z + 2.0f, true, 50.0f)
+        : player->GetMapHeight(player->GetPositionX(), player->GetPositionY(), z, true, 20.0f);
+    if (!std::isfinite(floor) || (forge ? floor < 520.0f || floor > 535.0f :
+                                 ramp ? floor < 730.0f || floor > 745.0f : std::abs(floor + 16.04f) > 2.0f))
         return false;
 
     // Complete only a finished falling spline on the floor. Keep the normal damage calculation.
@@ -833,7 +864,7 @@ bool RecoverLanding(Player* player)
     }
 
     if (player->isMoving() || player->Unit::IsFalling() || player->IsNonMeleeSpellCast(false) || z - floor < 3.0f ||
-        z - floor > 18.0f || !player->IsWithinLOS(player->GetPositionX(), player->GetPositionY(), floor + 1.0f))
+        z - floor > (forge ? 45.0f : 18.0f) || !player->IsWithinLOS(player->GetPositionX(), player->GetPositionY(), floor + 1.0f))
         return false;
 
     player->GetMotionMaster()->MoveFall();
