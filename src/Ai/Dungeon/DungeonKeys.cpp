@@ -740,7 +740,7 @@ bool Update(PlayerbotAI* ai)
 bool WalkGundrakBank(Player* player, Position const& goal)
 {
     if (player->GetMapId() != MAP_GUNDRAK || player->GetPositionX() < 1600.0f ||
-        player->GetPositionX() > 1750.0f || player->GetPositionY() < 610.0f ||
+        player->GetPositionX() > 1710.0f || player->GetPositionY() < 610.0f ||
         player->GetPositionY() > 710.0f || player->GetPositionZ() < 120.0f ||
         player->GetPositionZ() > 146.0f || std::abs(goal.GetPositionZ() - player->GetPositionZ()) > 25.0f)
         return false;
