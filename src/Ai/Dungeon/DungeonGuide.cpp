@@ -1627,6 +1627,22 @@ bool Update(PlayerbotAI* ai)
     if ((state.Control == Mode::Active || state.Control == Mode::Blocked) && DungeonKeys::RecoverLanding(bot))
         return true;
 
+    // A follower can reach the pool before the leader reaches the ledge.
+    // Finish the one-way descent instead of waiting for that follower to climb back.
+    if (!party.Human && bot->GetMapId() == MAP_AZJOL_NERUB &&
+        (state.Control == Mode::Blocked || state.Control == Mode::Active) &&
+        bot->GetExactDist(530.5f, 555.5f, 645.5f) < 40.0f && Available(bot) && ai->CanMove() &&
+        !bot->GetVehicle() && !bot->GetTransport() && bot->GetInstanceScript() &&
+        bot->GetInstanceScript()->IsBossDone(1) && !bot->GetInstanceScript()->IsBossDone(2) &&
+        std::any_of(party.Members.begin(), party.Members.end(), [](Player* member)
+        {
+            return member->IsAlive() && member->GetPositionZ() < 350.0f;
+        }))
+    {
+        if (DungeonDescent::Update(ai) || Walk(bot, Position(530.5f, 555.5f, 645.5f)))
+            return true;
+    }
+
     // Regroup on the cleared central aisle if the fight ended on opposite sides of a pillar.
     if (!party.Human && state.Control == Mode::Blocked && bot->GetMapId() == 602 &&
         tank->GetExactDist(1064.0f, -178.0f, 58.0f) < 16.0f && Available(bot) && ai->CanMove() &&
