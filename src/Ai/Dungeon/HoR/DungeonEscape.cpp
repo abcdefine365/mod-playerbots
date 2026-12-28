@@ -113,6 +113,11 @@ public:
         switch (stage)
         {
             case KrickSceneDone:
+                // The direct line from Ick crosses the rock above the road and splits the party.
+                if (bot->GetPositionY() > 89.0f && !Approach({831.5f, 86.4f, 510.2f}, 4.0f))
+                    break;
+                if (bot->GetPositionY() > 73.0f && !Approach({843.1f, 68.8f, 514.5f}, 4.0f))
+                    break;
                 Area(AmbushOneTrigger);
                 break;
             case FirstAmbush:
