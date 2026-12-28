@@ -1400,7 +1400,15 @@ bool Update(PlayerbotAI* ai)
         if (state.Step >= route.size() || !route[state.Step].Boss || !Done(tank, route[state.Step]))
         {
             uint32 const now = getMSTime();
-            if (bot != tank || !Available(bot) || getMSTimeDiff(state.NextCheck, now) < 30 * IN_MILLISECONDS)
+            if (bot != tank)
+            {
+                if (Available(bot) && !bot->GetVehicle() && !bot->GetTransport() &&
+                    !bot->IsWithinDistInMap(tank, GatherRadius))
+                    return Walk(bot, tank->GetPosition());
+
+                return true;
+            }
+            if (!Available(bot) || getMSTimeDiff(state.NextCheck, now) < 30 * IN_MILLISECONDS)
                 return true;
 
             state.NextCheck = now;
