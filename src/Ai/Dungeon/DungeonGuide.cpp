@@ -1053,16 +1053,24 @@ static void ReviveAtCorpse(Player* bot, State& state, uint32 now)
         spell = spell->GetNextRankSpell();
 
     Map* map = bot->GetMap();
+    Player* healer = nullptr;
     for (ObjectGuid const& guid : state.Return.Roster)
         if (Player* ally = ObjectAccessor::GetPlayer(*bot, guid))
-            if (ally->IsInCombat() || (ally != bot && ally->IsAlive() && PlayerbotAI::IsHeal(ally)))
+        {
+            if (ally->IsInCombat())
                 return;
+            if (ally != bot && ally->IsAlive() && PlayerbotAI::IsHeal(ally))
+                healer = ally;
+        }
 
     Corpse* approach = nullptr;
     for (ObjectGuid const& guid : state.Return.Roster)
     {
         Corpse* body = map->GetCorpseByPlayer(guid);
         if (!body || !body->IsInWorld() || body->GetType() == CORPSE_BONES || !bot->IsWithinDistInMap(body, 55.0f))
+            continue;
+        // The healer can be far down the road after Ick. Let the nearby tank cover the body.
+        if (healer && (!PlayerbotAI::IsTank(bot) || healer->IsWithinDistInMap(body, 55.0f)))
             continue;
         if (!bot->IsWithinDistInMap(body, 29.0f) || !bot->IsWithinLOSInMap(body))
         {
@@ -1308,6 +1316,19 @@ bool Update(PlayerbotAI* ai)
     {
         if (bot == tank)
             CancelOrder(ai, state);
+
+        // A dead party member can still be inside the Pit while the healer has fled beyond cast range.
+        if (bot == tank && !party.Human && state.Control == Mode::Active && bot->GetMapId() == MAP_PIT_OF_SARON &&
+            bot->HasSpell(7328) && Available(bot) && !bot->isMoving() && party.Healer->IsAlive() &&
+            getMSTimeDiff(state.NextCheck, getMSTime()) >= 2 * IN_MILLISECONDS)
+        {
+            state.NextCheck = getMSTime();
+            for (Player* member : party.Members)
+                if (member->getDeathState() == DeathState::Corpse && !member->isResurrectRequested() &&
+                    !party.Healer->IsWithinDistInMap(member, 55.0f) && bot->IsWithinDistInMap(member, 29.0f) &&
+                    bot->IsWithinLOSInMap(member) && ai->CastSpell("redemption", member))
+                    return true;
+        }
 
         // Garfrost's boulders and the prison stairs can hide a body from the class AI.
         // Let a paladin tank take over when the healer is the one waiting for a resurrection.
