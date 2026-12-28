@@ -1514,11 +1514,13 @@ void PlayerbotAI::HandleBotOutgoingPacket(WorldPacket const& packet)
             bot->StopMoving();
             bot->GetMotionMaster()->Clear();
 
-            // At the edge of Krystallus's platform a missing floor can project a short
-            // knockback onto the zero-height grid below the instance. Back off only that
-            // invalid projection, keeping the vertical impulse and real sloped landings.
-            if (bot->GetMapId() == MAP_HALLS_OF_STONE && verticalSpeed > 0.0f &&
-                bot->GetExactDist(1007.0f, 870.9f, 182.9f) < 25.0f)
+            // The collision search can choose the zero-height grid below Krystallus
+            // or the roof above the Pit tunnel. Only shorten those invalid projections.
+            bool const platform = bot->GetMapId() == MAP_HALLS_OF_STONE &&
+                                  bot->GetExactDist(1007.0f, 870.9f, 182.9f) < 25.0f;
+            bool const tunnel = bot->GetMapId() == MAP_PIT_OF_SARON &&
+                                bot->GetExactDist(1035.5f, -132.2f, 627.4f) < 42.0f;
+            if ((platform || tunnel) && verticalSpeed > 0.0f)
             {
                 float const angle = bot->GetRelativeAngle(bot->GetPositionX() - vcos,
                                                           bot->GetPositionY() - vsin) + float(M_PI);
@@ -1527,7 +1529,8 @@ void PlayerbotAI::HandleBotOutgoingPacket(WorldPacket const& packet)
                 {
                     Position landing = bot->GetPosition();
                     bot->MovePositionToFirstCollision(landing, 2 * halfTime * horizontalSpeed, angle);
-                    if (std::abs(landing.GetPositionZ()) > 0.1f)
+                    if ((platform && std::abs(landing.GetPositionZ()) > 0.1f) ||
+                        (tunnel && landing.GetPositionZ() < bot->GetPositionZ() + 25.0f))
                         break;
                     horizontalSpeed = std::max(0.11f, horizontalSpeed * 0.5f);
                 }
