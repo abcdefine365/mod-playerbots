@@ -7,9 +7,11 @@
 #include "PoSDefense.h"
 
 #include "ChooseTargetActions.h"
+#include "DungeonGuide.h"
 #include "GameObject.h"
 #include "GenericSpellActions.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "Playerbots.h"
 #include "PoSActions.h"
 #include "PoSTriggers.h"
@@ -21,6 +23,7 @@ namespace
 constexpr uint32 PitMap = 658;
 constexpr uint32 PitProgress = 4;
 constexpr uint32 SecondAmbush = 4;
+constexpr uint32 FallenWarrior = 36841;
 constexpr uint32 WrathboneColdwraith = 36842;
 constexpr uint32 Permafrost = 70336;
 constexpr uint32 SaroniteRock = 196485;
@@ -42,6 +45,41 @@ bool FightingAmbush(Player* player)
 
     InstanceScript* instance = player->GetInstanceScript();
     return instance && instance->GetData(PitProgress) == SecondAmbush;
+}
+
+char const* AmbushDefense(PlayerbotAI* ai)
+{
+    Player* player = ai->GetBot();
+    if (player->GetMapId() != PitMap || !player->IsInCombat() || !player->GetMap()->IsHeroic() ||
+        !PlayerbotAI::IsTank(player) || player->IsNonMeleeSpellCast(false) || player->IsCrowdControlled() ||
+        player->getAttackers().size() < 4 || !DungeonGuide::HasActiveParty(ai))
+        return nullptr;
+
+    InstanceScript* instance = player->GetInstanceScript();
+    if (!instance || instance->GetData(PitProgress) != SecondAmbush)
+        return nullptr;
+
+    // Both coldwraiths and all four warriors can connect before the healer enters combat.
+    uint32 count = 0;
+    for (Unit* enemy : player->getAttackers())
+        if (enemy->IsAlive() && enemy->EntryEquals(FallenWarrior, WrathboneColdwraith))
+            ++count;
+    if (count < 4)
+        return nullptr;
+
+    switch (player->getClass())
+    {
+        case CLASS_PALADIN:
+            return "divine protection";
+        case CLASS_WARRIOR:
+            return "shield wall";
+        case CLASS_DEATH_KNIGHT:
+            return "icebound fortitude";
+        case CLASS_DRUID:
+            return "barkskin";
+        default:
+            return nullptr;
+    }
 }
 
 bool CanFocus(Player* player, Unit* enemy)
@@ -91,10 +129,18 @@ bool StopRedirects(Player* player)
 }
 }  // namespace
 
-bool PoSAmbushTrigger::IsActive() { return FightingAmbush(bot) && AI_VALUE(GuidVector, "prioritized targets").empty(); }
+bool PoSAmbushTrigger::IsActive()
+{
+    if (char const* defense = AmbushDefense(botAI))
+        return botAI->CanCastSpell(defense, bot);
+    return FightingAmbush(bot) && AI_VALUE(GuidVector, "prioritized targets").empty();
+}
 
 bool PoSAmbushAction::Execute(Event /*event*/)
 {
+    if (char const* defense = AmbushDefense(botAI))
+        return botAI->CanCastSpell(defense, bot) && botAI->CastSpell(defense, bot);
+
     if (!FightingAmbush(bot) || !AI_VALUE(GuidVector, "prioritized targets").empty())
         return false;
 
