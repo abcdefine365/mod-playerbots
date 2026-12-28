@@ -342,6 +342,13 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
         return false;
     }
 
+    // The Sentinels stand beside a ledge where bots can lose the return path to the central aisle.
+    // Keep combat repositioning on the floor when the projected destination is on that ledge.
+    if (mapId == 602 && bot->GetMapId() == mapId && bot->IsInCombat() && !bot->GetVehicle() &&
+        !bot->GetTransport() && bot->GetPositionZ() < 61.0f && z > 61.0f &&
+        x > 1066.0f && x < 1075.0f && y > -184.0f && y < -167.0f && DungeonGuide::HasActiveParty(botAI))
+        return false;
+
     // Point movement to a distant enemy can route a melee bot through the water below the deck.
     if (mapId == MAP_GUNDRAK && bot->IsInCombat() && DungeonKeys::OnGundrakBridge(bot) &&
         !bot->GetVehicle() && !bot->GetTransport() && DungeonGuide::HasActiveParty(botAI))
