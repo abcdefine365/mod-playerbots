@@ -1392,7 +1392,17 @@ bool Update(PlayerbotAI* ai)
         return false;
 
     if (state.Control == Mode::Blocked && !state.Human)
-        return true;
+    {
+        auto const route = Route(bot);
+        if (state.Step >= route.size() || !route[state.Step].Boss || !Done(tank, route[state.Step]))
+            return true;
+
+        // A boss can die after the guide could not reach its previous position.
+        state.Control = Mode::Active;
+        state.Attempts = 0;
+        state.BossWait = false;
+        ++state.Step;
+    }
 
     if (state.Control == Mode::Paused || state.Control == Mode::Blocked || state.BossWait)
         return bot == tank;
