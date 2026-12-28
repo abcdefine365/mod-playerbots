@@ -77,7 +77,10 @@ bool ArenaStep(PlayerbotAI* ai, Position const& goal)
     if (player->GetMapId() != Trial::MapId || !player->IsAlive() || player->IsInCombat() || player->GetVehicle() ||
         player->GetTransport() || player->IsFlying() || player->IsFalling() || !player->IsStandState() ||
         player->IsNonMeleeSpellCast(false) || !ai->CanMove() ||
-        !OnArenaFloor(player->GetPositionX(), player->GetPositionY()) ||
+        // A knockback can leave a player just beyond the rail. Only allow a step back inside.
+        (!OnArenaFloor(player->GetPositionX(), player->GetPositionY()) &&
+         (player->GetExactDist2d(ARENA_CENTER) > ARENA_RADIUS + ARENA_MARGIN + 3.0f ||
+          goal.GetExactDist2d(ARENA_CENTER) > 1.0f)) ||
         goal.GetExactDist2d(ARENA_CENTER) > ARENA_RADIUS + ARENA_MARGIN ||
         std::abs(player->GetPositionZ() - ARENA_CENTER.GetPositionZ()) > floorTolerance ||
         std::abs(goal.GetPositionZ() - ARENA_CENTER.GetPositionZ()) > 1.5f)
