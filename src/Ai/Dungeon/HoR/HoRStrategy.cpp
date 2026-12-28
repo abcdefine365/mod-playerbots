@@ -413,6 +413,23 @@ bool HoRDefendAction::Execute(Event /*event*/)
             for (Unit* enemy : member->getAttackers())
             {
                 consider(enemy);
+                if (bot->getClass() == CLASS_PALADIN && PlayerbotAI::IsTank(bot) &&
+                    FocusPriority(enemy->GetEntry(), true) && enemy->GetVictim() == member &&
+                    leader->GetExactDist(enemy) <= DefenseRadius && bot->IsValidAttackTarget(enemy) &&
+                    bot->IsWithinLOSInMap(enemy))
+                {
+                    // The pursuit waves are undead. Stun the melee pack and peel casters off the back line.
+                    if (bot->GetExactDist(enemy) < 9.0f && (enemy->GetEntry() == RisenWitchDoctor ||
+                        member->getAttackers().size() >= 3) && botAI->CanCastSpell("holy wrath", bot) &&
+                        botAI->CastSpell("holy wrath", bot))
+                        return true;
+                    if (member != bot && (PlayerbotAI::IsHeal(member) || member->getAttackers().size() >= 2) &&
+                        botAI->CanCastSpell("righteous defense", member) && botAI->CastSpell("righteous defense", member))
+                        return true;
+                    if (enemy->GetEntry() == RisenWitchDoctor && enemy->IsNonMeleeSpellCast(false) &&
+                        botAI->CanCastSpell("avenger's shield", enemy) && botAI->CastSpell("avenger's shield", enemy))
+                        return true;
+                }
                 if (enemy->GetEntry() == LumberingAbomination && member != bot && PlayerbotAI::IsTank(bot) &&
                     enemy->GetVictim() == member && leader->GetExactDist(enemy) <= DefenseRadius &&
                     bot->IsValidAttackTarget(enemy) && bot->IsWithinLOSInMap(enemy))
