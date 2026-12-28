@@ -11,6 +11,7 @@
 #include "DungeonGuide.h"
 #include "EncounterHelpers.h"
 #include "FoSTriggers.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "Playerbots.h"
 #include "Spell.h"
@@ -350,7 +351,24 @@ bool DevourerOfSoulsAction::Execute(Event /*event*/)
     if (bot->IsNonMeleeSpellCast(false, false, true))
         bot->InterruptNonMeleeSpells(false);
 
-    float const angle = boss->GetOrientation() + (boss->GetRelativeAngle(bot) <= halfCircle ? flankAngle : -flankAngle);
+    float const side = boss->GetRelativeAngle(bot) <= halfCircle ? 1.0f : -1.0f;
+    // From range a straight run to the rear passes through several ticks along the beam.
+    // Cross its edge first. Use the usual rear flank if the platform blocks the sidestep.
+    if (boss->GetExactDist2d(bot) > 12.0f && boss->HasInArc(0.6f * halfCircle, bot))
+    {
+        float const lateral = boss->GetOrientation() + side * 0.5f * halfCircle;
+        float sx = bot->GetPositionX() + 10.0f * std::cos(lateral);
+        float sy = bot->GetPositionY() + 10.0f * std::sin(lateral);
+        float sz = bot->GetPositionZ();
+        if (bot->GetMap()->CheckCollisionAndGetValidCoords(bot, bot->GetPositionX(), bot->GetPositionY(),
+                                                          bot->GetPositionZ(), sx, sy, sz) &&
+            std::abs(sz - bot->GetPositionZ()) < 2.0f && bot->GetExactDist2d(sx, sy) > 6.0f &&
+            boss->GetExactDist2d(sx, sy) < 38.0f && bot->IsWithinLOS(sx, sy, sz + 1.0f) &&
+            MoveTo(bot->GetMapId(), sx, sy, sz, false, false, true, false, MovementPriority::MOVEMENT_FORCED, true))
+            return true;
+    }
+
+    float const angle = boss->GetOrientation() + side * flankAngle;
     float const x = boss->GetPositionX() + flankRange * std::cos(angle);
     float const y = boss->GetPositionY() + flankRange * std::sin(angle);
     return MoveTo(bot->GetMapId(), x, y, boss->GetPositionZ(), false, false, true, false,
