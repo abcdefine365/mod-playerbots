@@ -763,6 +763,26 @@ bool WalkGundrakBank(Player* player, Position const& goal)
     return true;
 }
 
+bool WalkPitBend(Player* player, Position const& goal)
+{
+    if (player->GetMapId() != MAP_PIT_OF_SARON || player->GetPositionX() < 838.0f ||
+        player->GetPositionX() > 870.0f || player->GetPositionY() < 50.0f ||
+        player->GetPositionY() > 82.0f || player->GetPositionZ() < 510.0f ||
+        player->GetPositionZ() > 526.0f || player->IsInCombat())
+        return false;
+
+    float const distance = std::min(4.0f, player->GetExactDist2d(goal));
+    if (distance < 0.5f)
+        return false;
+    float const bearing = player->GetAngle(&goal);
+    for (float offset : {0.0f, 0.5f, -0.5f, 1.0f, -1.0f, 1.4f, -1.4f})
+        if (SurfaceStep(player, player->GetPositionX() + distance * std::cos(bearing + offset),
+                        player->GetPositionY() + distance * std::sin(bearing + offset), 1.8f))
+            return true;
+
+    return false;
+}
+
 bool RecoverLanding(Player* player)
 {
     // A headless player can stop above the floor after Gravity Well or a fight on the Hadronox ramp.
