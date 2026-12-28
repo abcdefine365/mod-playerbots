@@ -266,6 +266,9 @@ bool TryPath(Player* player, Position const& goal)
 
 bool Walk(Player* player, Position const& goal)
 {
+    if (DungeonKeys::WalkGundrakBank(player, goal))
+        return true;
+
     if (TryPath(player, goal))
         return true;
 

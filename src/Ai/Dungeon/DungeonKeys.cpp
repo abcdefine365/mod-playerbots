@@ -733,6 +733,28 @@ bool Update(PlayerbotAI* ai)
     }
 }
 
+bool WalkGundrakBank(Player* player, Position const& goal)
+{
+    if (player->GetMapId() != MAP_GUNDRAK || player->GetPositionX() < 1645.0f ||
+        player->GetPositionX() > 1710.0f || player->GetPositionY() < 610.0f ||
+        player->GetPositionY() > 675.0f || player->GetPositionZ() < 120.0f ||
+        player->GetPositionZ() > 136.0f || std::abs(goal.GetPositionZ() - player->GetPositionZ()) > 12.0f)
+        return false;
+
+    // The reverse mesh path crosses the edge of the bank. Check each step against the visible floor.
+    float const bearing = player->GetAngle(&goal);
+    float const distance = std::min(4.0f, player->GetExactDist2d(goal));
+    if (distance < 0.5f)
+        return false;
+
+    for (float offset : {0.0f, 0.5f, -0.5f, 1.0f, -1.0f, 1.4f, -1.4f})
+        if (SurfaceStep(player, player->GetPositionX() + distance * std::cos(bearing + offset),
+                        player->GetPositionY() + distance * std::sin(bearing + offset)))
+            return true;
+
+    return true;
+}
+
 bool RecoverLanding(Player* player)
 {
     // A headless player can stop above the floor after Gravity Well or a fight on the Hadronox ramp.

@@ -13,6 +13,7 @@
 
 class GameObject;
 class Player;
+struct Position;
 class PlayerbotAI;
 
 namespace DungeonKeys
@@ -25,6 +26,7 @@ bool Update(PlayerbotAI* ai);
 bool RecoverLanding(Player* player);
 bool RejoinPinnacle(PlayerbotAI* ai, Player* tank);
 bool OnGundrakBridge(Player* player);
+bool WalkGundrakBank(Player* player, Position const& goal);
 bool FollowBridge(PlayerbotAI* ai, Player* tank);
 bool UseObject(Player* player, GameObject* object);
 }  // namespace DungeonKeys
