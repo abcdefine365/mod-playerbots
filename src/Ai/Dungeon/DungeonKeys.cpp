@@ -423,7 +423,16 @@ public:
 
             GameObject* altar = bot->FindNearestGameObject(altars[i].Entry, 125.0f, true);
             if (altar && altar->GetGoState() == GO_STATE_READY && !altar->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
+            {
+                // A path to the center of Moorabi's altar can strand the tank on top of the model.
+                // Use the floor on the entrance side and let the session validate the click.
+                if (i == 1 && !InReach(bot, altar))
+                {
+                    Approach({1772.6f, 807.4f, 129.2f}, 0.7f);
+                    return true;
+                }
                 return Activate(altars[i]);
+            }
         }
 
         if (bot->GetMap()->IsHeroic() && !instance.IsBossDone(4))
