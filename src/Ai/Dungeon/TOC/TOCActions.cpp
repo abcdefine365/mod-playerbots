@@ -67,12 +67,18 @@ bool OnArenaFloor(float x, float y)
 bool ArenaStep(PlayerbotAI* ai, Position const& goal)
 {
     Player* player = ai->GetBot();
+    // The champion chest can leave the tank two yards above the arena floor.
+    bool const onChest = player->GetMapId() == Trial::MapId && player->GetInstanceScript() &&
+                         player->GetInstanceScript()->GetData(Trial::Progress) == Trial::ChampionsDead &&
+                         player->GetExactDist2d(ARENA_CENTER) < 7.0f &&
+                         player->GetPositionZ() > ARENA_CENTER.GetPositionZ();
+    float const floorTolerance = onChest ? 3.0f : 1.5f;
     if (player->GetMapId() != Trial::MapId || !player->IsAlive() || player->IsInCombat() || player->GetVehicle() ||
         player->GetTransport() || player->IsFlying() || player->IsFalling() || !player->IsStandState() ||
         player->IsNonMeleeSpellCast(false) || !ai->CanMove() ||
         !OnArenaFloor(player->GetPositionX(), player->GetPositionY()) ||
         goal.GetExactDist2d(ARENA_CENTER) > ARENA_RADIUS + ARENA_MARGIN ||
-        std::abs(player->GetPositionZ() - ARENA_CENTER.GetPositionZ()) > 1.5f ||
+        std::abs(player->GetPositionZ() - ARENA_CENTER.GetPositionZ()) > floorTolerance ||
         std::abs(goal.GetPositionZ() - ARENA_CENTER.GetPositionZ()) > 1.5f)
         return false;
 
@@ -96,7 +102,7 @@ bool ArenaStep(PlayerbotAI* ai, Position const& goal)
         float const x = player->GetPositionX() + dx;
         float const y = player->GetPositionY() + dy;
         float const floor = player->GetMapHeight(x, y, z + 2.0f, true, 5.0f);
-        if (!std::isfinite(mid) || !std::isfinite(floor) || std::abs(mid - z) > 1.5f ||
+        if (!std::isfinite(mid) || !std::isfinite(floor) || std::abs(mid - z) > floorTolerance ||
             std::abs(mid - ARENA_CENTER.GetPositionZ()) > 1.5f || std::abs(floor - mid) > 1.5f ||
             std::abs(floor - ARENA_CENTER.GetPositionZ()) > 1.5f || !OnArenaFloor(x, y) ||
             !player->IsWithinLOS(x, y, floor + 1.0f))
