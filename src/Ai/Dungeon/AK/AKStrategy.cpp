@@ -5,7 +5,11 @@
  */
 
 #include "AKStrategy.h"
+
 #include "AKMultipliers.h"
+#include "DungeonGuide.h"
+#include "InstanceScript.h"
+#include "Playerbots.h"
 
 void WotlkDungeonOKStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
@@ -25,7 +29,6 @@ void WotlkDungeonOKStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
     // this can be avoided and is intended to be dodged
     triggers.push_back(new TriggerNode("shadow crash",
         { NextAction("avoid shadow crash", ACTION_MOVE + 5) }));
-    // Volazj is not implemented properly in AC, insanity phase does nothing.
 }
 
 void WotlkDungeonOKStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)
@@ -34,4 +37,20 @@ void WotlkDungeonOKStrategy::InitMultipliers(std::vector<Multiplier*>& multiplie
     multipliers.push_back(new AmanitarMultiplier(botAI));
     multipliers.push_back(new JedogaShadowseekerMultiplier(botAI));
     multipliers.push_back(new ForgottenOneMultiplier(botAI));
+}
+
+void WotlkDungeonOKStrategy::AppendTargetExclusions(GuidSet& exclusions, TargetValueExclusionType /*type*/)
+{
+    Player* bot = botAI->GetBot();
+    if (!bot || !bot->IsInWorld() || bot->GetMapId() != MAP_AHN_KAHET_THE_OLD_KINGDOM || !bot->IsInCombat())
+        return;
+
+    InstanceScript* instance = bot->GetInstanceScript();
+    if (!instance || instance->GetBossState(4) != IN_PROGRESS || !DungeonGuide::HasActiveParty(botAI))
+        return;
+
+    // Keep the tank on Amanitar. The Mini action selects a healthy mushroom explicitly when needed.
+    for (ObjectGuid guid : AI_VALUE_REF(GuidVector, "attackers"))
+        if (guid.GetEntry() == 30435 || guid.GetEntry() == 30391)
+            exclusions.insert(guid);
 }
