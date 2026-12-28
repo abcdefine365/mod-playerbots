@@ -392,6 +392,19 @@ public:
 
     bool OldKingdom(InstanceScript& instance)
     {
+        // After a wipe the next boss can be over 500 yards away by road. Return via the
+        // cleared eastern stairs instead of asking for a single path through the cave roof.
+        if (instance.IsBossDone(1) && bot->GetMap()->IsHeroic() && !instance.IsBossDone(4) &&
+            bot->GetPositionZ() > 16.0f && bot->GetPositionY() > -943.0f && bot->GetPositionY() < -865.0f)
+        {
+            if (bot->GetPositionX() < 558.0f)
+                return DungeonGuide::WalkStep(bot, {568.0f, -907.5f, 22.7f});
+            if (bot->GetPositionX() < 618.0f)
+                return DungeonGuide::WalkStep(bot, {623.8f, -899.9f, 22.7f});
+            if (bot->GetPositionX() < 673.0f)
+                return DungeonGuide::WalkStep(bot, {678.1f, -866.5f, 10.2f});
+        }
+
         if (instance.IsBossDone(1) && bot->GetMap()->IsHeroic() && !instance.IsBossDone(4) && DescendCave(bot))
             return true;
 
