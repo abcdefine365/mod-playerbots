@@ -25,6 +25,13 @@ enum OldKingdomIDs
 
 #define SPELL_SHADOW_CRASH             DUNGEON_MODE(bot, SPELL_SHADOW_CRASH_N, SPELL_SHADOW_CRASH_H)
 
+class TaldaramSphereTrigger : public Trigger
+{
+public:
+    explicit TaldaramSphereTrigger(PlayerbotAI* ai) : Trigger(ai, "taldaram sphere", 1) {}
+    bool IsActive() override;
+};
+
 class NadoxGuardianTrigger : public Trigger
 {
 public:

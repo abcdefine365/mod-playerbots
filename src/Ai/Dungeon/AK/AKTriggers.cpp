@@ -20,6 +20,16 @@
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
 
+bool TaldaramSphereTrigger::IsActive()
+{
+    constexpr uint32 prince = 1;
+    if (!bot->IsInCombat() || bot->GetMapId() != MAP_AHN_KAHET_THE_OLD_KINGDOM || !bot->GetMap()->IsHeroic())
+        return false;
+
+    InstanceScript* instance = bot->GetInstanceScript();
+    return instance && instance->GetBossState(prince) == IN_PROGRESS;
+}
+
 bool NadoxGuardianTrigger::IsActive()
 {
     if (PlayerbotAI::IsHeal(bot)) { return false; }

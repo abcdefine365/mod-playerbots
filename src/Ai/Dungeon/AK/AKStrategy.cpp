@@ -13,6 +13,7 @@ void WotlkDungeonOKStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode("nadox guardian",
         { NextAction("attack nadox guardian", ACTION_RAID + 5) }));
 
+    triggers.push_back(new TriggerNode("taldaram sphere", {NextAction("avoid taldaram sphere", ACTION_RAID + 5)}));
     triggers.push_back(new TriggerNode("amanitar mushroom", {NextAction("use healthy mushroom", ACTION_RAID + 5)}));
 
     // Jedoga Shadowseeker

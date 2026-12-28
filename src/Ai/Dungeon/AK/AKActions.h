@@ -17,6 +17,14 @@ public:
     bool Execute(Event event) override;
 };
 
+class AvoidTaldaramSphereAction : public MovementAction
+{
+public:
+    explicit AvoidTaldaramSphereAction(PlayerbotAI* ai) : MovementAction(ai, "avoid taldaram sphere") {}
+    bool isUseful() override;
+    bool Execute(Event event) override;
+};
+
 class UseHealthyMushroomAction : public AttackAction
 {
 public:

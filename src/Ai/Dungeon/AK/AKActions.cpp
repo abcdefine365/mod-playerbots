@@ -5,7 +5,16 @@
  */
 
 #include "AKActions.h"
+
+#include <algorithm>
+#include <cmath>
+#include <list>
+#include <vector>
+
 #include "AKTriggers.h"
+#include "Creature.h"
+#include "DungeonGuide.h"
+#include "MotionMaster.h"
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
 
@@ -17,6 +26,72 @@ bool AttackNadoxGuardianAction::Execute(Event /*event*/)
         return false;
     }
     return Attack(target);
+}
+
+bool AvoidTaldaramSphereAction::isUseful()
+{
+    return bot->IsInCombat() && botAI->CanMove() && !bot->GetVehicle() && !bot->IsFalling() &&
+           DungeonGuide::HasActiveParty(botAI);
+}
+
+bool AvoidTaldaramSphereAction::Execute(Event /*event*/)
+{
+    constexpr float danger = 9.0f;
+    constexpr float step = 11.0f;
+    static std::vector<uint32> const entries = {30106, 31686, 31687};
+    std::list<Creature*> spheres;
+    bot->GetCreatureListWithEntryInGrid(spheres, entries, danger + step);
+    spheres.remove_if([](Creature* orb) { return !orb || !orb->IsAlive(); });
+    if (std::none_of(spheres.begin(), spheres.end(),
+                     [this](Creature* orb) { return bot->GetExactDist2d(orb) < danger; }))
+        return false;
+
+    // Three spheres split at right angles. Prefer a gap between their paths over a retreat along one path.
+    struct Path
+    {
+        float X, Y, Dx, Dy;
+    };
+    std::vector<Path> paths;
+    for (Creature* orb : spheres)
+    {
+        float x, y, z;
+        Path path{orb->GetPositionX(), orb->GetPositionY(), 0.0f, 0.0f};
+        if (orb->GetMotionMaster()->GetDestination(x, y, z))
+        {
+            path.Dx = x - path.X;
+            path.Dy = y - path.Y;
+        }
+        paths.push_back(path);
+    }
+
+    Position best;
+    float clearance = danger;
+    for (unsigned i = 0; i < 12; ++i)
+    {
+        float const angle = float(i) * float(M_PI) / 6.0f;
+        float const x = bot->GetPositionX() + step * std::cos(angle);
+        float const y = bot->GetPositionY() + step * std::sin(angle);
+        float const z = bot->GetMapHeight(x, y, bot->GetPositionZ() + 2.0f, true, 6.0f);
+        if (!std::isfinite(z) || std::abs(z - bot->GetPositionZ()) > 3.5f || !bot->IsWithinLOS(x, y, z))
+            continue;
+
+        float distance = danger + step;
+        for (Path const& path : paths)
+        {
+            float const dx = x - path.X;
+            float const dy = y - path.Y;
+            float const lengthSq = path.Dx * path.Dx + path.Dy * path.Dy;
+            float const t = lengthSq > 0.1f ? std::clamp((dx * path.Dx + dy * path.Dy) / lengthSq, 0.0f, 1.0f) : 0.0f;
+            distance = std::min(distance, std::hypot(dx - t * path.Dx, dy - t * path.Dy));
+        }
+        if (distance > clearance)
+        {
+            clearance = distance;
+            best.Relocate(x, y, z);
+        }
+    }
+    return clearance > danger && MoveTo(bot->GetMapId(), best.GetPositionX(), best.GetPositionY(), best.GetPositionZ(),
+                                        false, false, true, false, MovementPriority::MOVEMENT_COMBAT);
 }
 
 bool UseHealthyMushroomAction::Execute(Event /*event*/)
