@@ -362,6 +362,10 @@ bool InReach(Player* player, GameObject* object)
     if (player->IsWithinLOSInMap(object))
         return true;
 
+    if (object->GetEntry() == 192519 && player->GetExactDist(object) < 4.0f &&
+        player->IsWithinLOS(object->GetPositionX(), object->GetPositionY(), object->GetPositionZ() + 1.5f))
+        return true;
+
     // A solid altar or sphere can hide its own base. Check the control at eye level from next to it,
     // keeping the map and structural collision checks. The session validates the click and the object's state.
     constexpr auto checks = LineOfSightChecks(LINEOFSIGHT_CHECK_VMAP | LINEOFSIGHT_CHECK_GOBJECT_WMO);
@@ -478,14 +482,6 @@ public:
             GameObject* altar = bot->FindNearestGameObject(altars[i].Entry, 125.0f, true);
             if (altar && altar->GetGoState() == GO_STATE_READY && !altar->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
             {
-                // Validate the visible control above the model base before a normal session click.
-                if (i == 1 && altar->IsWithinDistInMap(bot, altar->GetInteractionDistance()) &&
-                    bot->GetExactDist(altar) < 4.0f &&
-                    bot->IsWithinLOS(altar->GetPositionX(), altar->GetPositionY(), altar->GetPositionZ() + 1.5f))
-                {
-                    UseObject(bot, altar);
-                    return true;
-                }
                 // A path to the center of Moorabi's altar can strand the tank on top of the model.
                 // Use the floor on the entrance side and let the session validate the click.
                 if (i == 1 && !InReach(bot, altar))
