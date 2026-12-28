@@ -1156,7 +1156,8 @@ bool Update(PlayerbotAI* ai)
             // A healer can see an idle creature around the corner long after losing the tank.
             bool const separatedHealer = bot == quiet.Healer &&
                                          (bot->GetMapId() == Keep || bot->GetMapId() == MAP_UTGARDE_PINNACLE ||
-                                          bot->GetMapId() == MAP_HALLS_OF_STONE) &&
+                                          bot->GetMapId() == MAP_HALLS_OF_STONE ||
+                                          (bot->GetMapId() == MAP_PIT_OF_SARON && victim->GetEntry() == 37713)) &&
                                          bot->GetExactDist(quiet.Leader) > 12.0f &&
                                          !bot->IsWithinLOSInMap(quiet.Leader);
             // An idle airborne guardian is out of reach on foot. Let the normal flight
