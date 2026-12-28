@@ -40,6 +40,7 @@
 #include "LootObjectStack.h"
 #include "MapMgr.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "NewRpgStrategy.h"
 #include "ObjectGuid.h"
@@ -371,6 +372,13 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 
         inCombat = false;
     }
+
+    // Reactions and casts can stop movement. Let the Crystal Spikes arc finish first.
+    if (bot->GetMapId() == MAP_THE_NEXUS && bot->IsAlive() && !bot->GetVehicle() &&
+        bot->GetExactDist2d(264.96f, -225.42f) < 30.0f &&
+        bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE &&
+        !bot->movespline->Finalized())
+        return;
 
     bool doMinimalReaction = minimal || !AllowActivity(REACT_ACTIVITY);
     if (UpdateAIReaction(elapsed, doMinimalReaction, !bot->IsInFlight()))
