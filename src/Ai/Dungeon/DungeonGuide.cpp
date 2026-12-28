@@ -1584,7 +1584,12 @@ bool Update(PlayerbotAI* ai)
             {
                 if (Available(bot) && !bot->GetVehicle() && !bot->GetTransport() &&
                     (!bot->IsWithinDistInMap(tank, GatherRadius) || !bot->IsWithinLOSInMap(tank)))
+                {
+                    if (bot->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM &&
+                        DungeonKeys::FollowBridge(ai, tank))
+                        return true;
                     Walk(bot, tank->GetPosition());
+                }
 
                 // A failed regrouping path must not hand this party to unrelated travel.
                 return true;

@@ -242,11 +242,13 @@ bool RejoinOldKingdom(PlayerbotAI* ai, Player* tank)
         return DungeonGuide::WalkStep(bot, {424.0f, -1052.2f, 30.1f});
     }
 
-    if (Done(bot, Taldaram.Boss) && tank->GetPositionY() > -865.0f && tank->GetPositionZ() < 16.0f &&
-        bot->GetExactDist(tank) > 65.0f && EasternStairs(bot))
+    bool const lowerApproach = Done(bot, Taldaram.Boss) && tank->GetPositionY() > -905.0f &&
+                               tank->GetPositionZ() < 16.0f;
+    if (Done(bot, Taldaram.Boss) && (tank->GetPositionY() > -865.0f || lowerApproach) &&
+        tank->GetPositionZ() < 16.0f && bot->GetExactDist(tank) > 65.0f && EasternStairs(bot))
         return true;
 
-    if (tank->GetPositionY() < -865.0f || tank->GetPositionZ() > 30.0f || bot->GetPositionX() < 320.0f ||
+    if ((tank->GetPositionY() < -865.0f && !lowerApproach) || tank->GetPositionZ() > 30.0f || bot->GetPositionX() < 320.0f ||
         bot->GetPositionX() > 575.0f || bot->GetPositionY() < -1125.0f || bot->GetPositionY() > -905.0f ||
         bot->GetPositionZ() < 18.0f)
         return false;
