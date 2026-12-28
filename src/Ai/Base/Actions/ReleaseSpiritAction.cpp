@@ -172,10 +172,17 @@ bool AutoReleaseSpiritAction::WaitForResurrection()
     // Keep the usual deadline while a reviver is still on the other side of the arena.
     InstanceScript* pit = bot->GetMapId() == MAP_PIT_OF_SARON ? bot->GetInstanceScript() : nullptr;
     bool const outro = pit && pit->GetData(2) == DONE && bot->GetExactDist(1006.86f, 178.96f, 628.16f) < 55.0f;
+    // The escort keeps moving while the wall falls. Wait for a living reviver until combat ends.
+    InstanceScript* halls = bot->GetMapId() == MAP_HALLS_OF_REFLECTION ? bot->GetInstanceScript() : nullptr;
+    bool const fleeing = halls && halls->GetBossState(2) == IN_PROGRESS;
     for (GroupReference* ref = bot->GetGroup()->GetFirstMember(); ref; ref = ref->next())
     {
         Player* ally = ref->GetSource();
-        if (!ally || !ally->IsWithinDistInMap(bot, outro ? 145.0f : 60.0f) || !CanReviveParty(ally))
+        if (!ally || !ally->IsInMap(bot) || !CanReviveParty(ally))
+            continue;
+        if (fleeing && ally->IsAlive())
+            return true;
+        if (!ally->IsWithinDistInMap(bot, outro ? 145.0f : 60.0f))
             continue;
         // Keep bodies available to a shaman or soulstoned healer until the pack resets.
         if (ally->IsAlive() || (recovery && ally->GetUInt32Value(PLAYER_SELF_RES_SPELL)))
