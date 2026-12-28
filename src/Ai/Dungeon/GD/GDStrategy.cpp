@@ -37,6 +37,7 @@ void WotlkDungeonGDStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 
 void WotlkDungeonGDStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)
 {
+    multipliers.push_back(new GundrakBridgeMultiplier(botAI));
     multipliers.push_back(new SladranMultiplier(botAI));
     multipliers.push_back(new GaldarahMultiplier(botAI));
 }

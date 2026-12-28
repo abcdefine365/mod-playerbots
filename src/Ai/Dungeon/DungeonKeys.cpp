@@ -729,6 +729,8 @@ bool RejoinPinnacle(PlayerbotAI* ai, Player* tank)
     return PinnacleDetour(bot, *instance);
 }
 
+bool OnGundrakBridge(Player* player) { return player && player->GetMapId() == MAP_GUNDRAK && OnBridge(player); }
+
 bool FollowBridge(PlayerbotAI* ai, Player* tank)
 {
     Player* bot = ai ? ai->GetBot() : nullptr;

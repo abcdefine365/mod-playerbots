@@ -9,6 +9,13 @@
 
 #include "Multiplier.h"
 
+class GundrakBridgeMultiplier : public Multiplier
+{
+public:
+    explicit GundrakBridgeMultiplier(PlayerbotAI* botAI) : Multiplier(botAI, "gundrak bridge") {}
+    float GetValue(Action* action) override;
+};
+
 class SladranMultiplier : public Multiplier
 {
 public:

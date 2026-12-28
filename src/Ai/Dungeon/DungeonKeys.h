@@ -24,6 +24,7 @@ bool Done(Player* player, uint32 bossEntry);
 bool Update(PlayerbotAI* ai);
 bool RecoverLanding(Player* player);
 bool RejoinPinnacle(PlayerbotAI* ai, Player* tank);
+bool OnGundrakBridge(Player* player);
 bool FollowBridge(PlayerbotAI* ai, Player* tank);
 bool UseObject(Player* player, GameObject* object);
 }  // namespace DungeonKeys

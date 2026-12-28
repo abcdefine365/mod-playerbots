@@ -7,6 +7,8 @@
 #include "GDMultipliers.h"
 #include "Action.h"
 #include "ChooseTargetActions.h"
+#include "DungeonGuide.h"
+#include "DungeonKeys.h"
 #include "GDActions.h"
 #include "GDTriggers.h"
 #include "GenericSpellActions.h"
@@ -14,6 +16,16 @@
 #include "Playerbots.h"
 #include "ReachTargetActions.h"
 #include "ThreatHelpers.h"
+
+float GundrakBridgeMultiplier::GetValue(Action* action)
+{
+    // A spread or retreat on the narrow deck can strand a caster in the water below.
+    if (bot->IsInCombat() && DungeonKeys::OnGundrakBridge(bot) && dynamic_cast<MovementAction*>(action) &&
+        !dynamic_cast<ReachTargetAction*>(action) && DungeonGuide::HasActiveParty(botAI))
+        return 0.0f;
+
+    return 1.0f;
+}
 
 float SladranMultiplier::GetValue(Action* action)
 {
