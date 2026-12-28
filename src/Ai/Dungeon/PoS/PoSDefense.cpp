@@ -6,6 +6,8 @@
 
 #include "PoSDefense.h"
 
+#include <cmath>
+
 #include "ChooseTargetActions.h"
 #include "DungeonGuide.h"
 #include "GameObject.h"
@@ -94,6 +96,12 @@ bool Branded(Player* player)
     return player->GetMapId() == PitMap && (player->HasAura(OverlordsBrand) || player->HasAura(OverlordsBrandPeriodic));
 }
 
+bool HealingGarfrost(Player* player)
+{
+    InstanceScript* instance = player->GetInstanceScript();
+    return PlayerbotAI::IsHeal(player) && instance && instance->GetData(0) == IN_PROGRESS;
+}
+
 bool NeedsCover(Player* player)
 {
     Aura* frost = player->GetAura(Permafrost);
@@ -168,9 +176,9 @@ bool PoSBrandTrigger::IsActive() { return bot->IsInCombat() && Branded(bot); }
 
 bool PoSBrandAction::Execute(Event /*event*/) { return Branded(bot) && StopRedirects(bot); }
 
-bool PoSCoverTrigger::IsActive() { return bot->GetMapId() == PitMap && bot->IsInCombat() && NeedsCover(bot); }
+bool PoSCoverTrigger::IsActive() { return bot->GetMapId() == PitMap && bot->IsInCombat() && (NeedsCover(bot) || HealingGarfrost(bot)); }
 
-bool PoSCoverAction::isUseful() { return bot->GetMapId() == PitMap && bot->IsInCombat() && NeedsCover(bot); }
+bool PoSCoverAction::isUseful() { return bot->GetMapId() == PitMap && bot->IsInCombat() && (NeedsCover(bot) || HealingGarfrost(bot)); }
 
 bool PoSCoverAction::Execute(Event /*event*/)
 {
@@ -178,6 +186,29 @@ bool PoSCoverAction::Execute(Event /*event*/)
     Unit* boss = instance ? botAI->GetUnit(instance->GetGuidData(GarfrostGuid)) : nullptr;
     if (!boss || boss->GetEntry() != NPC_GARFROST || !boss->IsAlive() || !boss->IsInCombat() ||
         boss->GetVictim() == bot)
+        return false;
+
+    if (HealingGarfrost(bot))
+    {
+        Player* tank = DungeonGuide::Tank(bot);
+        if (tank && tank->IsAlive() && tank->HealthBelowPct(80) && !bot->IsWithinLOSInMap(tank) &&
+            botAI->CanMove() && !bot->isMoving() && !bot->IsNonMeleeSpellCast(false))
+        {
+            float const bearing = tank->GetAngle(bot);
+            for (float offset : {0.8f, -0.8f, 1.4f, -1.4f, 2.0f, -2.0f})
+            {
+                float const x = tank->GetPositionX() + 12.0f * std::cos(bearing + offset);
+                float const y = tank->GetPositionY() + 12.0f * std::sin(bearing + offset);
+                float const z = bot->GetMapHeight(x, y, bot->GetPositionZ() + 2.0f, true, 6.0f);
+                if (std::abs(z - bot->GetPositionZ()) < 3.0f && bot->GetExactDist(x, y, z) < MaxDetour &&
+                    boss->GetExactDist(x, y, z) > 6.0f && tank->IsWithinLOS(x, y, z + 1.0f) &&
+                    bot->IsWithinLOS(x, y, z + 1.0f) &&
+                    MoveTo(PitMap, x, y, z, false, false, true, false, MovementPriority::MOVEMENT_COMBAT))
+                    return true;
+            }
+        }
+    }
+    if (!NeedsCover(bot))
         return false;
 
     float bestDistance = MaxDetour;
