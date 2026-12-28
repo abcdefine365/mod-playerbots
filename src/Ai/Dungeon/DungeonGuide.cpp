@@ -1145,9 +1145,11 @@ bool Update(PlayerbotAI* ai)
             CancelOrder(ai, state);
             state = {};
         }
-        // A released rider leaves the map. Keep survivors on the cleared platform
-        // until the same autonomous party can coordinate its next takeoff.
-        if (bot->GetMapId() == MAP_THE_OCULUS && HasActiveParty(ai))
+        // A released member leaves the map. Do not start a solo trip across the Forge bridges
+        // or the Pit ambush road while the same party is attempting to regroup.
+        if ((bot->GetMapId() == MAP_THE_OCULUS || bot->GetMapId() == MAP_THE_FORGE_OF_SOULS ||
+             bot->GetMapId() == MAP_PIT_OF_SARON) &&
+            HasActiveParty(ai))
         {
             uint32 const now = getMSTime();
             if (!state.RegroupSince)
