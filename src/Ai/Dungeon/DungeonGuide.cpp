@@ -1038,18 +1038,28 @@ static void ReviveAtCorpse(Player* bot, State& state, uint32 now)
             if (ally->IsInCombat() || (ally != bot && ally->IsAlive() && PlayerbotAI::IsHeal(ally)))
                 return;
 
+    Corpse* approach = nullptr;
     for (ObjectGuid const& guid : state.Return.Roster)
     {
         Corpse* body = map->GetCorpseByPlayer(guid);
-        if (!body || !body->IsInWorld() || body->GetType() == CORPSE_BONES ||
-            !bot->IsWithinDistInMap(body, 29.0f) || !bot->IsWithinLOSInMap(body))
+        if (!body || !body->IsInWorld() || body->GetType() == CORPSE_BONES || !bot->IsWithinDistInMap(body, 55.0f))
             continue;
+        if (!bot->IsWithinDistInMap(body, 29.0f) || !bot->IsWithinLOSInMap(body))
+        {
+            if (!approach || bot->GetExactDist(body) < bot->GetExactDist(approach))
+                approach = body;
+            continue;
+        }
 
         SpellCastTargets targets;
         targets.SetCorpseTarget(body);
         if (bot->CastSpell(targets, spell, nullptr, TRIGGERED_NONE) == SPELL_CAST_OK)
             return;
     }
+
+    // Move only far enough to get a cast. A corpse can be inside the reset pack.
+    if (approach && bot->GetExactDist(approach) > 12.0f)
+        TryPath(bot, approach->GetPosition());
 }
 
 bool Update(PlayerbotAI* ai)
@@ -1200,7 +1210,9 @@ bool Update(PlayerbotAI* ai)
                 state.RegroupSince = now;
             if (getMSTimeDiff(state.RegroupSince, now) < 10 * MINUTE * IN_MILLISECONDS)
             {
-                if (!bot->GetVehicle() && !bot->GetTransport() && !bot->IsFalling() && bot->isMoving())
+                if (!bot->GetVehicle() && !bot->GetTransport() && !bot->IsFalling() && bot->isMoving() &&
+                    (bot->GetMapId() == MAP_THE_OCULUS ||
+                     bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE))
                     bot->StopMoving();
                 else if (bot->GetMapId() != MAP_THE_OCULUS && !bot->GetVehicle() && !bot->GetTransport())
                     ReviveAtCorpse(bot, state, now);
