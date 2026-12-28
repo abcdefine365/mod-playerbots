@@ -31,6 +31,17 @@ float KrikthirMultiplier::GetValue(Action* action)
         bot->GetMap()->IsHeroic() && bot->GetPositionY() > 675.0f)
     {
         Unit* target = AI_VALUE(Unit*, "current target");
+        // A skirmisher runs up the ramp on its own. Meeting it halfway can activate Gashra's pack
+        // before the first watcher reaches the tank. Let the tank make first contact.
+        if (target && target->GetEntry() == NPC_WATCHER_SKIRMISHER && target->IsInCombat() &&
+            dynamic_cast<ReachMeleeAction*>(action) && !PlayerbotAI::IsTank(bot))
+        {
+            Unit* tank = AI_VALUE(Unit*, "main tank");
+            if (tank && tank != bot && tank->IsAlive() && tank->IsInMap(bot) && tank->GetPositionY() >= 688.0f &&
+                target->GetPositionY() + 6.0f < tank->GetPositionY() && target->GetVictim() &&
+                target->GetVictim()->GetPositionY() >= tank->GetPositionY() - 4.0f && !bot->IsWithinMeleeRange(target))
+                return 0.0f;
+        }
         if (target && target->GetEntry() == NPC_WATCHER_SHADOWCASTER &&
             target->GetPositionY() + 10.0f < bot->GetPositionY())
         {
