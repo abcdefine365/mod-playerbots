@@ -18,6 +18,7 @@
 #include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "MoveSpline.h"
 #include "Opcodes.h"
@@ -97,11 +98,13 @@ bool ArenaStep(PlayerbotAI* ai, Position const& goal)
         float const dx = step * std::cos(bearing + offset);
         float const dy = step * std::sin(bearing + offset);
         float const z = player->GetPositionZ();
-        float const mid = player->GetMapHeight(player->GetPositionX() + 0.5f * dx, player->GetPositionY() + 0.5f * dy,
-                                               z + 2.0f, true, 5.0f);
+        // These are explicit world-height probes. GetMapHeight would add player height
+        // again and exhaust the five-yard search when the player is on the chest.
+        float const mid = player->GetMap()->GetHeight(player->GetPhaseMask(),
+            player->GetPositionX() + 0.5f * dx, player->GetPositionY() + 0.5f * dy, z + 2.0f, true, 5.0f);
         float const x = player->GetPositionX() + dx;
         float const y = player->GetPositionY() + dy;
-        float const floor = player->GetMapHeight(x, y, z + 2.0f, true, 5.0f);
+        float const floor = player->GetMap()->GetHeight(player->GetPhaseMask(), x, y, z + 2.0f, true, 5.0f);
         if (!std::isfinite(mid) || !std::isfinite(floor) || std::abs(mid - z) > floorTolerance ||
             std::abs(mid - ARENA_CENTER.GetPositionZ()) > 1.5f || std::abs(floor - mid) > 1.5f ||
             std::abs(floor - ARENA_CENTER.GetPositionZ()) > 1.5f || !OnArenaFloor(x, y) ||
