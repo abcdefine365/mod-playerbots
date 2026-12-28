@@ -1709,6 +1709,14 @@ bool Update(PlayerbotAI* ai)
                 Position const rally(860.0f, 58.0f, 517.0f);
                 if (bot->GetExactDist2d(rally) < 1.0f || DungeonKeys::GroundedRendezvousStep(bot, rally))
                     return true;
+
+                uint32& last = Progress(ai).LastPitDetour;
+                if (!last || getMSTimeDiff(last, now) >= 10 * IN_MILLISECONDS)
+                {
+                    last = now;
+                    if (DungeonKeys::WalkPitDetour(bot, rally))
+                        return true;
+                }
             }
 
             uint32 const now = getMSTime();

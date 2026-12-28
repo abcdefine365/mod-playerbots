@@ -783,29 +783,76 @@ bool GroundedRendezvousStep(Player* player, Position const& goal)
                            player->GetPositionY() + stride * std::sin(bearing), 1.95f);
     }
 
-    if (SurfaceStep(player, player->GetPositionX() + distance * std::cos(bearing),
-                    player->GetPositionY() + distance * std::sin(bearing), 1.8f))
-        return true;
+    return SurfaceStep(player, player->GetPositionX() + distance * std::cos(bearing),
+                       player->GetPositionY() + distance * std::sin(bearing), 1.8f);
+}
 
-    // At the first ambush the short path to the road can cross a rock.
-    // Only take a side step with a clear exit to the rally point.
-    if (player->GetMapId() != MAP_PIT_OF_SARON || goal.GetExactDist(860.0f, 58.0f, 517.0f) > 0.5f)
+// Search only the short bend at the first ambush. A single side step cannot get around the rock.
+bool WalkPitDetour(Player* player, Position const& goal)
+{
+    if (player->GetMapId() != MAP_PIT_OF_SARON || player->isMoving() || player->GetExactDist(goal) > 24.0f)
         return false;
 
-    float const height = player->GetCollisionHeight();
+    constexpr int width = 25;
+    constexpr int count = width * width;
+    constexpr int start = count / 2;
+    std::array<int, count> parent;
+    parent.fill(-1);
+    std::array<int, count> queue;
+    std::array<float, count> floor;
+    queue[0] = start;
+    parent[start] = start;
+    floor[start] = player->GetPositionZ();
+    int size = 1;
     Map* map = player->GetMap();
-    for (float radius : {2.0f, 4.0f, 6.0f})
-        for (float offset : {0.6f, -0.6f, 1.2f, -1.2f, 1.8f, -1.8f, 2.4f, -2.4f})
+    uint32 const phase = player->GetPhaseMask();
+    float const height = player->GetCollisionHeight();
+    auto x = [player](int index) { return player->GetPositionX() + (index % width - width / 2); };
+    auto y = [player](int index) { return player->GetPositionY() + (index / width - width / 2); };
+    for (int head = 0; head < size; ++head)
+    {
+        int const from = queue[head];
+        if (from != start && goal.GetExactDist(x(from), y(from), floor[from]) < 2.0f &&
+            map->isInLineOfSight(x(from), y(from), floor[from] + height, goal.GetPositionX(), goal.GetPositionY(),
+                                 goal.GetPositionZ() + height, phase, LINEOFSIGHT_ALL_CHECKS,
+                                 VMAP::ModelIgnoreFlags::Nothing))
         {
-            float const x = player->GetPositionX() + radius * std::cos(bearing + offset);
-            float const y = player->GetPositionY() + radius * std::sin(bearing + offset);
-            float const z = map->GetHeight(player->GetPhaseMask(), x, y, player->GetPositionZ() + 3.0f, true, 6.0f);
-            if (std::abs(z - player->GetPositionZ()) <= 3.0f &&
-                map->isInLineOfSight(x, y, z + height, goal.GetPositionX(), goal.GetPositionY(),
-                                     goal.GetPositionZ() + height, player->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS,
-                                     VMAP::ModelIgnoreFlags::Nothing) && SurfaceStep(player, x, y, 1.8f))
-                return true;
+            Movement::PointsArray path;
+            for (int i = from; i != start; i = parent[i])
+                path.emplace_back(x(i), y(i), floor[i]);
+            path.emplace_back(x(start), y(start), floor[start]);
+            std::reverse(path.begin(), path.end());
+            if (path.size() < 3)
+                return SurfaceStep(player, x(from), y(from), 1.8f);
+
+            player->GetMotionMaster()->MoveSplinePath(&path, FORCED_MOVEMENT_RUN);
+            return true;
         }
+
+        for (int delta : {1, -1, width, -width})
+        {
+            int const next = from + delta;
+            if (next < 0 || next >= count || parent[next] != -1 || std::abs(next % width - from % width) > 1)
+                continue;
+
+            float const z = map->GetHeight(phase, x(next), y(next), floor[from] + 2.0f, true, 4.0f);
+            if (!std::isfinite(z) || std::abs(z - floor[from]) > 1.8f ||
+                map->IsInWater(phase, x(next), y(next), z, height))
+                continue;
+
+            auto clear = [&](float lift)
+            {
+                return map->isInLineOfSight(x(from), y(from), floor[from] + lift, x(next), y(next), z + lift,
+                                            phase, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+            };
+            if (!clear(1.5f) || !clear(height))
+                continue;
+
+            parent[next] = from;
+            floor[next] = z;
+            queue[size++] = next;
+        }
+    }
     return false;
 }
 
