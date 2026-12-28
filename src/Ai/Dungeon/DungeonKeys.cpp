@@ -24,6 +24,7 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
+#include "Playerbots.h"
 #include "Timer.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
