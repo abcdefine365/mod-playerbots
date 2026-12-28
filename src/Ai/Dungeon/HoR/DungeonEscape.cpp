@@ -101,6 +101,29 @@ public:
 
         // Only the instance can advance a checkpoint. Each ambush has its own kill counter.
         uint32 const stage = instance.GetData(PitProgress);
+        // A full wipe at Tyrannus leaves the intro completed. A straight path from the
+        // entrance to the arena ends below the cliff. Walk the cleared road and tunnel again.
+        constexpr uint32 returnRoad = 100;
+        constexpr uint32 returnTunnel = 101;
+        if (stage == TyrannusIntro && (bot->GetPositionZ() < 570.0f ||
+            progress.checkpoint == returnRoad || progress.checkpoint == returnTunnel))
+        {
+            if (progress.checkpoint != returnTunnel)
+            {
+                Checkpoint(returnRoad);
+                static std::array<Position, 9> const road = {{
+                    {810.0f, 111.0f, 509.0f}, {831.5f, 86.4f, 510.2f}, {867.5f, 75.2f, 524.5f},
+                    {905.5f, 84.0f, 549.3f}, {928.0f, 64.0f, 566.0f}, UpperRoad[0], UpperRoad[1],
+                    UpperRoad[2], UpperRoad[3],
+                }};
+                if (!Traverse(road))
+                    return true;
+                Checkpoint(returnTunnel);
+            }
+            ResumeTunnel();
+            if (!Traverse(Tunnel))
+                return true;
+        }
         Checkpoint(stage);
 
         // Six enemies can engage at once on the upper road. Keep the healer within reach
