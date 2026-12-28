@@ -190,6 +190,22 @@ bool CrossBridge(Player* player, float limit)
            SurfaceStep(player, std::min({x + 6.0f, limit, BridgeExit}), BridgeY);
 }
 
+// The cleared stairs connect the entrance ramp to both the device platforms and the cave.
+// A released follower needs the same route even when the tank survived beyond Taldaram.
+bool EasternStairs(Player* bot)
+{
+    if (bot->GetPositionZ() <= 16.0f || bot->GetPositionY() <= -943.0f || bot->GetPositionY() >= -865.0f)
+        return false;
+
+    if (bot->GetPositionX() < 558.0f)
+        return DungeonGuide::WalkStep(bot, {568.0f, -907.5f, 22.7f});
+    if (bot->GetPositionX() < 618.0f)
+        return DungeonGuide::WalkStep(bot, {623.8f, -899.9f, 22.7f});
+    if (bot->GetPositionX() < 673.0f)
+        return DungeonGuide::WalkStep(bot, {678.1f, -866.5f, 10.2f});
+    return false;
+}
+
 bool RejoinOldKingdom(PlayerbotAI* ai, Player* tank)
 {
     Player* bot = ai->GetBot();
@@ -215,6 +231,10 @@ bool RejoinOldKingdom(PlayerbotAI* ai, Player* tank)
             return DungeonGuide::WalkStep(bot, {546.6f, -989.5f, 38.2f});
         return DungeonGuide::WalkStep(bot, {424.0f, -1052.2f, 30.1f});
     }
+
+    if (Done(bot, Taldaram.Boss) && tank->GetPositionY() > -865.0f && tank->GetPositionZ() < 16.0f &&
+        bot->GetExactDist(tank) > 65.0f && EasternStairs(bot))
+        return true;
 
     if (tank->GetPositionY() < -865.0f || tank->GetPositionZ() > 30.0f || bot->GetPositionX() < 320.0f ||
         bot->GetPositionX() > 575.0f || bot->GetPositionY() < -1125.0f || bot->GetPositionY() > -905.0f ||
@@ -393,19 +413,9 @@ public:
 
     bool OldKingdom(InstanceScript& instance)
     {
-        // After a wipe the next boss can be over 500 yards away by road. Return via the
-        // cleared eastern stairs instead of asking for a single path through the cave roof.
-        // A wipe at Jedoga still returns the party here after Amanitar has died.
         if (instance.IsBossDone(1) && bot->GetMap()->IsHeroic() && !instance.IsBossDone(2) &&
-            bot->GetPositionZ() > 16.0f && bot->GetPositionY() > -943.0f && bot->GetPositionY() < -865.0f)
-        {
-            if (bot->GetPositionX() < 558.0f)
-                return DungeonGuide::WalkStep(bot, {568.0f, -907.5f, 22.7f});
-            if (bot->GetPositionX() < 618.0f)
-                return DungeonGuide::WalkStep(bot, {623.8f, -899.9f, 22.7f});
-            if (bot->GetPositionX() < 673.0f)
-                return DungeonGuide::WalkStep(bot, {678.1f, -866.5f, 10.2f});
-        }
+            EasternStairs(bot))
+            return true;
 
         if (instance.IsBossDone(1) && bot->GetMap()->IsHeroic() && !instance.IsBossDone(2) &&
             CaveStep(bot, instance.IsBossDone(4)))
