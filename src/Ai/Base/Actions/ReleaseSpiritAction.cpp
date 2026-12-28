@@ -206,6 +206,14 @@ bool AutoReleaseSpiritAction::WaitForResurrection()
         _waitStart = now;
     }
 
+    // Eregos can die while the only healer is dead and the others are still on drakes.
+    // Let the party finish the transition to the cache before releasing.
+    if (bot->GetMapId() == MAP_THE_OCULUS && bot->GetInstanceScript() &&
+        bot->GetInstanceScript()->GetData(3) == DONE && getMSTimeDiff(_waitStart, now) < 15 * IN_MILLISECONDS)
+        for (GroupReference* ref = bot->GetGroup()->GetFirstMember(); ref; ref = ref->next())
+            if (Player* member = ref->GetSource(); member && member->IsInMap(bot) && member->IsAlive())
+                return true;
+
     // Running back cannot catch the moving escape. Keep the corpse in the instance
     // while anyone is still fleeing; a full wipe can release immediately.
     InstanceScript* halls = bot->GetMapId() == MAP_HALLS_OF_REFLECTION ? bot->GetInstanceScript() : nullptr;
