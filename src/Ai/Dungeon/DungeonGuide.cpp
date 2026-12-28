@@ -1696,6 +1696,7 @@ bool Update(PlayerbotAI* ai)
         auto const route = Route(bot);
         if (state.Step >= route.size() || !route[state.Step].Boss || !Done(tank, route[state.Step]))
         {
+            uint32 const now = getMSTime();
             // At the first Pit bend, chasing each other across the lip can keep both players out of sight.
             // Use a fixed point on the cleared road until the party can see the tank again.
             if (tank->GetMapId() == MAP_PIT_OF_SARON && tank->GetExactDist(856.0f, 60.0f, 517.0f) < 13.0f &&
@@ -1719,7 +1720,6 @@ bool Update(PlayerbotAI* ai)
                 }
             }
 
-            uint32 const now = getMSTime();
             if (bot != tank)
             {
                 if (Available(bot) && !bot->GetVehicle() && !bot->GetTransport() &&
