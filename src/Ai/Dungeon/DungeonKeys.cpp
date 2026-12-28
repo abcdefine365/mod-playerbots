@@ -875,7 +875,7 @@ bool RecoverLanding(Player* player)
     // A headless player can stop above the floor after Gravity Well or a fight on the Hadronox ramp.
     if (!player || !player->IsInWorld() ||
         (player->GetMapId() != MAP_THE_NEXUS && player->GetMapId() != MAP_AZJOL_NERUB &&
-         player->GetMapId() != MAP_PIT_OF_SARON) || player->IsBeingTeleported() ||
+         player->GetMapId() != MAP_PIT_OF_SARON && player->GetMapId() != 602) || player->IsBeingTeleported() ||
         !player->IsAlive() || player->IsInCombat() || IsRealPlayer(player) || IsSelfBot(player) ||
         player->GetVehicle() || player->GetTransport() || player->IsFlying() || player->IsGravityDisabled() ||
         player->IsHovering() || player->IsInWater() || player->IsCrowdControlled() || player->IsRooted() ||
@@ -885,7 +885,13 @@ bool RecoverLanding(Player* player)
     float const z = player->GetPositionZ();
     bool const ramp = player->GetMapId() == MAP_AZJOL_NERUB;
     bool const forge = player->GetMapId() == MAP_PIT_OF_SARON;
-    if (forge)
+    bool const lightning = player->GetMapId() == 602;
+    if (lightning)
+    {
+        if (player->GetExactDist2d(1047.0f, 26.0f) > 28.0f || !Done(player, 28546))
+            return false;
+    }
+    else if (forge)
     {
         if (z < 520.0f || z > 580.0f || player->GetExactDist2d(712.0f, -215.0f) > 80.0f ||
             !Done(player, 36494))
@@ -902,11 +908,12 @@ bool RecoverLanding(Player* player)
     else if (player->GetExactDist2d(494.73f, 89.13f) > 40.0f || !Done(player, 26731))
         return false;
 
-    float const floor = forge
+    float const floor = (forge || lightning)
         ? player->GetMap()->GetHeight(player->GetPhaseMask(), player->GetPositionX(), player->GetPositionY(),
                                       z + 2.0f, true, 50.0f)
         : player->GetMapHeight(player->GetPositionX(), player->GetPositionY(), z, true, 20.0f);
     if (!std::isfinite(floor) || (forge ? floor < 520.0f || floor > 535.0f :
+                                 lightning ? floor < 50.0f || floor > 62.0f :
                                  ramp ? floor < 730.0f || floor > 745.0f : std::abs(floor + 16.04f) > 2.0f))
         return false;
 
