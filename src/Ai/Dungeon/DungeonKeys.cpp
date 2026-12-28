@@ -167,14 +167,15 @@ bool SurfaceStep(Player* player, float endX, float endY, float maxRise = 1.0f)
 }
 
 // The mesh projects the inner bend several yards below the actual cave floor.
-// Probe a short downhill step on the stone instead of aiming through the ledge.
-bool DescendCave(Player* player)
+// Probe the same stone in both directions after the party turns back from Amanitar.
+bool CaveStep(Player* player, bool climbing)
 {
     float const x = player->GetPositionX();
-    if (player->GetExactDist(455.0f, -870.4f, -47.0f) > 14.0f || x <= 446.0f || player->GetPositionZ() < -56.0f)
+    if (player->GetExactDist(455.0f, -870.4f, -47.0f) > 14.0f || player->GetPositionZ() < -56.0f ||
+        (climbing ? (x >= 459.0f || player->GetPositionZ() > -42.0f) : x <= 446.0f))
         return false;
 
-    float const endX = x - 3.0f;
+    float const endX = x + (climbing ? 3.0f : -3.0f);
     float const y = player->GetPositionY();
     for (float lane : {-872.0f, -869.0f, -875.0f})
         if (SurfaceStep(player, endX, std::clamp(lane, y - 2.0f, y + 2.0f), 1.6f))
@@ -405,7 +406,8 @@ public:
                 return DungeonGuide::WalkStep(bot, {678.1f, -866.5f, 10.2f});
         }
 
-        if (instance.IsBossDone(1) && bot->GetMap()->IsHeroic() && !instance.IsBossDone(4) && DescendCave(bot))
+        if (instance.IsBossDone(1) && bot->GetMap()->IsHeroic() && !instance.IsBossDone(2) &&
+            CaveStep(bot, instance.IsBossDone(4)))
             return true;
 
         if (instance.IsBossDone(2) && !instance.IsBossDone(3))
@@ -796,7 +798,9 @@ bool FollowBridge(PlayerbotAI* ai, Player* tank)
 
     if (bot->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM)
         return (bot->GetMap()->IsHeroic() && tank->GetPositionX() < bot->GetPositionX() - 3.0f &&
-                tank->GetPositionZ() < bot->GetPositionZ() && DescendCave(bot)) ||
+                tank->GetPositionZ() < bot->GetPositionZ() && CaveStep(bot, false)) ||
+               (bot->GetMap()->IsHeroic() && tank->GetPositionX() > bot->GetPositionX() + 3.0f &&
+                tank->GetPositionZ() > bot->GetPositionZ() && Done(bot, Amanitar.Boss) && CaveStep(bot, true)) ||
                RejoinOldKingdom(ai, tank) ||
                (Done(bot, Jedoga.Boss) && !Done(bot, Volazj.Boss) && ClimbTempleRamp(bot, tank->GetPositionY()));
 
