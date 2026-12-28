@@ -1308,6 +1308,11 @@ bool Update(PlayerbotAI* ai)
         return false;
     }
 
+    if (!party.Human && (state.Control == Mode::Active || state.Control == Mode::Blocked) &&
+        !bot->IsStandState() && Available(bot) && bot->GetHealthPct() >= 90.0f &&
+        (bot->getPowerType() != POWER_MANA || bot->GetPowerPct(POWER_MANA) >= 90.0f))
+        bot->SetStandState(UNIT_STAND_STATE_STAND);
+
     if (std::any_of(party.Members.begin(), party.Members.end(), [](Player* member) { return member->IsInCombat(); }))
     {
         if (bot->GetMapId() == MAP_THE_OCULUS && state.Control == Mode::Active && !party.Human &&
@@ -1405,13 +1410,7 @@ bool Update(PlayerbotAI* ai)
     if (state.Control == Mode::Blocked && !state.Human)
     {
         if (!bot->IsStandState())
-        {
-            if (!Available(bot) || bot->GetHealthPct() < 65.0f ||
-                (bot == party.Healer && bot->GetPowerPct(POWER_MANA) < MinMana))
-                return false;
-
-            bot->SetStandState(UNIT_STAND_STATE_STAND);
-        }
+            return false;
         auto const route = Route(bot);
         if (state.Step >= route.size() || !route[state.Step].Boss || !Done(tank, route[state.Step]))
         {
