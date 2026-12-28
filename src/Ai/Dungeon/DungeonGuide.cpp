@@ -1703,6 +1703,22 @@ bool Update(PlayerbotAI* ai)
             return true;
     }
 
+    // Casters finish the ambush north of the rock. Stay on the approach side until
+    // the western lane opens up. Cutting directly south here strands them on the lip.
+    if (!party.Human && bot != tank && bot->GetMapId() == MAP_PIT_OF_SARON &&
+        (state.Control == Mode::Active || state.Control == Mode::Blocked) &&
+        tank->GetExactDist(865.0f, 56.0f, 519.0f) < 22.0f &&
+        bot->GetPositionY() > 61.0f && bot->GetPositionY() < 82.0f &&
+        bot->GetPositionX() > 850.0f && bot->GetPositionX() < 866.0f &&
+        bot->GetPositionZ() > 512.0f && bot->GetPositionZ() < 525.0f &&
+        Available(bot) && !bot->GetTransport() && !bot->GetVehicle() && ai->CanMove() &&
+        !bot->IsWithinLOSInMap(tank))
+    {
+        Position const west(847.0f, 63.0f, 515.5f);
+        if (DungeonKeys::GroundedRendezvousStep(bot, west) || TryPath(bot, west))
+            return true;
+    }
+
     // At the first Pit bend, chasing each other across the lip can keep both players out of sight.
     // Use a fixed point on the cleared road until the party can see the tank again.
     if (!party.Human && tank->GetMapId() == MAP_PIT_OF_SARON &&
