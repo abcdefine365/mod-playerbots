@@ -1514,6 +1514,25 @@ void PlayerbotAI::HandleBotOutgoingPacket(WorldPacket const& packet)
             bot->StopMoving();
             bot->GetMotionMaster()->Clear();
 
+            // At the edge of Krystallus's platform a missing floor can project a short
+            // knockback onto the zero-height grid below the instance. Back off only that
+            // invalid projection, keeping the vertical impulse and real sloped landings.
+            if (bot->GetMapId() == MAP_HALLS_OF_STONE && verticalSpeed > 0.0f &&
+                bot->GetExactDist(1007.0f, 870.9f, 182.9f) < 25.0f)
+            {
+                float const angle = bot->GetRelativeAngle(bot->GetPositionX() - vcos,
+                                                          bot->GetPositionY() - vsin) + float(M_PI);
+                float const halfTime = verticalSpeed / Movement::gravity;
+                for (int probe = 0; probe < 8 && horizontalSpeed > 0.11f; ++probe)
+                {
+                    Position landing = bot->GetPosition();
+                    bot->MovePositionToFirstCollision(landing, 2 * halfTime * horizontalSpeed, angle);
+                    if (std::abs(landing.GetPositionZ()) > 0.1f)
+                        break;
+                    horizontalSpeed = std::max(0.11f, horizontalSpeed * 0.5f);
+                }
+            }
+
             // Unit* currentTarget = GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
             // Bots are client-controlled players, so opt past the guard that protects real clients.
             bot->GetMotionMaster()->MoveKnockbackFrom(bot->GetPositionX() - vcos, bot->GetPositionY() - vsin,
