@@ -50,7 +50,13 @@ bool WalkBalcony(Player* ghost, uint32 portal)
                                    {5596.0f, 2013.0f, 798.04f},
                                    {5588.0f, 2010.0f, 798.18f},
                                    {5584.9f, 2008.7f, 798.04f}};
-    static Position const halls[] = {{5630.0f, 2005.0f, 798.05f}, {5629.0f, 1978.0f, 802.38f}};
+    // Keep to the Forge side of the central landing before turning onto the Halls stairs.
+    // The trigger center is well above the floor. Cross the gate at walking height.
+    static Position const halls[] = {{5644.0f, 2026.0f, 798.05f},
+                                     {5642.0f, 2013.0f, 798.05f},
+                                     {5630.0f, 2001.0f, 798.05f},
+                                     {5629.0f, 1978.0f, 802.38f},
+                                     {5628.0f, 1962.0f, 803.02f}};
 
     PlayerbotAI* ai = GET_PLAYERBOT_AI(ghost);
     if (!ai)
