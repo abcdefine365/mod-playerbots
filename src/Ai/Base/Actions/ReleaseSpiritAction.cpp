@@ -87,6 +87,21 @@ void ReleaseSpiritAction::LogRelease(std::string const& releaseMsg) const
         releaseMsg.c_str());
 }
 
+namespace
+{
+bool FrozenHallsRecovery(PlayerbotAI* ai)
+{
+    uint32 const map = ai->GetBot()->GetMapId();
+    return (map == MAP_THE_FORGE_OF_SOULS || map == MAP_PIT_OF_SARON || map == MAP_HALLS_OF_REFLECTION) &&
+           DungeonGuide::HasActiveParty(ai);
+}
+
+bool CanReviveParty(Player* player)
+{
+    return player->HasSpell(2006) || player->HasSpell(7328) || player->HasSpell(2008) || player->HasSpell(50769);
+}
+}  // namespace
+
 // AutoReleaseSpiritAction implementation
 bool AutoReleaseSpiritAction::Execute(Event /*event*/)
 {
@@ -151,10 +166,7 @@ bool AutoReleaseSpiritAction::WaitForResurrection()
     if (getMSTimeDiff(_waitStart, now) >= waitForResurrection)
         return false;
 
-    constexpr uint32 resurrection = 2006;
-    constexpr uint32 redemption = 7328;
-    constexpr uint32 ancestralSpirit = 2008;
-    constexpr uint32 revive = 50769;
+    bool const recovery = FrozenHallsRecovery(botAI);
     // The Pit outro moves the living party back across the temporary fire barrier.
     // Keep the usual deadline while a reviver is still on the other side of the arena.
     InstanceScript* pit = bot->GetMapId() == MAP_PIT_OF_SARON ? bot->GetInstanceScript() : nullptr;
@@ -162,9 +174,10 @@ bool AutoReleaseSpiritAction::WaitForResurrection()
     for (GroupReference* ref = bot->GetGroup()->GetFirstMember(); ref; ref = ref->next())
     {
         Player* ally = ref->GetSource();
-        if (ally && ally->IsAlive() && ally->IsWithinDistInMap(bot, outro ? 145.0f : 60.0f) &&
-            (ally->HasSpell(resurrection) || ally->HasSpell(redemption) || ally->HasSpell(ancestralSpirit) ||
-             ally->HasSpell(revive)))
+        if (!ally || !ally->IsWithinDistInMap(bot, outro ? 145.0f : 60.0f) || !CanReviveParty(ally))
+            continue;
+        // Keep bodies available to a shaman or soulstoned healer until the pack resets.
+        if (ally->IsAlive() || (recovery && ally->GetUInt32Value(PLAYER_SELF_RES_SPELL)))
             return true;
     }
 
@@ -305,7 +318,7 @@ void RepopAction::PerformGraveyardTeleport(GraveyardStruct const* graveyard) con
 // SelfResurrectAction implementation for Warlock's Soulstone Resurrection/Shaman's Reincarnation
 bool SelfResurrectAction::Execute(Event /*event*/)
 {
-    if (!bot->IsAlive() && bot->GetUInt32Value(PLAYER_SELF_RES_SPELL))
+    if (isUseful())
     {
         WorldPacket packet(CMSG_SELF_RES);
         bot->GetSession()->HandleSelfResOpcode(packet);
@@ -315,5 +328,15 @@ bool SelfResurrectAction::Execute(Event /*event*/)
 }
 bool SelfResurrectAction::isUseful()
 {
-    return !bot->IsAlive() && bot->GetUInt32Value(PLAYER_SELF_RES_SPELL);
+    if (bot->IsAlive() || !bot->GetUInt32Value(PLAYER_SELF_RES_SPELL))
+        return false;
+    if (FrozenHallsRecovery(botAI) && CanReviveParty(bot))
+    {
+        if (bot->isResurrectRequested())
+            return false;
+        for (Player* member : botAI->GetAllPlayersInGroup())
+            if (member && member->IsInMap(bot) && member->IsAlive() && member->IsInCombat())
+                return false;
+    }
+    return true;
 }
