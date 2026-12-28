@@ -395,7 +395,8 @@ public:
     {
         // After a wipe the next boss can be over 500 yards away by road. Return via the
         // cleared eastern stairs instead of asking for a single path through the cave roof.
-        if (instance.IsBossDone(1) && bot->GetMap()->IsHeroic() && !instance.IsBossDone(4) &&
+        // A wipe at Jedoga still returns the party here after Amanitar has died.
+        if (instance.IsBossDone(1) && bot->GetMap()->IsHeroic() && !instance.IsBossDone(2) &&
             bot->GetPositionZ() > 16.0f && bot->GetPositionY() > -943.0f && bot->GetPositionY() < -865.0f)
         {
             if (bot->GetPositionX() < 558.0f)
