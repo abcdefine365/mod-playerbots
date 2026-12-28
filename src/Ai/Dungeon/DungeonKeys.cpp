@@ -742,7 +742,8 @@ bool WalkGundrakBank(Player* player, Position const& goal)
     if (player->GetMapId() != MAP_GUNDRAK || player->GetPositionX() < 1600.0f ||
         player->GetPositionX() > 1710.0f || player->GetPositionY() < 610.0f ||
         player->GetPositionY() > 710.0f || player->GetPositionZ() < 120.0f ||
-        player->GetPositionZ() > 146.0f || std::abs(goal.GetPositionZ() - player->GetPositionZ()) > 25.0f)
+        player->GetPositionZ() > 146.0f || goal.GetPositionY() > 675.0f ||
+        std::abs(goal.GetPositionZ() - player->GetPositionZ()) > 25.0f)
         return false;
 
     // The reverse mesh path crosses the edge of the bank. Check each step against the visible floor.
