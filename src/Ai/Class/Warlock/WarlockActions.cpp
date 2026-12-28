@@ -5,6 +5,7 @@
  */
 
 #include "WarlockActions.h"
+#include "DungeonGuide.h"
 #include "Event.h"
 #include "Item.h"
 #include "ObjectGuid.h"
@@ -234,8 +235,14 @@ static bool HasSoulstoneAura(Unit* unit)
 }
 
 // Use the soulstone item on the bot itself with nc strategy "ss self"
-bool UseSoulstoneSelfAction::Execute(Event /*event*/)
+bool UseSoulstoneSelfAction::Execute(Event event)
 {
+    // A surviving healer can bring back the whole group behind the entrance gate.
+    uint32 const map = bot->GetMapId();
+    if ((map == MAP_THE_FORGE_OF_SOULS || map == MAP_PIT_OF_SARON || map == MAP_HALLS_OF_REFLECTION) &&
+        DungeonGuide::HasActiveParty(botAI))
+        return UseSoulstoneHealerAction(botAI).Execute(event);
+
     std::vector<Item*> items = AI_VALUE2(std::vector<Item*>, "inventory items", "soulstone");
     if (items.empty())
         return false;
