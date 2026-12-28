@@ -376,17 +376,33 @@ void FlyTo(Unit* drake, Position const& stop)
                 // spire instead, then retry the vertical ray after each clear step.
                 float const bearing = std::atan2(drake->GetPositionY() - 1050.0f,
                                                 drake->GetPositionX() - 1100.0f);
-                for (float offset : {0.0f, 0.6f, -0.6f, 1.2f, -1.2f})
+                // A rider can mount on a slope with the drake's origin at floor level.
+                // Find an open climb above a nearby turn before flying out from under the roof.
+                for (float offset : {0.0f, 0.6f, -0.6f, 1.2f, -1.2f, 1.8f, -1.8f, 2.4f, -2.4f, 3.14f})
                 {
-                    Position side(drake->GetPositionX() + 6.0f * std::cos(bearing + offset),
-                                  drake->GetPositionY() + 6.0f * std::sin(bearing + offset),
-                                  drake->GetPositionZ());
-                    if (ClearSpireLeg(drake, side))
+                    Position turn(drake->GetPositionX() + 8.0f * std::cos(bearing + offset),
+                                  drake->GetPositionY() + 8.0f * std::sin(bearing + offset),
+                                  std::min(cruise, drake->GetPositionZ() + 3.0f));
+                    Position const above(turn.GetPositionX(), turn.GetPositionY(), cruise);
+                    if (ClearSpireLeg(drake, turn) && ClearSpireLeg(drake, above, &turn))
                     {
-                        point = side;
+                        point = turn;
                         break;
                     }
                 }
+
+                if (point.GetExactDist2d(drake) < 0.1f)
+                    for (float offset : {0.0f, 0.6f, -0.6f, 1.2f, -1.2f})
+                    {
+                        Position side(drake->GetPositionX() + 6.0f * std::cos(bearing + offset),
+                                      drake->GetPositionY() + 6.0f * std::sin(bearing + offset),
+                                      drake->GetPositionZ());
+                        if (ClearSpireLeg(drake, side))
+                        {
+                            point = side;
+                            break;
+                        }
+                    }
             }
             // A chase or a double pull can leave the rider under a different platform's overhang.
             if (killed >= 7 && killed <= 10 &&
