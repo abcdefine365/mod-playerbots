@@ -293,6 +293,37 @@ bool HoRDefendAction::Execute(Event /*event*/)
         if (bot->GetExactDist(leader) > EscortRadius)
             return MoveTo(bot->GetMapId(), leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ(),
                           false, false, true, false, MovementPriority::MOVEMENT_COMBAT);
+
+        // Vomit Spray is an instant ten-yard cone. Cross behind the abomination before
+        // it casts, keeping the escort reachable and the tank in control of its facing.
+        if (!PlayerbotAI::IsTank(bot) && botAI->CanMove() && !bot->isMoving() && !bot->IsNonMeleeSpellCast(false))
+            for (Player* ally : botAI->GetAllPlayersInGroup())
+            {
+                if (!ally || !ally->IsAlive() || !ally->IsInMap(bot))
+                    continue;
+
+                for (Unit* add : ally->getAttackers())
+                {
+                    if (add->GetEntry() != LumberingAbomination || !add->IsAlive() || add->GetVictim() == bot ||
+                        !add->IsInMap(bot) || add->GetExactDist2d(bot) > 11.0f ||
+                        !add->HasInArc(float(M_PI), bot))
+                        continue;
+
+                    float const side = add->GetRelativeAngle(bot) <= float(M_PI) ? 1.0f : -1.0f;
+                    float const radius = PlayerbotAI::IsMelee(bot) ? 3.5f : 7.0f;
+                    for (float sign : {side, -side})
+                    {
+                        float const angle = add->GetOrientation() + sign * 2.2f;
+                        float const x = add->GetPositionX() + radius * std::cos(angle);
+                        float const y = add->GetPositionY() + radius * std::sin(angle);
+                        float const z = bot->GetMapHeight(x, y, bot->GetPositionZ() + 2.0f, true, 6.0f);
+                        if (std::abs(z - bot->GetPositionZ()) < 3.0f && leader->GetExactDist(x, y, z) < EscortRadius &&
+                            bot->IsWithinLOS(x, y, z + 1.0f) &&
+                            MoveTo(bot->GetMapId(), x, y, z, false, false, true, false, MovementPriority::MOVEMENT_COMBAT))
+                            return true;
+                    }
+                }
+            }
     }
 
     if (!escape && PlayerbotAI::IsTank(bot))
