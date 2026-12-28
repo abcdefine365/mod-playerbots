@@ -1582,7 +1582,13 @@ bool Update(PlayerbotAI* ai)
         !bot->GetVehicle() && !bot->GetTransport() && bot->GetExactDist(tank) < 30.0f &&
         (bot == tank || !bot->IsWithinLOSInMap(tank)) && !Ready(party))
     {
-        Position const aisle(1055.8f, -178.0f, 60.9f);
+        Position const aisle(1055.8f, -178.0f, 56.7f);
+        // Melee bots can end a chase on the raised east side of the aisle.
+        if (bot->GetPositionX() > 1059.0f && bot->GetPositionX() < 1075.0f &&
+            std::abs(bot->GetPositionY() + 178.0f) < 7.0f &&
+            DungeonKeys::GroundedRendezvousStep(bot, aisle))
+            return true;
+
         if (bot->GetExactDist2d(aisle) > 2.0f && Walk(bot, aisle))
             return true;
     }
