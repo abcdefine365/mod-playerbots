@@ -51,7 +51,6 @@ bool AttackErekemAction::Execute(Event /*event*/)
             return true;
     }
 
-
     if (AI_VALUE(Unit*, "current target") != boss)
     {
         return Attack(boss);
