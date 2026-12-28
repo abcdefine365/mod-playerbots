@@ -13,6 +13,7 @@
 #include "ANTriggers.h"
 #include "Creature.h"
 #include "DungeonGuide.h"
+#include "Group.h"
 #include "Map.h"
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
@@ -159,30 +160,41 @@ bool CounterWatcherPack(PlayerbotAI* ai, Unit* skirmisher, Unit* caster, Unit* w
     }
 }
 
-bool StabilizeTank(PlayerbotAI* ai)
+bool StabilizeWatcherVictim(PlayerbotAI* ai)
 {
     Player* healer = ai->GetBot();
     if (healer->getClass() != CLASS_DRUID || !PlayerbotAI::IsHeal(healer) || healer->IsCrowdControlled() ||
         healer->IsNonMeleeSpellCast(false) || healer->GetHealthPct() < 30.0f)
         return false;
 
-    Player* tank = DungeonGuide::Tank(healer);
-    if (!tank || !tank->IsAlive() || !tank->IsInCombat() || tank->GetHealthPct() >= 65.0f ||
-        !healer->IsWithinLOSInMap(tank) || !healer->IsWithinDistInMap(tank, 38.0f))
+    Group* group = healer->GetGroup();
+    if (!group || group->isRaidGroup())
         return false;
 
-    // A watcher, a shadowcaster and a fixating skirmisher can all land their first attacks together.
-    // Reserve this response for a tank actively taking damage from the formation.
-    for (Unit* attacker : tank->getAttackers())
+    // Fixate can put the next lethal hit on a damage dealer while the tank has full health.
+    Player* patient = nullptr;
+    float lowest = 65.0f;
+    for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
     {
-        if (!attacker || !Krikthir::WatcherPriority(attacker->GetEntry()))
+        Player* member = ref->GetSource();
+        if (!member || !member->IsAlive() || !member->IsInCombat() || member->GetHealthPct() >= lowest ||
+            !healer->IsWithinDistInMap(member, 38.0f) || !healer->IsWithinLOSInMap(member))
             continue;
 
-        auto cast = [ai, tank](char const* spell)
-        { return ai->CanCastSpell(spell, tank) && ai->CastSpell(spell, tank); };
-        return cast("swiftmend") || cast("nourish") || cast("regrowth");
+        for (Unit* attacker : member->getAttackers())
+            if (attacker && Krikthir::WatcherPriority(attacker->GetEntry()))
+            {
+                patient = member;
+                lowest = member->GetHealthPct();
+                break;
+            }
     }
-    return false;
+    if (!patient)
+        return false;
+
+    auto cast = [ai, patient](char const* spell)
+    { return ai->CanCastSpell(spell, patient) && ai->CastSpell(spell, patient); };
+    return cast("swiftmend") || cast("nourish") || cast("regrowth");
 }
 }  // namespace
 
@@ -193,7 +205,7 @@ bool WatchersTargetAction::isUseful()
 
 bool WatchersTargetAction::Execute(Event /*event*/)
 {
-    if (bot->GetMap()->IsHeroic() && StabilizeTank(botAI))
+    if (bot->GetMap()->IsHeroic() && StabilizeWatcherVictim(botAI))
         return true;
 
     Unit* current = AI_VALUE(Unit*, "current target");
