@@ -677,18 +677,28 @@ bool Update(PlayerbotAI* ai)
 
 bool RecoverLanding(Player* player)
 {
-    // Gravity Well's final jump can end above Telestra's floor. A bot has no client to start the descent.
-    if (!player || !player->IsInWorld() || player->GetMapId() != MAP_THE_NEXUS || player->IsBeingTeleported() ||
+    // A headless player can stop above the floor after Gravity Well or a fight on the Hadronox ramp.
+    if (!player || !player->IsInWorld() ||
+        (player->GetMapId() != MAP_THE_NEXUS && player->GetMapId() != MAP_AZJOL_NERUB) || player->IsBeingTeleported() ||
         !player->IsAlive() || player->IsInCombat() || IsRealPlayer(player) || IsSelfBot(player) ||
-        player->GetExactDist2d(494.73f, 89.13f) > 40.0f || player->GetVehicle() || player->GetTransport() ||
-        player->IsFlying() || player->IsGravityDisabled() || player->IsHovering() || player->IsInWater() ||
-        player->IsCrowdControlled() || player->IsRooted() || player->HasUnitState(UNIT_STATE_IN_FLIGHT) ||
-        !player->movespline->Finalized() || !Done(player, 26731))
+        player->GetVehicle() || player->GetTransport() || player->IsFlying() || player->IsGravityDisabled() ||
+        player->IsHovering() || player->IsInWater() || player->IsCrowdControlled() || player->IsRooted() ||
+        player->HasUnitState(UNIT_STATE_IN_FLIGHT) || !player->movespline->Finalized())
         return false;
 
     float const z = player->GetPositionZ();
+    bool const ramp = player->GetMapId() == MAP_AZJOL_NERUB;
+    if (ramp)
+    {
+        if (z < 730.0f || z > 753.0f || player->GetExactDist2d(525.0f, 527.8f) > 13.0f ||
+            !player->GetInstanceScript() || !player->GetInstanceScript()->IsBossDone(1))
+            return false;
+    }
+    else if (player->GetExactDist2d(494.73f, 89.13f) > 40.0f || !Done(player, 26731))
+        return false;
+
     float const floor = player->GetMapHeight(player->GetPositionX(), player->GetPositionY(), z, true, 20.0f);
-    if (!std::isfinite(floor) || std::abs(floor + 16.04f) > 2.0f)
+    if (!std::isfinite(floor) || (ramp ? floor < 730.0f || floor > 745.0f : std::abs(floor + 16.04f) > 2.0f))
         return false;
 
     // Complete only a finished falling spline on the floor. Keep the normal damage calculation.
