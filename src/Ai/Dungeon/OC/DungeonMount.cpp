@@ -358,13 +358,16 @@ void FlyTo(Unit* drake, Position const& stop)
                 !drake->IsWithinLOS(point.GetPositionX(), point.GetPositionY(), cruise + 1.0f))
             {
                 // Leave the platform overhang before the next vertical climb.
-                float const bearing = drake->GetAngle(&stop);
+                // The route may point farther under the roof. Move away from the
+                // spire instead, then retry the vertical ray after each clear step.
+                float const bearing = std::atan2(drake->GetPositionY() - 1050.0f,
+                                                drake->GetPositionX() - 1100.0f);
                 for (float offset : {0.0f, 0.6f, -0.6f, 1.2f, -1.2f})
                 {
                     Position side(drake->GetPositionX() + 6.0f * std::cos(bearing + offset),
                                   drake->GetPositionY() + 6.0f * std::sin(bearing + offset),
                                   drake->GetPositionZ());
-                    if (side.GetExactDist2d(stop) < drake->GetExactDist2d(stop) && ClearSpireLeg(drake, side))
+                    if (ClearSpireLeg(drake, side))
                     {
                         point = side;
                         break;
@@ -417,7 +420,7 @@ void FlyTo(Unit* drake, Position const& stop)
         }
         else if (inner)
             point.Relocate(opening.GetPositionX(), opening.GetPositionY(), cruise);
-        else if (killed <= 10 && !SelectSpireLeg(drake, point))
+        else if (instance && instance->GetData(Varos) != DONE && !SelectSpireLeg(drake, point))
             return;
 
         // After a wipe the party can return from the entrance while Urom is on the opposite
