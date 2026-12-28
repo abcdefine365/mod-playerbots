@@ -36,14 +36,17 @@ bool AvoidTaldaramSphereAction::isUseful()
 
 bool AvoidTaldaramSphereAction::Execute(Event /*event*/)
 {
-    constexpr float danger = 9.0f;
-    constexpr float step = 11.0f;
+    // Spell 55926 triggers 55927 every 200 ms in an 18-yard radius. Leave room for the next tick.
+    constexpr float danger = 20.0f;
+    constexpr float maxStep = 22.0f;
     static std::vector<uint32> const entries = {30106, 31686, 31687};
     std::list<Creature*> spheres;
-    bot->GetCreatureListWithEntryInGrid(spheres, entries, danger + step);
+    bot->GetCreatureListWithEntryInGrid(spheres, entries, danger + maxStep);
     spheres.remove_if([](Creature* orb) { return !orb || !orb->IsAlive(); });
-    if (std::none_of(spheres.begin(), spheres.end(),
-                     [this](Creature* orb) { return bot->GetExactDist2d(orb) < danger; }))
+    float nearest = danger;
+    for (Creature* orb : spheres)
+        nearest = std::min(nearest, bot->GetExactDist2d(orb));
+    if (nearest >= danger)
         return false;
 
     // Three spheres split at right angles. Prefer a gap between their paths over a retreat along one path.
@@ -65,33 +68,41 @@ bool AvoidTaldaramSphereAction::Execute(Event /*event*/)
     }
 
     Position best;
-    float clearance = danger;
-    for (unsigned i = 0; i < 12; ++i)
+    float clearance = nearest;
+    // Ranged players near the edge only need a short sidestep. Avoid dragging the group out of healing range.
+    for (float step : {std::max(6.0f, maxStep - nearest), maxStep})
     {
-        float const angle = float(i) * float(M_PI) / 6.0f;
-        float const x = bot->GetPositionX() + step * std::cos(angle);
-        float const y = bot->GetPositionY() + step * std::sin(angle);
-        float const z = bot->GetMapHeight(x, y, bot->GetPositionZ() + 2.0f, true, 6.0f);
-        if (!std::isfinite(z) || std::abs(z - bot->GetPositionZ()) > 3.5f || !bot->IsWithinLOS(x, y, z))
-            continue;
+        for (unsigned i = 0; i < 12; ++i)
+        {
+            float const angle = float(i) * float(M_PI) / 6.0f;
+            float const x = bot->GetPositionX() + step * std::cos(angle);
+            float const y = bot->GetPositionY() + step * std::sin(angle);
+            float const z = bot->GetMapHeight(x, y, bot->GetPositionZ() + 2.0f, true, 6.0f);
+            if (!std::isfinite(z) || std::abs(z - bot->GetPositionZ()) > 3.5f || !bot->IsWithinLOS(x, y, z))
+                continue;
 
-        float distance = danger + step;
-        for (Path const& path : paths)
-        {
-            float const dx = x - path.X;
-            float const dy = y - path.Y;
-            float const lengthSq = path.Dx * path.Dx + path.Dy * path.Dy;
-            float const t = lengthSq > 0.1f ? std::clamp((dx * path.Dx + dy * path.Dy) / lengthSq, 0.0f, 1.0f) : 0.0f;
-            distance = std::min(distance, std::hypot(dx - t * path.Dx, dy - t * path.Dy));
+            float distance = danger + step;
+            for (Path const& path : paths)
+            {
+                float const dx = x - path.X;
+                float const dy = y - path.Y;
+                float const lengthSq = path.Dx * path.Dx + path.Dy * path.Dy;
+                float const t =
+                    lengthSq > 0.1f ? std::clamp((dx * path.Dx + dy * path.Dy) / lengthSq, 0.0f, 1.0f) : 0.0f;
+                distance = std::min(distance, std::hypot(dx - t * path.Dx, dy - t * path.Dy));
+            }
+            if (distance > clearance)
+            {
+                clearance = distance;
+                best.Relocate(x, y, z);
+            }
         }
-        if (distance > clearance)
-        {
-            clearance = distance;
-            best.Relocate(x, y, z);
-        }
+        if (clearance >= danger || step == maxStep)
+            break;
     }
-    return clearance > danger && MoveTo(bot->GetMapId(), best.GetPositionX(), best.GetPositionY(), best.GetPositionZ(),
-                                        false, false, true, false, MovementPriority::MOVEMENT_COMBAT);
+    return clearance > nearest + 1.0f &&
+           MoveTo(bot->GetMapId(), best.GetPositionX(), best.GetPositionY(), best.GetPositionZ(), false, false, true,
+                  false, MovementPriority::MOVEMENT_COMBAT);
 }
 
 bool UseHealthyMushroomAction::Execute(Event /*event*/)
