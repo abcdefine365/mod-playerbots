@@ -244,6 +244,20 @@ bool ClearSpireLeg(Unit* drake, Position const& to, Position const* turn = nullp
     return clear(height, height + 1.0f);
 }
 
+bool FlightDestination(Unit* drake, float& x, float& y, float& z)
+{
+    // Visible flight legs use raw splines, so MotionMaster alone has no destination.
+    if (!drake->movespline->Finalized())
+    {
+        auto const end = drake->movespline->FinalDestination();
+        x = end.x;
+        y = end.y;
+        z = end.z;
+        return true;
+    }
+    return drake->GetMotionMaster()->GetDestination(x, y, z);
+}
+
 bool SelectSpireLeg(Unit* drake, Position& goal)
 {
     float const z = goal.GetPositionZ();
@@ -252,7 +266,7 @@ bool SelectSpireLeg(Unit* drake, Position& goal)
 
     // Finish the chosen leg before reconsidering the route, even when another corner comes into view.
     float x, y, endZ;
-    if (drake->GetMotionMaster()->GetDestination(x, y, endZ))
+    if (FlightDestination(drake, x, y, endZ))
     {
         if (goal.GetExactDist(x, y, endZ) < 1.0f)
             return false;
@@ -450,7 +464,7 @@ void DungeonMount::Approach(Unit* drake, Position const& point)
 
     MotionMaster* motion = drake->GetMotionMaster();
     float x, y, z;
-    if (motion->GetDestination(x, y, z) && point.GetExactDist(x, y, z) < 1.0f)
+    if (FlightDestination(drake, x, y, z) && point.GetExactDist(x, y, z) < 1.0f)
         return;
 
     if (!drake->IsWithinLOS(point.GetPositionX(), point.GetPositionY(), point.GetPositionZ() + 1.0f))
