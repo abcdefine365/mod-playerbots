@@ -695,6 +695,16 @@ bool DungeonMount::FinishLanding(PlayerbotAI* ai)
     // A ground pull can start before the last drake reaches the platform.
     Position stop = NextPlatform(bot, instance);
     Unit* drake = bot->GetVehicleBase();
+    // A ground pack can put a trailing rider in combat before the group descends.
+    // Close the horizontal gap at cruise altitude, retaining the ordinary landing checks.
+    if (drake->GetExactDist2d(stop) > 8.0f && drake->GetExactDist2d(stop) < 40.0f &&
+        std::abs(drake->GetPositionZ() - 473.0f) < 2.0f && stop.GetPositionZ() < 450.0f &&
+        FlightReady(ai, stop, Formation::Boarding))
+    {
+        FlyTo(drake, stop);
+        return true;
+    }
+
     if (drake->GetExactDist2d(stop) > 14.0f || std::abs(drake->GetPositionZ() - stop.GetPositionZ()) > 58.0f)
         return false;
 
