@@ -774,10 +774,17 @@ bool WalkPitBend(Player* player, Position const& goal)
     float const distance = std::min(4.0f, player->GetExactDist2d(goal));
     if (distance < 0.5f)
         return false;
-    float const bearing = player->GetAngle(&goal);
+    Position const bend(862.0f, 58.0f, 517.9f);
+    Position const& step = player->GetPositionY() > 58.0f && goal.GetPositionY() < 59.0f &&
+                                   player->GetExactDist2d(bend) > 1.0f &&
+                                   !player->IsWithinLOS(goal.GetPositionX(), goal.GetPositionY(),
+                                                        goal.GetPositionZ() + 1.5f)
+                               ? bend : goal;
+    float const bearing = player->GetAngle(&step);
+    float const stride = std::min(distance, player->GetExactDist2d(step));
     for (float offset : {0.0f, 0.5f, -0.5f, 1.0f, -1.0f, 1.4f, -1.4f})
-        if (SurfaceStep(player, player->GetPositionX() + distance * std::cos(bearing + offset),
-                        player->GetPositionY() + distance * std::sin(bearing + offset), 1.8f))
+        if (SurfaceStep(player, player->GetPositionX() + stride * std::cos(bearing + offset),
+                        player->GetPositionY() + stride * std::sin(bearing + offset), 1.8f))
             return true;
 
     return false;
