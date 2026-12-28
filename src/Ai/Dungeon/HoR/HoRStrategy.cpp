@@ -84,6 +84,23 @@ char const* WaveDefense(Player* tank)
     }
 }
 
+uint32 EscortTaunt(Player* tank)
+{
+    switch (tank->getClass())
+    {
+        case CLASS_PALADIN:
+            return 62124; // Hand of Reckoning
+        case CLASS_WARRIOR:
+            return 355;
+        case CLASS_DRUID:
+            return 6795; // Growl
+        case CLASS_DEATH_KNIGHT:
+            return 56222; // Dark Command
+        default:
+            return 0;
+    }
+}
+
 char const* HallsInterrupt(Player* player)
 {
     switch (player->getClass())
@@ -365,6 +382,12 @@ bool HoRDefendAction::Execute(Event /*event*/)
             for (Unit* enemy : member->getAttackers())
             {
                 consider(enemy);
+                if (enemy->GetEntry() == LumberingAbomination && member != bot && PlayerbotAI::IsTank(bot) &&
+                    enemy->GetVictim() == member && leader->GetExactDist(enemy) <= DefenseRadius &&
+                    bot->IsValidAttackTarget(enemy) && bot->IsWithinLOSInMap(enemy))
+                    if (uint32 taunt = EscortTaunt(bot))
+                        if (botAI->CanCastSpell(taunt, enemy) && botAI->CastSpell(taunt, enemy))
+                            return true;
                 if (enemy->GetEntry() == RisenWitchDoctor && enemy->IsNonMeleeSpellCast(false) &&
                     leader->GetExactDist(enemy) <= DefenseRadius && bot->IsValidAttackTarget(enemy) &&
                     bot->IsWithinLOSInMap(enemy))
