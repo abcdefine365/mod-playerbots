@@ -643,14 +643,20 @@ std::span<Landmark const> Route(Player* player)
         {
             // Keep the entry side stable when the party crosses the center after the first boss.
             InstanceScript* instance = player->GetInstanceScript();
-            bool const north =
+            bool north =
                 instance && !instance->IsBossDone(1) && (instance->IsBossDone(0) || player->GetPositionY() < BridgeY);
-            if (player->GetMap()->IsHeroic())
+            if (PlayerbotAI* ai = GET_PLAYERBOT_AI(player))
             {
-                // A north entry still has Eck ahead after both wing bosses die.
-                bool const pendingEck = instance && instance->IsBossDone(0) && !instance->IsBossDone(4);
-                return (north || pendingEck) ? heroicNorth : heroicSouth;
+                auto& state = ai->GetAiObjectContext()->GetValue<DungeonGuide::State>("dungeon guide")->RefGet();
+                if (state.RouteInstance != player->GetInstanceId() || !state.RouteVariant)
+                {
+                    state.RouteInstance = player->GetInstanceId();
+                    state.RouteVariant = north ? 1 : 2;
+                }
+                north = state.RouteVariant == 1;
             }
+            if (player->GetMap()->IsHeroic())
+                return north ? heroicNorth : heroicSouth;
 
             return north ? northGundrak : southGundrak;
         }

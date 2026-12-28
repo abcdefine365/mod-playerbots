@@ -181,7 +181,14 @@ bool Inspect(Player* player, Party& party)
 void Reset(State& state, Party const& party)
 {
     Player* tank = party.Leader;
+    uint32 const routeInstance = state.RouteInstance;
+    uint32 const routeVariant = state.RouteVariant;
     state = {};
+    if (routeInstance == tank->GetInstanceId() && tank->GetMapId() == MAP_GUNDRAK)
+    {
+        state.RouteInstance = routeInstance;
+        state.RouteVariant = routeVariant;
+    }
     state.Group = tank->GetGroup()->GetGUID();
     state.Instance = tank->GetInstanceId();
     state.Map = tank->GetMapId();
