@@ -948,6 +948,47 @@ static Position EntranceApproach(Player* ghost, ReturnRoute& route, AreaTrigger 
     return Position(portal.x, portal.y, z);
 }
 
+namespace
+{
+constexpr bool OwnsMotion(uint32 recorded, uint32 current, bool finalized, bool effect)
+{
+    return recorded == current && !finalized && effect;
+}
+
+static_assert(OwnsMotion(42, 42, false, true));
+static_assert(!OwnsMotion(42, 43, false, true));
+static_assert(!OwnsMotion(42, 42, true, true));
+static_assert(!OwnsMotion(42, 42, false, false));
+}  // namespace
+
+void TrackKnockback(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    if (!bot->GetMap()->IsNonRaidDungeon() || bot->GetVehicle() || bot->GetTransport() ||
+        !HasActiveParty(ai))
+        return;
+
+    State& state = Progress(ai);
+    state.KnockbackSpline = bot->movespline->GetId();
+    state.KnockbackActive = true;
+}
+
+bool MovingFromKnockback(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    if (!bot->IsAlive() || !bot->GetMap()->IsNonRaidDungeon() || bot->GetVehicle() || bot->GetTransport())
+        return false;
+
+    State& state = Progress(ai);
+    if (!state.KnockbackActive)
+        return false;
+
+    state.KnockbackActive = state.Return.Instance == bot->GetInstanceId() &&
+        OwnsMotion(state.KnockbackSpline, bot->movespline->GetId(), bot->movespline->Finalized(),
+                   bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE);
+    return state.KnockbackActive;
+}
+
 bool HasActiveParty(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();

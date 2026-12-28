@@ -58,6 +58,8 @@ struct State
     uint32 RejoinStep = 0;
     uint32 NextCheck = 0;
     uint32 LastRallyDetour = 0;
+    uint32 KnockbackSpline = 0;
+    bool KnockbackActive = false;
     uint32 Attempts = 0;
     uint32 ReadyStep = 0;
     uint32 PatrolWait = 0;
@@ -78,6 +80,8 @@ public:
 
 Player* Tank(Player* member);
 bool HasActiveParty(PlayerbotAI* ai);
+void TrackKnockback(PlayerbotAI* ai);
+bool MovingFromKnockback(PlayerbotAI* ai);
 bool Update(PlayerbotAI* ai);
 bool ReturnToDungeon(PlayerbotAI* ai);
 bool Command(PlayerbotAI* ai, Player* owner, std::string const& text);

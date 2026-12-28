@@ -373,11 +373,9 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         inCombat = false;
     }
 
-    // Reactions and casts can stop movement. Let the Crystal Spikes arc finish first.
-    if (bot->GetMapId() == MAP_THE_NEXUS && bot->IsAlive() && !bot->GetVehicle() &&
-        bot->GetExactDist2d(264.96f, -225.42f) < 30.0f &&
-        bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE &&
-        !bot->movespline->Finalized())
+    // A cast or reaction can stop a clientless player in midair. Yield only
+    // while the exact motion started by the knockback packet is in control.
+    if (DungeonGuide::MovingFromKnockback(this))
         return;
 
     bool doMinimalReaction = minimal || !AllowActivity(REACT_ACTIVITY);
@@ -1540,6 +1538,7 @@ void PlayerbotAI::HandleBotOutgoingPacket(WorldPacket const& packet)
             // Bots are client-controlled players, so opt past the guard that protects real clients.
             bot->GetMotionMaster()->MoveKnockbackFrom(bot->GetPositionX() - vcos, bot->GetPositionY() - vsin,
                                                       horizontalSpeed, verticalSpeed, true);
+            DungeonGuide::TrackKnockback(this);
 
             // bot->AddUnitMovementFlag(MOVEMENTFLAG_FALLING);
             // bot->AddUnitMovementFlag(MOVEMENTFLAG_FORWARD);
