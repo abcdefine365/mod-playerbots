@@ -111,10 +111,10 @@ public:
             if (progress.checkpoint != returnTunnel)
             {
                 Checkpoint(returnRoad);
-                static std::array<Position, 9> const road = {{
-                    {810.0f, 111.0f, 509.0f}, {831.5f, 86.4f, 510.2f}, {867.5f, 75.2f, 524.5f},
-                    {905.5f, 84.0f, 549.3f}, {928.0f, 64.0f, 566.0f}, UpperRoad[0], UpperRoad[1],
-                    UpperRoad[2], UpperRoad[3],
+                static std::array<Position, 11> const road = {{
+                    {810.0f, 111.0f, 509.0f}, {831.5f, 86.4f, 510.2f}, {843.1f, 68.8f, 514.5f},
+                    {862.0f, 58.0f, 517.9f}, {866.4f, 55.0f, 520.3f}, Ramp[0], Ramp[1],
+                    UpperRoad[0], UpperRoad[1], UpperRoad[2], UpperRoad[3],
                 }};
                 if (!Traverse(road))
                     return true;
