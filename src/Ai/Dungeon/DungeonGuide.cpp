@@ -1326,6 +1326,15 @@ bool Update(PlayerbotAI* ai)
         (bot->getPowerType() != POWER_MANA || bot->GetPowerPct(POWER_MANA) >= 90.0f))
         bot->SetStandState(UNIT_STAND_STATE_STAND);
 
+    // The lower side of the final temple ramp can hide a tank directly below its healer.
+    // Back out onto the cleared stone before waiting for the party to see each other.
+    if (!party.Human && bot == tank && state.Control == Mode::Active &&
+        bot->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM && Available(bot) && ai->CanMove() &&
+        bot->GetPositionX() > 518.0f && bot->GetPositionX() < 543.0f &&
+        bot->GetPositionY() > -739.0f && bot->GetPositionY() < -682.0f && bot->GetPositionZ() < -29.0f &&
+        !bot->IsWithinLOSInMap(party.Healer) && DungeonKeys::FollowBridge(ai, tank))
+        return true;
+
     if (std::any_of(party.Members.begin(), party.Members.end(), [](Player* member) { return member->IsInCombat(); }))
     {
         if (bot->GetMapId() == MAP_THE_OCULUS && state.Control == Mode::Active && !party.Human &&
