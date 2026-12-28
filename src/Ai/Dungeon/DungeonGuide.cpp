@@ -1454,6 +1454,21 @@ bool Update(PlayerbotAI* ai)
             }
         }
 
+        // After a portal return the upper tunnel can be more than one path search away.
+        // Follow the cleared switchback from Ick instead of projecting onto the upper ledge.
+        if (state.Control == Mode::Active && !party.Human && bot->GetMapId() == MAP_PIT_OF_SARON &&
+            !bot->GetVehicle() && !bot->GetTransport() && tank->GetPositionZ() > 580.0f &&
+            bot->GetPositionX() > 835.0f && bot->GetPositionX() < 920.0f && bot->GetPositionY() > 60.0f &&
+            bot->GetPositionY() < 100.0f && bot->GetPositionZ() < 560.0f)
+        {
+            static Position const climb[] = {{867.5f, 75.2f, 524.5f}, {881.2f, 75.2f, 531.8f},
+                                             {893.4f, 77.0f, 541.3f}, {905.5f, 84.0f, 549.3f},
+                                             {918.0f, 75.0f, 556.0f}, {928.0f, 64.0f, 566.0f}};
+            for (Position const& step : climb)
+                if (step.GetPositionX() > bot->GetPositionX() + 3.0f && TryPath(bot, step))
+                    return true;
+        }
+
         // Move past the inside edge of the first ambush before climbing to the tank.
         if (state.Control == Mode::Active && !party.Human && bot->GetMapId() == MAP_PIT_OF_SARON &&
             tank->GetExactDist(866.4f, 55.0f, 520.3f) < 9.0f && bot->GetExactDist(860.4f, 66.1f, 518.3f) < 8.0f &&
