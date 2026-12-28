@@ -302,7 +302,7 @@ bool RegroupGroundedParty(Party const& party)
     if (party.Human || !tank->GetMap()->IsNonRaidDungeon() || tank->GetMapId() == 650 || tank->isMoving() ||
         !std::all_of(party.Members.begin(), party.Members.end(), [tank](Player* member)
         {
-            return Available(member) && tank->GetExactDist(member) < 15.0f && !member->GetVehicle() &&
+            return Available(member) && tank->IsWithinDistInMap(member, GatherRadius) && !member->GetVehicle() &&
                    !member->GetTransport() && !member->IsFlying() && !member->IsGravityDisabled() &&
                    !member->IsHovering() && !member->IsInWater();
         }) ||
@@ -325,7 +325,8 @@ bool RegroupGroundedParty(Party const& party)
                 !tank->IsWithinLOS(x, y, z) ||
                 !std::all_of(party.Members.begin(), party.Members.end(), [tank, x, y, z](Player* member)
                 {
-                    return tank->GetMap()->isInLineOfSight(x, y, z + tank->GetCollisionHeight(),
+                    return member->GetExactDist(x, y, z) <= GatherRadius &&
+                        tank->GetMap()->isInLineOfSight(x, y, z + tank->GetCollisionHeight(),
                         member->GetPositionX(), member->GetPositionY(),
                         member->GetPositionZ() + member->GetCollisionHeight(), tank->GetPhaseMask(),
                         LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
