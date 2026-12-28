@@ -1358,6 +1358,7 @@ bool Update(PlayerbotAI* ai)
             bool const separatedHealer = bot == quiet.Healer &&
                                          (bot->GetMapId() == Keep || bot->GetMapId() == MAP_UTGARDE_PINNACLE ||
                                           bot->GetMapId() == MAP_HALLS_OF_STONE ||
+                                          bot->GetMapId() == MAP_THE_NEXUS ||
                                           (bot->GetMapId() == MAP_PIT_OF_SARON && victim->GetEntry() == 37713)) &&
                                          bot->GetExactDist(quiet.Leader) > 12.0f &&
                                          !bot->IsWithinLOSInMap(quiet.Leader);
