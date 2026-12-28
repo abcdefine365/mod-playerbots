@@ -10,12 +10,21 @@
 #include "AttackAction.h"
 #include "NamedObjectContext.h"
 
+class InstanceScript;
+
 class HoRDefendAction : public AttackAction
 {
 public:
     explicit HoRDefendAction(PlayerbotAI* botAI) : AttackAction(botAI, "hor defend") {}
     bool isUseful() override;
     bool Execute(Event event) override;
+
+private:
+    bool PrepareForHorror(InstanceScript* instance);
+    uint32 falricStart = 0;
+    uint32 lastObservation = 0;
+    uint32 defendedCycle = 0;
+    uint32 falricInstance = 0;
 };
 
 class WotlkDungeonHoRActionContext : public NamedObjectContext<Action>

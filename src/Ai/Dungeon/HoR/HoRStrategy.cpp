@@ -130,11 +130,75 @@ bool HoRDefendTrigger::IsActive()
 
 bool HoRDefendAction::isUseful() { return bot->GetMapId() == HallsOfReflection::MapId && bot->IsInCombat(); }
 
+bool HoRDefendAction::PrepareForHorror(InstanceScript* instance)
+{
+    constexpr uint32 falric = 0;
+    if (instance->GetBossState(falric) != IN_PROGRESS)
+    {
+        falricStart = 0;
+        return false;
+    }
+
+    // Defiling Horror is instant. Reserve one defensive per twenty-second cycle.
+    uint32 const now = getMSTime();
+    if (!falricStart || falricInstance != bot->GetInstanceId() || getMSTimeDiff(lastObservation, now) > 30000)
+    {
+        falricStart = now;
+        falricInstance = bot->GetInstanceId();
+        defendedCycle = 0;
+    }
+    lastObservation = now;
+    uint32 const elapsed = getMSTimeDiff(falricStart, now);
+    uint32 const cycle = elapsed / 20000 + 1;
+    if (defendedCycle == cycle || elapsed % 20000 < 14500 || bot->IsNonMeleeSpellCast(false) ||
+        bot->IsCrowdControlled())
+        return false;
+
+    char const* spell = nullptr;
+    switch (bot->getClass())
+    {
+        case CLASS_DRUID:
+            spell = "barkskin";
+            break;
+        case CLASS_PALADIN:
+            spell = "divine protection";
+            break;
+        case CLASS_WARRIOR:
+            spell = "berserker rage";
+            break;
+        case CLASS_DEATH_KNIGHT:
+            spell = "anti-magic shell";
+            break;
+        case CLASS_PRIEST:
+            spell = "fear ward";
+            break;
+        case CLASS_SHAMAN:
+            spell = "tremor totem";
+            break;
+        case CLASS_ROGUE:
+            spell = "cloak of shadows";
+            break;
+        case CLASS_MAGE:
+            spell = "ice barrier";
+            break;
+        default:
+            return false;
+    }
+
+    if (!botAI->CanCastSpell(spell, bot) || !botAI->CastSpell(spell, bot))
+        return false;
+    defendedCycle = cycle;
+    return true;
+}
+
 bool HoRDefendAction::Execute(Event /*event*/)
 {
     InstanceScript* instance = bot->GetInstanceScript();
     if (!instance || bot->GetMapId() != HallsOfReflection::MapId || !instance->IsEncounterInProgress())
         return false;
+
+    if (PrepareForHorror(instance))
+        return true;
 
     bool const escape = instance->GetBossState(HallsOfReflection::LichKing) == IN_PROGRESS;
     Creature* leader = nullptr;
