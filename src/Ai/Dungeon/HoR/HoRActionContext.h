@@ -24,6 +24,7 @@ private:
     uint32 falricStart = 0;
     uint32 lastObservation = 0;
     uint32 defendedCycle = 0;
+    uint32 supportCycle = 0;
     uint32 falricInstance = 0;
 };
 

@@ -146,12 +146,35 @@ bool HoRDefendAction::PrepareForHorror(InstanceScript* instance)
         falricStart = now;
         falricInstance = bot->GetInstanceId();
         defendedCycle = 0;
+        supportCycle = 0;
     }
     lastObservation = now;
     uint32 const elapsed = getMSTimeDiff(falricStart, now);
     uint32 const cycle = elapsed / 20000 + 1;
-    if (defendedCycle == cycle || elapsed % 20000 < 14500 || bot->IsNonMeleeSpellCast(false) ||
-        bot->IsCrowdControlled())
+    if (bot->IsNonMeleeSpellCast(false) || bot->IsCrowdControlled())
+        return false;
+
+    // Repeated shadow ticks can outlast personal cooldowns. Keep healing through the fear.
+    uint32 const phase = elapsed % 20000;
+    if (supportCycle != cycle && phase >= 10000)
+    {
+        uint32 spell = 0;
+        Unit* recipient = bot;
+        if (bot->getClass() == CLASS_PALADIN && !bot->HasAura(48943))
+            spell = 48943; // Shadow Resistance Aura
+        else if (bot->getClass() == CLASS_DRUID && PlayerbotAI::IsHeal(bot) && phase >= 16500)
+        {
+            spell = 53251; // Wild Growth
+            if (Player* tank = DungeonGuide::Tank(bot); tank && tank->IsAlive() && bot->IsWithinDistInMap(tank, 35.0f))
+                recipient = tank;
+        }
+        if (spell && bot->HasSpell(spell) && botAI->CanCastSpell(spell, recipient) && botAI->CastSpell(spell, recipient))
+        {
+            supportCycle = cycle;
+            return true;
+        }
+    }
+    if (defendedCycle == cycle || phase < 14500)
         return false;
 
     char const* spell = nullptr;
