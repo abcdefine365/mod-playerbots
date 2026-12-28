@@ -29,7 +29,7 @@ bool OnGundrakBridge(Player* player);
 bool WalkBridgeDeck(Player* player, float targetX);
 bool WalkGundrakBank(Player* player, Position const& goal);
 bool WalkPitBend(Player* player, Position const& goal);
-bool WalkPitDetour(Player* player, Position const& goal);
+bool WalkRallyDetour(Player* player, Position const& goal);
 bool GroundedRendezvousStep(Player* player, Position const& goal);
 bool DescendGarfrostBank(Player* player, Position const& goal);
 bool FollowBridge(PlayerbotAI* ai, Player* tank);

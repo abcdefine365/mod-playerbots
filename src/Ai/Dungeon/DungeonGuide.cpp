@@ -1630,6 +1630,20 @@ bool Update(PlayerbotAI* ai)
             DungeonKeys::GroundedRendezvousStep(bot, aisle))
             return true;
 
+        // A displaced follower may need to walk along the ledge before descending.
+        if (bot != tank && bot->GetPositionZ() > 58.0f && !bot->isMoving() &&
+            bot->GetExactDist2d(1060.0f, -178.0f) < 13.0f)
+        {
+            uint32 const now = getMSTime();
+            uint32& last = Progress(ai).LastRallyDetour;
+            if (!last || getMSTimeDiff(last, now) >= 10 * IN_MILLISECONDS)
+            {
+                last = now;
+                if (DungeonKeys::WalkRallyDetour(bot, Position(1060.0f, -178.0f, 56.7f)))
+                    return true;
+            }
+        }
+
         if (bot->GetExactDist2d(aisle) > 2.0f && Walk(bot, aisle))
             return true;
     }
@@ -1651,11 +1665,11 @@ bool Update(PlayerbotAI* ai)
             return true;
 
         uint32 const now = getMSTime();
-        uint32& last = Progress(ai).LastPitDetour;
+        uint32& last = Progress(ai).LastRallyDetour;
         if (!last || getMSTimeDiff(last, now) >= 10 * IN_MILLISECONDS)
         {
             last = now;
-            if (DungeonKeys::WalkPitDetour(bot, rally))
+            if (DungeonKeys::WalkRallyDetour(bot, rally))
                 return true;
         }
     }

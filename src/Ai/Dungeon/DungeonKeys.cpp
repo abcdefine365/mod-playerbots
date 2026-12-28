@@ -787,10 +787,11 @@ bool GroundedRendezvousStep(Player* player, Position const& goal)
                        player->GetPositionY() + distance * std::sin(bearing), 1.8f);
 }
 
-// Search only the short bend at the first ambush. A single side step cannot get around the rock.
-bool WalkPitDetour(Player* player, Position const& goal)
+// Search a small area near the ambush bend or Sentinel aisle when a direct step fails.
+bool WalkRallyDetour(Player* player, Position const& goal)
 {
-    if (player->GetMapId() != MAP_PIT_OF_SARON || player->isMoving() || player->GetExactDist(goal) > 24.0f)
+    if ((player->GetMapId() != MAP_PIT_OF_SARON && player->GetMapId() != 602) ||
+        player->isMoving() || player->GetExactDist(goal) > 24.0f)
         return false;
 
     constexpr int width = 25;
