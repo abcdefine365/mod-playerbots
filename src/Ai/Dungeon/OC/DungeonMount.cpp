@@ -368,7 +368,9 @@ void FlyTo(Unit* drake, Position const& stop)
         {
             point.m_positionX = drake->GetPositionX();
             point.m_positionY = drake->GetPositionY();
-            if (instance && instance->GetData(Varos) == DONE &&
+            // Returning riders can also mount below the entrance roof before Varos.
+            bool const entranceRoof = drake->GetExactDist(1126.0f, 980.0f, 361.0f) < 35.0f;
+            if (instance && (instance->GetData(Varos) == DONE || entranceRoof) &&
                 !drake->IsWithinLOS(point.GetPositionX(), point.GetPositionY(), cruise + 1.0f))
             {
                 // Leave the platform overhang before the next vertical climb.
@@ -405,7 +407,7 @@ void FlyTo(Unit* drake, Position const& stop)
                     }
             }
             // A chase or a double pull can leave the rider under a different platform's overhang.
-            if (killed >= 7 && killed <= 10 &&
+            if (!entranceRoof && killed >= 7 && killed <= 10 &&
                 !drake->IsWithinLOS(point.GetPositionX(), point.GetPositionY(), cruise + 1.0f))
             {
                 float nearest = 30.0f;
