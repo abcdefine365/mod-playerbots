@@ -641,6 +641,16 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
     if (!target && DungeonKeys::Update(ai))
         return;
 
+    // On the steep bend below Taldaram a long path to Amanitar can project through the ledge.
+    // Follow the lower side of the bend in short, collision-checked steps.
+    if (!target && tank->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM && point.Boss == 30258 &&
+        tank->GetExactDist(456.0f, -870.0f, -46.0f) < 12.0f && tank->GetPositionZ() > -53.0f &&
+        tank->GetPositionX() > 452.0f && TryPath(tank, Position(451.1f, -871.7f, -51.6f)))
+    {
+        state.Attempts = 0;
+        return;
+    }
+
     if (!target && tank->GetExactDist(next) > Arrival && Walk(tank, next))
     {
         state.Attempts = 0;
