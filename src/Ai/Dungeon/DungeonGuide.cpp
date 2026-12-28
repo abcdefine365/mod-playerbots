@@ -296,6 +296,39 @@ bool Walk(Player* player, Position const& goal)
     return false;
 }
 
+bool RegroupPitBend(Party const& party)
+{
+    Player* tank = party.Leader;
+    if (party.Human || tank->GetMapId() != MAP_PIT_OF_SARON || tank->isMoving() ||
+        tank->GetPositionX() <= 838.0f || tank->GetPositionX() >= 870.0f ||
+        tank->GetPositionY() <= 50.0f || tank->GetPositionY() >= 82.0f ||
+        tank->GetPositionZ() <= 510.0f || tank->GetPositionZ() >= 526.0f ||
+        !std::all_of(party.Members.begin(), party.Members.end(),
+                     [tank](Player* member) { return Available(member) && tank->GetExactDist(member) < 15.0f; }) ||
+        std::none_of(party.Members.begin(), party.Members.end(),
+                     [tank](Player* member) { return !tank->IsWithinLOSInMap(member); }))
+        return false;
+
+    // A close follower can be on the other side of the road's rocky lip.
+    // Reassemble where every member can see the tank before resuming the ambush.
+    for (float radius : {4.0f, 8.0f})
+        for (int i = 0; i < 8; ++i)
+        {
+            float const angle = float(i) * float(M_PI / 4.0);
+            float const x = tank->GetPositionX() + radius * std::cos(angle);
+            float const y = tank->GetPositionY() + radius * std::sin(angle);
+            float const z = tank->GetMapHeight(x, y, tank->GetPositionZ() + 3.0f, true, 6.0f);
+            if (!std::isfinite(z) || std::abs(z - tank->GetPositionZ()) > 3.0f ||
+                !tank->IsWithinLOS(x, y, z + 1.5f) ||
+                !std::all_of(party.Members.begin(), party.Members.end(),
+                             [x, y, z](Player* member) { return member->IsWithinLOS(x, y, z + 1.5f); }))
+                continue;
+            if (Walk(tank, Position(x, y, z)))
+                return true;
+        }
+    return false;
+}
+
 bool Eligible(Player* tank, Unit* unit)
 {
     // Each forge master evades if the previous forge is active.
@@ -1461,7 +1494,10 @@ bool Update(PlayerbotAI* ai)
                 return Walk(bot, party.Healer->GetPosition());
 
             if (!Ready(party))
+            {
+                RegroupPitBend(party);
                 return true;
+            }
         }
 
         // A boss can die after the guide could not reach its previous position.
@@ -1740,41 +1776,8 @@ bool Update(PlayerbotAI* ai)
             Advance(ai, state, party, now);
         else if (tank->GetHealthPct() < 65.0f)
             return false;
-        else if (!party.Human && tank->GetMapId() == MAP_PIT_OF_SARON && !tank->isMoving() &&
-                 tank->GetPositionX() > 838.0f && tank->GetPositionX() < 870.0f &&
-                 tank->GetPositionY() > 50.0f && tank->GetPositionY() < 82.0f &&
-                 tank->GetPositionZ() > 510.0f && tank->GetPositionZ() < 526.0f &&
-                 std::all_of(party.Members.begin(), party.Members.end(),
-                             [tank](Player* member) { return Available(member) && tank->GetExactDist(member) < 15.0f; }) &&
-                 std::any_of(party.Members.begin(), party.Members.end(),
-                             [tank](Player* member) { return !tank->IsWithinLOSInMap(member); }))
-        {
-            // A close follower can be on the other side of the road's rocky lip.
-            // Reassemble where every member can see the tank before resuming the ambush.
-            for (float radius : {4.0f, 8.0f})
-            {
-                bool moved = false;
-                for (int i = 0; i < 8; ++i)
-                {
-                    float const angle = float(i) * float(M_PI / 4.0);
-                    float const x = tank->GetPositionX() + radius * std::cos(angle);
-                    float const y = tank->GetPositionY() + radius * std::sin(angle);
-                    float const z = tank->GetMapHeight(x, y, tank->GetPositionZ() + 3.0f, true, 6.0f);
-                    if (!std::isfinite(z) || std::abs(z - tank->GetPositionZ()) > 3.0f ||
-                        !tank->IsWithinLOS(x, y, z + 1.5f) ||
-                        !std::all_of(party.Members.begin(), party.Members.end(),
-                                     [x, y, z](Player* member) { return member->IsWithinLOS(x, y, z + 1.5f); }))
-                        continue;
-                    if (Walk(tank, Position(x, y, z)))
-                    {
-                        moved = true;
-                        break;
-                    }
-                }
-                if (moved)
-                    break;
-            }
-        }
+        else if (tank->GetMapId() == MAP_PIT_OF_SARON)
+            RegroupPitBend(party);
         else if (!party.Human && tank->GetMapId() == MAP_THE_CULLING_OF_STRATHOLME && !tank->isMoving() &&
                  tank->GetExactDist(2249.0f, 1188.5f, 139.3f) < 5.0f &&
                  std::all_of(party.Members.begin(), party.Members.end(),
