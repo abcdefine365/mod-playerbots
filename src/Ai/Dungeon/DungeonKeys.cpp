@@ -740,6 +740,11 @@ bool Update(PlayerbotAI* ai)
     }
 }
 
+bool WalkGroundStep(Player* player, float x, float y)
+{
+    return SurfaceStep(player, x, y, 1.8f);
+}
+
 bool WalkGundrakBank(Player* player, Position const& goal)
 {
     if (player->GetMapId() != MAP_GUNDRAK || player->GetPositionX() < 1600.0f ||
@@ -806,7 +811,7 @@ bool RecoverLanding(Player* player)
     if (ramp)
     {
         // The crusher pack can launch a player before Hadronox has climbed the tunnel.
-        if (z < 730.0f || z > 753.0f || player->GetExactDist2d(525.0f, 527.8f) > 13.0f ||
+        if (z < 730.0f || z > 753.0f || player->GetExactDist2d(525.0f, 527.8f) > 40.0f ||
             !player->GetInstanceScript() || !player->GetInstanceScript()->IsBossDone(0) ||
             player->GetInstanceScript()->IsBossDone(2))
             return false;

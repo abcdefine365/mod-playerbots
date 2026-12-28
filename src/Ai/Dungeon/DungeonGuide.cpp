@@ -235,6 +235,11 @@ bool TryPath(Player* player, Position const& goal)
         return false;
 
     Movement::PointsArray points = path.GetPath();
+    if (points.size() < 2)
+        return false;
+    // Launch replaces the first spline point with the actual unit position.
+    // Validate from that same position rather than an elevated mesh projection.
+    points.front() = G3D::Vector3(player->GetPositionX(), player->GetPositionY(), player->GetPositionZ());
     float length = 0.0f;
     for (size_t i = 1; i < points.size(); ++i)
     {
@@ -250,8 +255,16 @@ bool TryPath(Player* player, Position const& goal)
         if (segment > StepSize - length)
             b = a + (b - a) * ((StepSize - length) / segment);
 
+        float const floor = player->GetMapHeight(b.x, b.y, b.z + 2.0f, true, 20.0f);
+        if (!std::isfinite(floor) || std::abs(floor - b.z) > 2.0f ||
+            std::abs(floor - a.z) > 1.5f + std::hypot(b.x - a.x, b.y - a.y))
+        {
+            points.resize(i);
+            break;
+        }
+        b.z = floor;
         if (!player->GetMap()->isInLineOfSight(a.x, a.y, a.z + 1.5f, b.x, b.y, b.z + 1.5f, player->GetPhaseMask(),
-                                               LINEOFSIGHT_CHECK_GOBJECT_ALL, VMAP::ModelIgnoreFlags::Nothing))
+                                               LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
         {
             points.resize(i);
             break;
@@ -290,7 +303,7 @@ bool Walk(Player* player, Position const& goal)
         if (std::abs(z - player->GetPositionZ()) > 2.0f || !player->IsWithinLOS(x, y, z + 1.0f))
             continue;
 
-        if (TryPath(player, Position(x, y, z)))
+        if (DungeonKeys::WalkGroundStep(player, x, y))
             return true;
     }
     return false;
@@ -1470,6 +1483,9 @@ bool Update(PlayerbotAI* ai)
     if (state.Control == Mode::Waiting || state.Control == Mode::Follow)
         return false;
 
+    if ((state.Control == Mode::Active || state.Control == Mode::Blocked) && DungeonKeys::RecoverLanding(bot))
+        return true;
+
     if (state.Control == Mode::Blocked && !state.Human)
     {
         if (!bot->IsStandState())
@@ -1551,9 +1567,6 @@ bool Update(PlayerbotAI* ai)
 
     if (state.Step >= Route(bot).size())
         return false;
-
-    if (state.Control == Mode::Active && DungeonKeys::RecoverLanding(bot))
-        return true;
 
     if (!Available(bot) || !tank->IsAlive() || tank->IsInCombat() || !bot->IsStandState())
         return false;
