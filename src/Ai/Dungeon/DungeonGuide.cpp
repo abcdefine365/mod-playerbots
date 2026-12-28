@@ -519,6 +519,66 @@ bool Confirm(PlayerbotAI* ai, State& state, uint32 key)
     return false;
 }
 
+bool RejoinClearedDrakTharon(Party const& party, State& state)
+{
+    Player* tank = party.Leader;
+    if (party.Human || tank->GetMapId() != MAP_DRAK_THARON_KEEP || !Available(tank))
+        return false;
+    if (Ready(party))
+    {
+        if (state.RejoinStep)
+            state.Step = std::max(state.Step, state.RejoinStep - 1);
+        state.RejoinStep = 0;
+        return false;
+    }
+
+    // The upper rooms overlap the entrance. A direct regroup path can target the
+    // wrong floor after release. Re-walk only the contiguous cleared route prefix.
+    if (!state.RejoinStep && (state.Step || tank->GetPositionZ() > 15.0f ||
+        tank->GetExactDist2d(-507.3f, -514.7f) > 60.0f))
+        return false;
+
+    auto const route = Route(tank);
+    size_t limit = 0;
+    for (size_t i = 0; i < route.size(); ++i)
+        if (route[i].Boss)
+        {
+            if (!Done(tank, route[i]))
+                break;
+            limit = i + 1;
+        }
+    if (!limit)
+        return false;
+
+    if (!state.RejoinStep)
+    {
+        float nearest = 60.0f;
+        for (size_t i = 0; i < limit; ++i)
+        {
+            Landmark const& point = route[i];
+            float const distance = tank->GetExactDist(point.X, point.Y, point.Z);
+            if (distance < nearest)
+            {
+                nearest = distance;
+                state.RejoinStep = uint32(i + 1);
+            }
+        }
+    }
+
+    while (state.RejoinStep && state.RejoinStep <= limit)
+    {
+        Landmark const& point = route[state.RejoinStep - 1];
+        if (tank->GetExactDist(point.X, point.Y, point.Z) > Arrival)
+        {
+            Walk(tank, Position(point.X, point.Y, point.Z));
+            return true;
+        }
+        ++state.RejoinStep;
+    }
+    state.RejoinStep = 0;
+    return false;
+}
+
 uint32 EventKey(Player* tank)
 {
     InstanceScript* instance = tank->GetInstanceScript();
@@ -1476,6 +1536,10 @@ bool Update(PlayerbotAI* ai)
         return false;
 
     if ((state.Control == Mode::Active || state.Control == Mode::Blocked) && DungeonKeys::RecoverLanding(bot))
+        return true;
+
+    if (bot == tank && (state.Control == Mode::Active || state.Control == Mode::Blocked) &&
+        RejoinClearedDrakTharon(party, state))
         return true;
 
     if (state.Control == Mode::Blocked && !state.Human)
