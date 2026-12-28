@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "ChooseTargetActions.h"
 #include "Creature.h"
 #include "DungeonGuide.h"
 #include "HoRActionContext.h"
@@ -142,11 +143,38 @@ uint32 FocusPriority(uint32 entry, bool escape)
         return 2;
     return entry == PhantomMage ? 1 : 0;
 }
+class PursuitFocusMultiplier : public Multiplier
+{
+public:
+    explicit PursuitFocusMultiplier(PlayerbotAI* ai) : Multiplier(ai, "pursuit focus") {}
+
+    float GetValue(Action* action) override
+    {
+        if (!dynamic_cast<DpsAssistAction*>(action) || botAI->HasGameClientMaster() ||
+            bot->GetMapId() != HallsOfReflection::MapId)
+            return 1.0f;
+
+        InstanceScript* instance = bot->GetInstanceScript();
+        if (!instance || instance->GetBossState(HallsOfReflection::LichKing) != IN_PROGRESS)
+            return 1.0f;
+
+        Unit* target = AI_VALUE(Unit*, "current target");
+        Creature* leader = instance->GetCreature(HallsOfReflection::EscapeLeader);
+        if (leader && target && target->IsAlive() && target->IsInMap(bot) && target->IsInCombat() &&
+            FocusPriority(target->GetEntry(), true) && bot->GetExactDist(target) < FocusRange &&
+            leader->GetExactDist(target) < DefenseRadius && bot->IsWithinLOSInMap(target) &&
+            bot->IsValidAttackTarget(target))
+            return 0.0f;
+
+        return 1.0f;
+    }
+};
 }  // namespace
 
 void WotlkDungeonHoRStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)
 {
     multipliers.push_back(new FalricAuraMultiplier(botAI));
+    multipliers.push_back(new PursuitFocusMultiplier(botAI));
 }
 
 void WotlkDungeonHoRStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
