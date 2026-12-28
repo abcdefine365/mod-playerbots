@@ -1280,7 +1280,7 @@ bool Update(PlayerbotAI* ai)
         Reset(state, party);
 
     ReturnRoute& recovery = Progress(ai).Return;
-    if (!party.Human && state.Control == Mode::Active)
+    if (!party.Human && (state.Control == Mode::Active || state.Control == Mode::Blocked))
     {
         if (recovery.Map != bot->GetMapId() || recovery.Instance != bot->GetInstanceId() ||
             recovery.Group != state.Group || recovery.Roster != state.Roster)
