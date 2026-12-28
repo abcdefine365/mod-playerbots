@@ -370,7 +370,9 @@ void FlyTo(Unit* drake, Position const& stop)
             point.m_positionY = drake->GetPositionY();
             // Returning riders can also mount below the entrance roof before Varos.
             bool const entranceRoof = drake->GetExactDist(1126.0f, 980.0f, 361.0f) < 35.0f;
-            if (instance && (instance->GetData(Varos) == DONE || entranceRoof) &&
+            // A returning rider can remount under the north side of the lower ring.
+            bool const lowerRing = drake->GetExactDist(1067.2f, 1112.7f, 361.1f) < 35.0f;
+            if (instance && (instance->GetData(Varos) == DONE || entranceRoof || lowerRing) &&
                 !drake->IsWithinLOS(point.GetPositionX(), point.GetPositionY(), cruise + 1.0f))
             {
                 // Leave the platform overhang before the next vertical climb.
