@@ -280,6 +280,19 @@ bool MovementAction::MoveToLOS(WorldObject* target, bool ranged)
 bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle*/, bool /*react*/, bool normal_only,
                             bool exact_waypoint, MovementPriority priority, bool lessDelay, bool backwards)
 {
+    // After Ick, a long point order to the far side of the mountain can run for the entire
+    // movement delay before the guide can cancel it. Keep followers on the lower road.
+    if (bot->GetMapId() == MAP_PIT_OF_SARON && !bot->IsInCombat() && !bot->GetVehicle() && !bot->GetTransport() &&
+        bot->GetExactDist(825.0f, 95.0f, 510.0f) < 70.0f && bot->GetExactDist(x, y, z) > 60.0f &&
+        DungeonGuide::HasActiveParty(botAI))
+    {
+        InstanceScript* instance = bot->GetInstanceScript();
+        Player* tank = DungeonGuide::Tank(bot);
+        if (tank && tank != bot && tank->IsAlive() && tank->IsInMap(bot) && instance && instance->GetData(1) == DONE &&
+            instance->GetData(4) <= 4 && tank->GetExactDist(x, y, z) > bot->GetExactDist(tank) + 25.0f)
+            return false;
+    }
+
     // A ground move from the previous round can take a passenger off the assault boat.
     if (bot->GetMapId() == MAP_STRAND_OF_THE_ANCIENTS && !botAI->HasGameClientMaster() &&
         StrandAction::KeepPassage(bot))
