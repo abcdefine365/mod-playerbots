@@ -38,6 +38,20 @@ bool AttackErekemAction::Execute(Event /*event*/)
     Unit* boss = FindThreatTarget(bot, "erekem");
     if (!boss) { return false; }
 
+    // Erekem keeps healing while both guards are alive. Counter his casts
+    // and strip Earth Shield or Bloodlust without switching to the guards.
+    if (bot->getClass() == CLASS_MAGE && !bot->IsNonMeleeSpellCast(false))
+    {
+        if (boss->IsNonMeleeSpellCast(true) && botAI->IsInterruptableSpellCasting(boss, "counterspell") &&
+            botAI->CanCastSpell("counterspell", boss) && botAI->CastSpell("counterspell", boss))
+            return true;
+
+        if ((boss->HasAura(54479) || boss->HasAura(54516)) && botAI->CanCastSpell("spellsteal", boss) &&
+            botAI->CastSpell("spellsteal", boss))
+            return true;
+    }
+
+
     if (AI_VALUE(Unit*, "current target") != boss)
     {
         return Attack(boss);
