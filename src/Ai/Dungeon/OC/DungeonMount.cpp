@@ -417,7 +417,7 @@ void FlyTo(Unit* drake, Position const& stop)
         }
         else if (inner)
             point.Relocate(opening.GetPositionX(), opening.GetPositionY(), cruise);
-        else if (killed >= 6 && killed <= 10 && !SelectSpireLeg(drake, point))
+        else if (killed <= 10 && !SelectSpireLeg(drake, point))
             return;
 
         // After a wipe the party can return from the entrance while Urom is on the opposite
