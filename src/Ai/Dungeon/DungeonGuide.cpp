@@ -1371,7 +1371,8 @@ bool Update(PlayerbotAI* ai)
                                            bot->GetExactDist(quiet.Leader) > 6.0f;
             // A failed pull can outlive the pack. Keep manual and recent requests intact.
             bool const strandedHealer = driver && bot == quiet.Healer &&
-                bot->GetMap()->IsNonRaidDungeon() && !bot->GetVehicle() && victim->IsFullHealth() && bot->GetExactDist(quiet.Leader) > GatherRadius &&
+                bot->GetMap()->IsNonRaidDungeon() && !bot->GetVehicle() && victim->IsFullHealth() &&
+                bot->GetExactDist(quiet.Leader) > GatherRadius &&
                 (!Progress(driver).Request || (Progress(driver).LastPull &&
                     getMSTimeDiff(Progress(driver).LastPull, now) > 30 * IN_MILLISECONDS));
             bool const idleSorceress = bot == quiet.Healer && bot->GetMapId() == MAP_THE_OCULUS &&
@@ -1382,8 +1383,8 @@ bool Update(PlayerbotAI* ai)
                                         !bot->GetVehicle() && DungeonMount::Riding(quiet.Leader);
             if (!driver || bot == quiet.Leader || !Current(Progress(driver), quiet) ||
                 (!strandedHealer && Progress(driver).Request) ||
-                (!strandedHealer && !separatedHealer && !idleWinder && !idleCullingTarget && !idleSorceress && !waitingToBoard &&
-                 bot->IsWithinLOSInMap(victim) &&
+                (!strandedHealer && !separatedHealer && !idleWinder && !idleCullingTarget && !idleSorceress &&
+                 !waitingToBoard && bot->IsWithinLOSInMap(victim) &&
                  (bot->GetExactDist(quiet.Leader) <= 35.0f || bot->IsWithinLOSInMap(quiet.Leader))) ||
                 Progress(driver).Control != Mode::Active)
                 return false;
