@@ -15,11 +15,35 @@
 #include "HoRData.h"
 #include "HoRTriggerContext.h"
 #include "InstanceScript.h"
+#include "Multiplier.h"
 #include "Pet.h"
 #include "Playerbots.h"
 
 namespace
 {
+class FalricAuraMultiplier : public Multiplier
+{
+public:
+    explicit FalricAuraMultiplier(PlayerbotAI* ai) : Multiplier(ai, "falric aura") {}
+
+    float GetValue(Action* action) override
+    {
+        if (!action || bot->getClass() != CLASS_PALADIN || bot->GetMapId() != HallsOfReflection::MapId ||
+            !bot->HasAura(48943, bot->GetGUID()))
+            return 1.0f;
+        InstanceScript* instance = bot->GetInstanceScript();
+        if (!instance || instance->GetBossState(0) != IN_PROGRESS)
+            return 1.0f;
+
+        // The normal buff strategy otherwise replaces our aura before the first shadow tick.
+        auto const name = action->getName();
+        if (name == "devotion aura" || name == "retribution aura" || name == "concentration aura" ||
+            name == "crusader aura" || name == "fire resistance aura" || name == "frost resistance aura")
+            return 0.0f;
+        return 1.0f;
+    }
+};
+
 constexpr uint32 GhostlyPriest = 38175;
 constexpr uint32 PhantomMage = 38172;
 constexpr uint32 RisenWitchDoctor = 36941;
@@ -102,6 +126,11 @@ uint32 FocusPriority(uint32 entry, bool escape)
     return entry == PhantomMage ? 1 : 0;
 }
 }  // namespace
+
+void WotlkDungeonHoRStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)
+{
+    multipliers.push_back(new FalricAuraMultiplier(botAI));
+}
 
 void WotlkDungeonHoRStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
