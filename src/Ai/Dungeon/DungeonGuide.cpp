@@ -1669,7 +1669,8 @@ bool Update(PlayerbotAI* ai)
                 if (Available(bot) && !bot->GetVehicle() && !bot->GetTransport() &&
                     (!bot->IsWithinDistInMap(tank, GatherRadius) || !bot->IsWithinLOSInMap(tank)))
                 {
-                    if ((bot->GetMapId() == 602 && DungeonDepths::RejoinBridge(bot, tank)) ||
+                    if ((bot->GetMapId() == MAP_THE_CULLING_OF_STRATHOLME && DungeonEvent::Rejoin(ai, tank)) ||
+                        (bot->GetMapId() == 602 && DungeonDepths::RejoinBridge(bot, tank)) ||
                         ((bot->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM ||
                           bot->GetMapId() == MAP_GUNDRAK) && DungeonKeys::FollowBridge(ai, tank)) ||
                         (bot->GetMapId() == MAP_UTGARDE_PINNACLE && DungeonKeys::RejoinPinnacle(ai, tank)))
