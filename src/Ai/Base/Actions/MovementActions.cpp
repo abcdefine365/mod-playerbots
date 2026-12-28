@@ -280,17 +280,27 @@ bool MovementAction::MoveToLOS(WorldObject* target, bool ranged)
 bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle*/, bool /*react*/, bool normal_only,
                             bool exact_waypoint, MovementPriority priority, bool lessDelay, bool backwards)
 {
-    // After Ick, a long point order to the far side of the mountain can run for the entire
-    // movement delay before the guide can cancel it. Keep followers on the lower road.
-    if (bot->GetMapId() == MAP_PIT_OF_SARON && !bot->IsInCombat() && !bot->GetVehicle() && !bot->GetTransport() &&
-        bot->GetExactDist(825.0f, 95.0f, 510.0f) < 70.0f && bot->GetExactDist(x, y, z) > 60.0f &&
-        DungeonGuide::HasActiveParty(botAI))
+    // A point order can outlast a guide tick. After Ick it can cross the mountain, and in
+    // the tunnel even a healer in combat can start a run to Tyrannus ahead of the tank.
+    if (mapId == MAP_PIT_OF_SARON && bot->GetMapId() == mapId && !bot->GetVehicle() && !bot->GetTransport() &&
+        bot->GetExactDist(x, y, z) > 60.0f && DungeonGuide::HasActiveParty(botAI))
     {
+        constexpr uint32 ick = 1, progress = 4, tunnelOpen = 5;
         InstanceScript* instance = bot->GetInstanceScript();
-        Player* tank = DungeonGuide::Tank(bot);
-        if (tank && tank != bot && tank->IsAlive() && tank->IsInMap(bot) && instance && instance->GetData(1) == DONE &&
-            instance->GetData(4) <= 4 && tank->GetExactDist(x, y, z) > bot->GetExactDist(tank) + 25.0f)
-            return false;
+        if (instance && instance->GetData(ick) == DONE)
+        {
+            uint32 const stage = instance->GetData(progress);
+            bool const road = stage < tunnelOpen && !bot->IsInCombat() &&
+                              bot->GetExactDist(825.0f, 95.0f, 510.0f) < 70.0f;
+            bool const arena = stage == tunnelOpen && Position(x, y, z).GetExactDist(1009.3f, 163.2f, 628.2f) < 35.0f;
+            if (road || arena)
+            {
+                Player* tank = DungeonGuide::Tank(bot);
+                if (tank && tank != bot && tank->IsAlive() && tank->IsInMap(bot) &&
+                    tank->GetExactDist(x, y, z) > bot->GetExactDist(tank) + 25.0f)
+                    return false;
+            }
+        }
     }
 
     // A ground move from the previous round can take a passenger off the assault boat.
