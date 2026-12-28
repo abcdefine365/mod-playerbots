@@ -296,21 +296,23 @@ bool Walk(Player* player, Position const& goal)
     return false;
 }
 
-bool RegroupPitBend(Party const& party)
+bool RegroupGroundedParty(Party const& party)
 {
     Player* tank = party.Leader;
-    if (party.Human || tank->GetMapId() != MAP_PIT_OF_SARON || tank->isMoving() ||
-        tank->GetPositionX() <= 838.0f || tank->GetPositionX() >= 870.0f ||
-        tank->GetPositionY() <= 50.0f || tank->GetPositionY() >= 82.0f ||
-        tank->GetPositionZ() <= 510.0f || tank->GetPositionZ() >= 526.0f ||
-        !std::all_of(party.Members.begin(), party.Members.end(),
-                     [tank](Player* member) { return Available(member) && tank->GetExactDist(member) < 15.0f; }) ||
+    if (party.Human || !tank->GetMap()->IsNonRaidDungeon() || tank->GetMapId() == 650 || tank->isMoving() ||
+        !std::all_of(party.Members.begin(), party.Members.end(), [tank](Player* member)
+        {
+            return Available(member) && tank->GetExactDist(member) < 15.0f && !member->GetVehicle() &&
+                   !member->GetTransport() && !member->IsFlying() && !member->IsGravityDisabled() &&
+                   !member->IsHovering() && !member->IsInWater();
+        }) ||
         std::none_of(party.Members.begin(), party.Members.end(),
                      [tank](Player* member) { return !tank->IsWithinLOSInMap(member); }))
         return false;
 
-    // A close follower can be on the other side of the road's rocky lip.
-    // Reassemble where every member can see the tank before resuming the ambush.
+    // Close followers can be separated by a pillar or a rocky lip.
+    // Reassemble on checked ground with the same sight rays used by player-to-player checks.
+    // The Trial has disabled pathfinding and keeps its own arena movement controller.
     for (float radius : {4.0f, 8.0f})
         for (int i = 0; i < 8; ++i)
         {
@@ -1566,13 +1568,14 @@ bool Update(PlayerbotAI* ai)
             state.NextCheck = now;
             if (!bot->IsWithinDistInMap(party.Healer, GatherRadius) || !bot->IsWithinLOSInMap(party.Healer))
             {
-                Walk(bot, party.Healer->GetPosition());
+                if (!RegroupGroundedParty(party))
+                    Walk(bot, party.Healer->GetPosition());
                 return true;
             }
 
             if (!Ready(party))
             {
-                RegroupPitBend(party);
+                RegroupGroundedParty(party);
                 return true;
             }
         }
@@ -1850,8 +1853,8 @@ bool Update(PlayerbotAI* ai)
             Advance(ai, state, party, now);
         else if (tank->GetHealthPct() < 65.0f)
             return false;
-        else if (tank->GetMapId() == MAP_PIT_OF_SARON)
-            RegroupPitBend(party);
+        else if (RegroupGroundedParty(party))
+            return true;
         else if (!party.Human && tank->GetMapId() == MAP_THE_CULLING_OF_STRATHOLME && !tank->isMoving() &&
                  tank->GetExactDist(2249.0f, 1188.5f, 139.3f) < 5.0f &&
                  std::all_of(party.Members.begin(), party.Members.end(),
