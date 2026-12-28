@@ -251,6 +251,24 @@ bool TryPath(Player* player, Position const& goal)
         if (segment > StepSize - length)
             b = a + (b - a) * ((StepSize - length) / segment);
 
+        // A truncated spline at the Tribunal approach can leave a short tank below the stone lip.
+        if (player->GetMapId() == MAP_HALLS_OF_STONE && std::hypot(b.x - 1035.1f, b.y - 671.4f) < 6.0f)
+        {
+            float const floor = player->GetMapHeight(b.x, b.y, b.z + 2.0f, true, 4.0f);
+            if (floor > b.z && floor - b.z <= 1.5f)
+            {
+                float const height = player->GetCollisionHeight();
+                if (!player->GetMap()->isInLineOfSight(a.x, a.y, a.z + height, b.x, b.y, floor + height,
+                                                       player->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS,
+                                                       VMAP::ModelIgnoreFlags::Nothing))
+                {
+                    points.resize(i);
+                    break;
+                }
+                b.z = floor;
+            }
+        }
+
         if (!player->GetMap()->isInLineOfSight(a.x, a.y, a.z + 1.5f, b.x, b.y, b.z + 1.5f, player->GetPhaseMask(),
                                                LINEOFSIGHT_CHECK_GOBJECT_ALL, VMAP::ModelIgnoreFlags::Nothing))
         {
