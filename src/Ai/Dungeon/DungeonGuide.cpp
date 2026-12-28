@@ -1658,6 +1658,22 @@ bool Update(PlayerbotAI* ai)
             return true;
     }
 
+    // At the tunnel wall even stacked players of different heights can lose line of sight.
+    // Move the party back to the center of the cleared passage.
+    if (!party.Human && state.Control == Mode::Blocked && tank->GetMapId() == MAP_PIT_OF_SARON &&
+        tank->GetExactDist(1076.6f, -40.9f, 633.3f) < 9.0f && Available(bot) && ai->CanMove() &&
+        !bot->GetVehicle() && !bot->GetTransport() &&
+        std::all_of(party.Members.begin(), party.Members.end(), [tank](Player* member)
+        {
+            return Available(member) && member->GetExactDist(tank) < 12.0f;
+        }) && std::any_of(party.Members.begin(), party.Members.end(),
+                         [tank](Player* member) { return !member->IsWithinLOSInMap(tank); }))
+    {
+        Position const center(1069.47f, -39.89f, 633.69f);
+        if (DungeonKeys::GroundedRendezvousStep(bot, center) || TryPath(bot, center))
+            return true;
+    }
+
     // At the first Pit bend, chasing each other across the lip can keep both players out of sight.
     // Use a fixed point on the cleared road until the party can see the tank again.
     if (!party.Human && tank->GetMapId() == MAP_PIT_OF_SARON &&
