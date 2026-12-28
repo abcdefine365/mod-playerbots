@@ -164,6 +164,15 @@ bool BridgeOpen(Player* player)
     return collision && collision->GetGoState() == GO_STATE_ACTIVE_ALTERNATIVE;
 }
 
+constexpr bool DeckOffset(float z, float ground)
+{
+    return ground >= 119.1f && ground <= 119.7f && z < ground && ground - z <= 1.5f;
+}
+
+static_assert(DeckOffset(118.2f, 119.4f));
+static_assert(!DeckOffset(116.7f, 119.4f));
+static_assert(!DeckOffset(118.2f, 118.6f));
+
 // Use the live floor where the static mesh has a gap. Check every yard of the proposed step.
 bool SurfaceStep(Player* player, float endX, float endY, float maxRise = 1.0f)
 {
@@ -175,6 +184,14 @@ bool SurfaceStep(Player* player, float endX, float endY, float maxRise = 1.0f)
 
     Map* map = player->GetMap();
     float floor = z;
+    // A knockback can finish slightly below the active bridge. Measure the first
+    // slope from the deck without changing the actual starting point of the spline.
+    if (player->GetMapId() == MAP_GUNDRAK && OnBridge(player) && z < 119.3f && BridgeOpen(player))
+    {
+        float const ground = map->GetHeight(player->GetPhaseMask(), x, y, z + 2.0f, true, 4.0f);
+        if (DeckOffset(z, ground))
+            floor = ground;
+    }
     // MovePoint and two-point splines ask the static mesh to recalculate the route through the water.
     // Send the actual validated deck points so a follower taking a shorter step stays on the bridge.
     int const samples = std::max(2, int(std::ceil(std::hypot(endX - x, endY - y))));
