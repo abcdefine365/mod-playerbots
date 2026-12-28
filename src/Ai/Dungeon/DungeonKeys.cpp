@@ -362,15 +362,12 @@ bool InReach(Player* player, GameObject* object)
     if (player->IsWithinLOSInMap(object))
         return true;
 
-    if (object->GetEntry() == 192519 && player->GetExactDist(object) < 4.0f &&
-        player->IsWithinLOS(object->GetPositionX(), object->GetPositionY(), object->GetPositionZ() + 1.5f))
-        return true;
-
     // A solid altar or sphere can hide its own base. Check the control at eye level from next to it,
     // keeping the map and structural collision checks. The session validates the click and the object's state.
     constexpr auto checks = LineOfSightChecks(LINEOFSIGHT_CHECK_VMAP | LINEOFSIGHT_CHECK_GOBJECT_WMO);
+    float const controlHeight = object->GetEntry() == 192519 ? 1.5f : 0.0f;
     return player->GetExactDist(object) < 4.0f &&
-           player->IsWithinLOS(object->GetPositionX(), object->GetPositionY(), object->GetPositionZ(),
+           player->IsWithinLOS(object->GetPositionX(), object->GetPositionY(), object->GetPositionZ() + controlHeight,
                                VMAP::ModelIgnoreFlags::Nothing, checks);
 }
 
