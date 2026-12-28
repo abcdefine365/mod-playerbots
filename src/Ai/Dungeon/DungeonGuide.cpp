@@ -235,11 +235,6 @@ bool TryPath(Player* player, Position const& goal)
         return false;
 
     Movement::PointsArray points = path.GetPath();
-    if (points.size() < 2)
-        return false;
-    // Launch replaces the first spline point with the actual unit position.
-    // Validate from that same position rather than an elevated mesh projection.
-    points.front() = G3D::Vector3(player->GetPositionX(), player->GetPositionY(), player->GetPositionZ());
     float length = 0.0f;
     for (size_t i = 1; i < points.size(); ++i)
     {
@@ -295,7 +290,7 @@ bool Walk(Player* player, Position const& goal)
         if (std::abs(z - player->GetPositionZ()) > 2.0f || !player->IsWithinLOS(x, y, z + 1.0f))
             continue;
 
-        if (DungeonKeys::WalkGroundStep(player, x, y))
+        if (TryPath(player, Position(x, y, z)))
             return true;
     }
     return false;
