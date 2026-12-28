@@ -1585,8 +1585,9 @@ bool Update(PlayerbotAI* ai)
                 if (Available(bot) && !bot->GetVehicle() && !bot->GetTransport() &&
                     (!bot->IsWithinDistInMap(tank, GatherRadius) || !bot->IsWithinLOSInMap(tank)))
                 {
-                    if (bot->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM &&
-                        DungeonKeys::FollowBridge(ai, tank))
+                    if ((bot->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM &&
+                         DungeonKeys::FollowBridge(ai, tank)) ||
+                        (bot->GetMapId() == MAP_UTGARDE_PINNACLE && DungeonKeys::RejoinPinnacle(ai, tank)))
                         return true;
                     Walk(bot, tank->GetPosition());
                 }

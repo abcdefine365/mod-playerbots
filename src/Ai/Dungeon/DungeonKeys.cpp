@@ -333,6 +333,24 @@ bool ClimbTempleRamp(Player* player, float limit)
 bool PinnacleDetour(Player* player, InstanceScript& instance)
 {
     float const x = player->GetPositionX(), y = player->GetPositionY();
+    bool returning = false;
+    if (instance.GetData(2) == DONE)
+    {
+        PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
+        if (!ai)
+            return false;
+        auto& state = ai->GetAiObjectContext()->GetValue<DungeonGuide::State>("dungeon guide")->RefGet();
+        if (!state.RejoinStep && player->GetExactDist(584.1f, -328.0f, 110.1f) < 35.0f)
+            state.RejoinStep = 1;
+        if (!state.RejoinStep)
+            return false;
+        if (player->GetExactDist(Skadi.X, Skadi.Y, Skadi.Z) < 8.0f)
+        {
+            state.RejoinStep = 0;
+            return false;
+        }
+        returning = true;
+    }
     if (x > 440.0f && y > -365.0f && y < -275.0f)
         return DungeonGuide::WalkStep(player, {480.6f, -264.7f, 104.9f});
 
@@ -345,7 +363,7 @@ bool PinnacleDetour(Player* player, InstanceScript& instance)
     // After a wipe on Ymiron the exit is still locked. Keep the party on the long route
     // through Svala's stairs and Gortok until it reaches the cleared gauntlet. The return
     // stairs from Skadi are east of this wing and must never send players back here.
-    if (x < 345.0f && y > -470.0f && instance.GetData(2) == DONE)
+    if (returning && x < 345.0f)
         return DungeonGuide::WalkStep(player, {Skadi.X, Skadi.Y, Skadi.Z});
 
     return false;
