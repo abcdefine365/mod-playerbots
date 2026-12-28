@@ -67,8 +67,26 @@ bool AvoidTaldaramSphereAction::Execute(Event /*event*/)
         paths.push_back(path);
     }
 
+    // Opposite exits can put the tank and healer over sixty yards apart during the next volley.
+    // Prefer a reachable formation when several exits clear the damage radius.
+    Player* anchor = nullptr;
+    if (PlayerbotAI::IsTank(bot))
+    {
+        for (Player* member : botAI->GetAllPlayersInGroup())
+            if (member && member != bot && member->IsAlive() && member->IsInMap(bot) && PlayerbotAI::IsHeal(member))
+            {
+                anchor = member;
+                break;
+            }
+    }
+    else
+        anchor = DungeonGuide::Tank(bot);
+    if (anchor && (!anchor->IsAlive() || !anchor->IsInMap(bot)))
+        anchor = nullptr;
+
     Position best;
     float clearance = nearest;
+    float bestScore = 0.0f;
     // Ranged players near the edge only need a short sidestep. Avoid dragging the group out of healing range.
     for (float step : {std::max(6.0f, maxStep - nearest), maxStep})
     {
@@ -91,8 +109,25 @@ bool AvoidTaldaramSphereAction::Execute(Event /*event*/)
                     lengthSq > 0.1f ? std::clamp((dx * path.Dx + dy * path.Dy) / lengthSq, 0.0f, 1.0f) : 0.0f;
                 distance = std::min(distance, std::hypot(dx - t * path.Dx, dy - t * path.Dy));
             }
-            if (distance > clearance)
+            if (distance <= nearest + 1.0f)
+                continue;
+
+            float score = distance;
+            if (distance >= danger)
             {
+                // Safe exits always outrank partial improvements, even if the party is already split.
+                score += 50.0f;
+                if (anchor)
+                {
+                    float const separation = anchor->GetExactDist(x, y, z);
+                    score -= std::min(25.0f, std::max(0.0f, separation - 24.0f));
+                    if (!anchor->IsWithinLOS(x, y, z + 1.5f))
+                        score -= 15.0f;
+                }
+            }
+            if (score > bestScore)
+            {
+                bestScore = score;
                 clearance = distance;
                 best.Relocate(x, y, z);
             }
