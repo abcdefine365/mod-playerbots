@@ -214,6 +214,15 @@ bool RejoinOldKingdom(PlayerbotAI* ai, Player* tank)
         !Done(bot, Nadox.Boss) || !DungeonGuide::HasActiveParty(ai))
         return false;
 
+    // A ranged player can end combat just below the eastern lip of the last web.
+    // Return to the flat approach before taking the regular route to the tank.
+    if (bot->GetExactDist(538.0f, -574.9f, 25.8f) < 5.0f && bot->GetPositionZ() < 27.0f &&
+        bot->GetPositionX() > 534.0f && tank->GetExactDist(527.0f, -570.0f, 27.0f) < 16.0f &&
+        !bot->IsWithinLOSInMap(tank) && Done(bot, Jedoga.Boss))
+        for (float lane : {-575.2f, -578.0f, -572.0f})
+            if (SurfaceStep(bot, 533.3f, lane))
+                return true;
+
     // If the tank released first, survivors on the device platforms have to take the return stairs.
     // Use the cleared bends in reverse to keep each path request within the navigation mesh budget.
     float const x = bot->GetPositionX(), y = bot->GetPositionY();
