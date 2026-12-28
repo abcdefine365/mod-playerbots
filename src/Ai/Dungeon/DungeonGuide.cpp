@@ -1139,13 +1139,16 @@ bool Update(PlayerbotAI* ai)
         if (PlayerbotAI::IsTank(bot))
             Progress(ai).Request.Clear();
 
-        if (bot->GetMapId() == MAP_THE_NEXUS && PlayerbotAI::IsTank(bot) && !bot->GetVictim() &&
-            !ai->HasGameClientMaster() && Progress(ai).Control == Mode::Active && !bot->IsCrowdControlled() &&
+        // A passive caster or raider can retain real combat references without
+        // appearing in the attacker's melee list. Recover a legal tank target.
+        if ((bot->GetMapId() == MAP_THE_NEXUS || bot->GetMapId() == MAP_GUNDRAK) &&
+            PlayerbotAI::IsTank(bot) && !bot->GetVictim() && !ai->HasGameClientMaster() && Progress(ai).Control == Mode::Active && !bot->IsCrowdControlled() &&
             !bot->IsNonMeleeSpellCast(false))
             for (auto const& reference : bot->GetCombatManager().GetPvECombatRefs())
             {
                 Unit* enemy = reference.second->GetOther(bot);
-                if (enemy && enemy->GetEntry() == 26918 && enemy->IsAlive() && enemy->IsInMap(bot) &&
+                uint32 const entry = bot->GetMapId() == MAP_THE_NEXUS ? 26918 : 29982;
+                if (enemy && enemy->GetEntry() == entry && enemy->IsAlive() && enemy->IsInMap(bot) &&
                     bot->IsValidAttackTarget(enemy) && bot->GetExactDist(enemy) < 60.0f &&
                     bot->IsWithinLOSInMap(enemy))
                     return Engage(ai).Start(enemy);
