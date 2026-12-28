@@ -162,6 +162,17 @@ bool AutoReleaseSpiritAction::WaitForResurrection()
         _waitStart = now;
     }
 
+    // Running back cannot catch the moving escape. Keep the corpse in the instance
+    // while anyone is still fleeing; a full wipe can release immediately.
+    InstanceScript* halls = bot->GetMapId() == MAP_HALLS_OF_REFLECTION ? bot->GetInstanceScript() : nullptr;
+    if (halls && halls->GetBossState(2) == IN_PROGRESS)
+    {
+        for (GroupReference* ref = bot->GetGroup()->GetFirstMember(); ref; ref = ref->next())
+            if (Player* ally = ref->GetSource(); ally && ally->IsInMap(bot) && ally->IsAlive())
+                return true;
+        return false;
+    }
+
     // Leave time for the pull to end and for one reviver to cast on several allies in sequence.
     bool const recovery = FrozenHallsRecovery(botAI);
     uint32 const waitForResurrection = (recovery ? 240 : 120) * IN_MILLISECONDS;
@@ -172,16 +183,11 @@ bool AutoReleaseSpiritAction::WaitForResurrection()
     // Keep the usual deadline while a reviver is still on the other side of the arena.
     InstanceScript* pit = bot->GetMapId() == MAP_PIT_OF_SARON ? bot->GetInstanceScript() : nullptr;
     bool const outro = pit && pit->GetData(2) == DONE && bot->GetExactDist(1006.86f, 178.96f, 628.16f) < 55.0f;
-    // The escort keeps moving while the wall falls. Wait for a living reviver until combat ends.
-    InstanceScript* halls = bot->GetMapId() == MAP_HALLS_OF_REFLECTION ? bot->GetInstanceScript() : nullptr;
-    bool const fleeing = halls && halls->GetBossState(2) == IN_PROGRESS;
     for (GroupReference* ref = bot->GetGroup()->GetFirstMember(); ref; ref = ref->next())
     {
         Player* ally = ref->GetSource();
         if (!ally || !ally->IsInMap(bot) || !CanReviveParty(ally))
             continue;
-        if (fleeing && ally->IsAlive())
-            return true;
         if (!ally->IsWithinDistInMap(bot, outro ? 145.0f : 60.0f))
             continue;
         // Keep bodies available to a shaman or soulstoned healer until the pack resets.
