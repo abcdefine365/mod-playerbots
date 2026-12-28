@@ -1418,7 +1418,7 @@ bool Update(PlayerbotAI* ai)
             if (bot != tank)
             {
                 if (Available(bot) && !bot->GetVehicle() && !bot->GetTransport() &&
-                    !bot->IsWithinDistInMap(tank, GatherRadius))
+                    (!bot->IsWithinDistInMap(tank, GatherRadius) || !bot->IsWithinLOSInMap(tank)))
                     return Walk(bot, tank->GetPosition());
 
                 return true;
@@ -1427,7 +1427,7 @@ bool Update(PlayerbotAI* ai)
                 return true;
 
             state.NextCheck = now;
-            if (!bot->IsWithinDistInMap(party.Healer, GatherRadius))
+            if (!bot->IsWithinDistInMap(party.Healer, GatherRadius) || !bot->IsWithinLOSInMap(party.Healer))
                 return Walk(bot, party.Healer->GetPosition());
 
             if (!Ready(party))
