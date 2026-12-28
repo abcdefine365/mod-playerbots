@@ -16,6 +16,7 @@
 #include "AttackAction.h"
 #include "AttackersValue.h"
 #include "CellImpl.h"
+#include "Corpse.h"
 #include "Creature.h"
 #include "DungeonDepths.h"
 #include "DungeonDescent.h"
@@ -48,6 +49,8 @@
 #include "Playerbots.h"
 #include "PullActions.h"
 #include "PullStrategy.h"
+#include "Spell.h"
+#include "SpellMgr.h"
 #include "WorldSession.h"
 
 namespace DungeonGuide
@@ -1009,6 +1012,46 @@ bool Command(PlayerbotAI* ai, Player* owner, std::string const& text)
     return true;
 }
 
+// A released player is outside the instance but the corpse remains a valid spell target.
+static void ReviveAtCorpse(Player* bot, State& state, uint32 now)
+{
+    if (!Available(bot) || !bot->IsStandState() || bot->isMoving() ||
+        getMSTimeDiff(state.NextCheck, now) < 2 * IN_MILLISECONDS)
+        return;
+
+    state.NextCheck = now;
+    SpellInfo const* spell = nullptr;
+    for (uint32 id : {2006u, 7328u, 2008u, 50769u})
+        if (bot->HasSpell(id))
+        {
+            spell = sSpellMgr->GetSpellInfo(id);
+            break;
+        }
+    if (!spell)
+        return;
+    while (spell->GetNextRankSpell() && bot->HasSpell(spell->GetNextRankSpell()->Id))
+        spell = spell->GetNextRankSpell();
+
+    Map* map = bot->GetMap();
+    for (ObjectGuid const& guid : state.Return.Roster)
+        if (Player* ally = ObjectAccessor::GetPlayer(*bot, guid))
+            if (ally->IsInCombat() || (ally != bot && ally->IsAlive() && PlayerbotAI::IsHeal(ally)))
+                return;
+
+    for (ObjectGuid const& guid : state.Return.Roster)
+    {
+        Corpse* body = map->GetCorpseByPlayer(guid);
+        if (!body || !body->IsInWorld() || body->GetType() == CORPSE_BONES ||
+            !bot->IsWithinDistInMap(body, 29.0f) || !bot->IsWithinLOSInMap(body))
+            continue;
+
+        SpellCastTargets targets;
+        targets.SetCorpseTarget(body);
+        if (bot->CastSpell(targets, spell, nullptr, TRIGGERED_NONE) == SPELL_CAST_OK)
+            return;
+    }
+}
+
 bool Update(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
@@ -1148,7 +1191,7 @@ bool Update(PlayerbotAI* ai)
         // A released member leaves the map. Do not start a solo trip across the Forge bridges
         // or the Pit ambush road while the same party is attempting to regroup.
         if ((bot->GetMapId() == MAP_THE_OCULUS || bot->GetMapId() == MAP_THE_FORGE_OF_SOULS ||
-             bot->GetMapId() == MAP_PIT_OF_SARON) &&
+             bot->GetMapId() == MAP_PIT_OF_SARON || bot->GetMapId() == MAP_HALLS_OF_REFLECTION) &&
             HasActiveParty(ai))
         {
             uint32 const now = getMSTime();
@@ -1158,6 +1201,8 @@ bool Update(PlayerbotAI* ai)
             {
                 if (!bot->GetVehicle() && !bot->GetTransport() && !bot->IsFalling() && bot->isMoving())
                     bot->StopMoving();
+                else if (bot->GetMapId() != MAP_THE_OCULUS && !bot->GetVehicle() && !bot->GetTransport())
+                    ReviveAtCorpse(bot, state, now);
                 return true;
             }
         }
