@@ -1528,6 +1528,16 @@ bool Update(PlayerbotAI* ai)
                 for (Unit* attacker : ally->getAttackers())
                     if (Eligible(tank, attacker))
                         return Engage(ai).Start(attacker);
+
+            // A raider may hold a follower in combat without entering its melee attacker list.
+            if (!party.Human && tank->GetMapId() == MAP_GUNDRAK)
+                for (Player* ally : party.Members)
+                    for (auto const& reference : ally->GetCombatManager().GetPvECombatRefs())
+                    {
+                        Unit* enemy = reference.second->GetOther(ally);
+                        if (enemy && enemy->IsAlive() && Eligible(tank, enemy))
+                            return Engage(ai).Start(enemy);
+                    }
         }
         // A portal or a patrol can get the tank into combat around a corner before a follower has a target.
         if (bot != tank && state.Control == Mode::Active && tank->IsAlive() && tank->IsInCombat() &&
