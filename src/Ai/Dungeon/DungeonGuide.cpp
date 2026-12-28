@@ -255,16 +255,8 @@ bool TryPath(Player* player, Position const& goal)
         if (segment > StepSize - length)
             b = a + (b - a) * ((StepSize - length) / segment);
 
-        float const floor = player->GetMapHeight(b.x, b.y, b.z + 2.0f, true, 20.0f);
-        if (!std::isfinite(floor) || std::abs(floor - b.z) > 2.0f ||
-            std::abs(floor - a.z) > 1.5f + std::hypot(b.x - a.x, b.y - a.y))
-        {
-            points.resize(i);
-            break;
-        }
-        b.z = floor;
         if (!player->GetMap()->isInLineOfSight(a.x, a.y, a.z + 1.5f, b.x, b.y, b.z + 1.5f, player->GetPhaseMask(),
-                                               LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
+                                               LINEOFSIGHT_CHECK_GOBJECT_ALL, VMAP::ModelIgnoreFlags::Nothing))
         {
             points.resize(i);
             break;
