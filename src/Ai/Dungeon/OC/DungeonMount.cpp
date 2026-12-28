@@ -354,6 +354,23 @@ void FlyTo(Unit* drake, Position const& stop)
         {
             point.m_positionX = drake->GetPositionX();
             point.m_positionY = drake->GetPositionY();
+            if (instance && instance->GetData(Varos) == DONE &&
+                !drake->IsWithinLOS(point.GetPositionX(), point.GetPositionY(), cruise + 1.0f))
+            {
+                // Leave the platform overhang before the next vertical climb.
+                float const bearing = drake->GetAngle(&stop);
+                for (float offset : {0.0f, 0.6f, -0.6f, 1.2f, -1.2f})
+                {
+                    Position side(drake->GetPositionX() + 6.0f * std::cos(bearing + offset),
+                                  drake->GetPositionY() + 6.0f * std::sin(bearing + offset),
+                                  drake->GetPositionZ());
+                    if (side.GetExactDist2d(stop) < drake->GetExactDist2d(stop) && ClearSpireLeg(drake, side))
+                    {
+                        point = side;
+                        break;
+                    }
+                }
+            }
             // A chase or a double pull can leave the rider under a different platform's overhang.
             if (killed >= 7 && killed <= 10 &&
                 !drake->IsWithinLOS(point.GetPositionX(), point.GetPositionY(), cruise + 1.0f))
