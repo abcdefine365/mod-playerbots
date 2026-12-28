@@ -290,7 +290,10 @@ bool HoRDefendAction::Execute(Event /*event*/)
             return false;
 
         // The whole party stays in combat even after a wall falls.
-        if (bot->GetExactDist(leader) > EscortRadius)
+        // While the wall holds, let melee close on the same targets the group can select.
+        // Otherwise they turn back at twelve yards before reaching a caster at twenty.
+        float const leash = leader->isMoving() ? EscortRadius : DefenseRadius;
+        if (bot->GetExactDist(leader) > leash)
             return MoveTo(bot->GetMapId(), leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ(),
                           false, false, true, false, MovementPriority::MOVEMENT_COMBAT);
 
@@ -317,7 +320,7 @@ bool HoRDefendAction::Execute(Event /*event*/)
                         float const x = add->GetPositionX() + radius * std::cos(angle);
                         float const y = add->GetPositionY() + radius * std::sin(angle);
                         float const z = bot->GetMapHeight(x, y, bot->GetPositionZ() + 2.0f, true, 6.0f);
-                        if (std::abs(z - bot->GetPositionZ()) < 3.0f && leader->GetExactDist(x, y, z) < EscortRadius &&
+                        if (std::abs(z - bot->GetPositionZ()) < 3.0f && leader->GetExactDist(x, y, z) < leash &&
                             bot->IsWithinLOS(x, y, z + 1.0f) &&
                             MoveTo(bot->GetMapId(), x, y, z, false, false, true, false, MovementPriority::MOVEMENT_COMBAT))
                             return true;
@@ -386,6 +389,8 @@ bool HoRDefendAction::Execute(Event /*event*/)
     bool const nearby = current && current->IsAlive() &&
                         (!leader || (current->IsInMap(bot) && leader->GetExactDist(current) <= DefenseRadius));
     uint32 priority = nearby ? FocusPriority(current->GetEntry(), escape) : 0;
+    // Prefer a wounded caster over a fresh one without changing targets on every damage tick.
+    float remaining = nearby ? current->GetHealthPct() : 100.0f;
     Unit* focus = nullptr;
     auto consider = [&](Unit* attacker)
     {
@@ -393,12 +398,15 @@ bool HoRDefendAction::Execute(Event /*event*/)
             return;
 
         uint32 const candidate = FocusPriority(attacker->GetEntry(), escape);
-        if (candidate <= priority || bot->GetExactDist(attacker) > FocusRange ||
+        bool const finish = escape && candidate == priority && candidate && attacker != current &&
+                            attacker->GetHealthPct() + 15.0f < remaining;
+        if ((!finish && candidate <= priority) || bot->GetExactDist(attacker) > FocusRange ||
             (leader && leader->GetExactDist(attacker) > DefenseRadius) || !bot->IsValidAttackTarget(attacker) ||
             !bot->IsWithinLOSInMap(attacker))
             return;
 
         priority = candidate;
+        remaining = attacker->GetHealthPct();
         focus = attacker;
     };
     if (tank)
