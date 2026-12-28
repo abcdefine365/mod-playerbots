@@ -19,6 +19,28 @@
 #include "Playerbots.h"
 #include "ServerFacade.h"
 
+namespace
+{
+bool HasSurvivorInEncounter(Player* player)
+{
+    if (!player->IsInWorld() || !player->GetGroup() || !player->GetMap()->IsNonRaidDungeon())
+        return false;
+
+    InstanceScript* instance = player->GetInstanceScript();
+    if (!instance || !instance->IsEncounterInProgress())
+        return false;
+
+    // Insanity can put living party members in a different phase of the same encounter.
+    for (GroupReference* ref = player->GetGroup()->GetFirstMember(); ref; ref = ref->next())
+    {
+        Player* member = ref->GetSource();
+        if (member && member != player && member->IsInMap(player) && member->IsAlive())
+            return true;
+    }
+    return false;
+}
+}  // namespace
+
 // ReleaseSpiritAction implementation
 bool ReleaseSpiritAction::Execute(Event event)
 {
@@ -44,6 +66,9 @@ bool ReleaseSpiritAction::Execute(Event event)
     }
 
     WorldPacket const& packet = event.getPacket();
+    if (!packet.empty() && packet.GetOpcode() == CMSG_REPOP_REQUEST && HasSurvivorInEncounter(bot))
+        return false;
+
     const std::string message = !packet.empty() && packet.GetOpcode() == CMSG_REPOP_REQUEST
         ? PlayerbotTextMgr::instance().GetBotTextOrDefault("release_spirit_releasing", "Releasing...", {})
         : PlayerbotTextMgr::instance().GetBotTextOrDefault("release_spirit_meet_graveyard", "Meet me at the graveyard", {});
@@ -105,6 +130,9 @@ bool CanReviveParty(Player* player)
 // AutoReleaseSpiritAction implementation
 bool AutoReleaseSpiritAction::Execute(Event /*event*/)
 {
+    if (HasSurvivorInEncounter(bot))
+        return false;
+
     IncrementDeathCount();
     bot->DurabilityRepairAll(false, 1.0f, false);
     LogRelease("auto released");
@@ -134,6 +162,13 @@ bool AutoReleaseSpiritAction::isUseful()
 
     if (bot->HasPlayerFlag(PLAYER_FLAGS_GHOST))
         return false;
+
+    if (HasSurvivorInEncounter(bot))
+    {
+        // Start the normal resurrection window after the encounter ends.
+        _waitStart = 0;
+        return false;
+    }
 
     if (bot->GetMap()->IsNonRaidDungeon() && !botAI->HasGameClientMaster() && !IsSelfBot(bot) && WaitForResurrection())
         return false;
