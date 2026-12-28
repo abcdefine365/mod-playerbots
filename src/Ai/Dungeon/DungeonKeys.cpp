@@ -943,6 +943,9 @@ bool RecoverLanding(Player* player)
     bool const ramp = player->GetMapId() == MAP_AZJOL_NERUB;
     bool const forge = player->GetMapId() == MAP_PIT_OF_SARON;
     bool const lightning = player->GetMapId() == 602;
+    // Crystal Spikes can leave a headless caster suspended after Ormorok dies.
+    bool const spikes = player->GetMapId() == MAP_THE_NEXUS &&
+                        player->GetExactDist2d(264.96f, -225.42f) < 30.0f && Done(player, 26794);
     if (lightning)
     {
         if (player->GetExactDist2d(1047.0f, 26.0f) > 28.0f || !Done(player, 28546))
@@ -963,7 +966,7 @@ bool RecoverLanding(Player* player)
             player->GetInstanceScript()->IsBossDone(2))
             return false;
     }
-    else if (player->GetExactDist2d(494.73f, 89.13f) > 40.0f || !Done(player, 26731))
+    else if (!spikes && (player->GetExactDist2d(494.73f, 89.13f) > 40.0f || !Done(player, 26731)))
         return false;
 
     float const floor = (forge || lightning)
@@ -972,6 +975,7 @@ bool RecoverLanding(Player* player)
         : player->GetMapHeight(player->GetPositionX(), player->GetPositionY(), z, true, 20.0f);
     if (!std::isfinite(floor) || (forge ? floor < 520.0f || floor > 535.0f :
                                  lightning ? floor < 50.0f || floor > 62.0f :
+                                 spikes ? floor < -11.0f || floor > -7.0f :
                                  ramp ? floor < 730.0f || floor > 745.0f : std::abs(floor + 16.04f) > 2.0f))
         return false;
 
