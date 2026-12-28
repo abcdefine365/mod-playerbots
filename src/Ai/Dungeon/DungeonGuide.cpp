@@ -317,7 +317,8 @@ bool RegroupPitBend(Party const& party)
             float const angle = float(i) * float(M_PI / 4.0);
             float const x = tank->GetPositionX() + radius * std::cos(angle);
             float const y = tank->GetPositionY() + radius * std::sin(angle);
-            float const z = tank->GetMapHeight(x, y, tank->GetPositionZ() + 3.0f, true, 6.0f);
+            float const z = tank->GetMap()->GetHeight(tank->GetPhaseMask(), x, y,
+                                                     tank->GetPositionZ() + 3.0f, true, 6.0f);
             if (!std::isfinite(z) || std::abs(z - tank->GetPositionZ()) > 3.0f ||
                 !tank->IsWithinLOS(x, y, z) ||
                 !std::all_of(party.Members.begin(), party.Members.end(), [tank, x, y, z](Player* member)
