@@ -14,6 +14,7 @@
 
 #include "Corpse.h"
 #include "DungeonGuide.h"
+#include "DungeonKeys.h"
 #include "EncounterHelpers.h"
 #include "Event.h"
 #include "FleeManager.h"
@@ -340,6 +341,11 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
     {
         return false;
     }
+
+    // Point movement to a distant enemy can route a melee bot through the water below the deck.
+    if (mapId == MAP_GUNDRAK && bot->IsInCombat() && DungeonKeys::OnGundrakBridge(bot) &&
+        !bot->GetVehicle() && !bot->GetTransport() && DungeonGuide::HasActiveParty(botAI))
+        return DungeonKeys::WalkBridgeDeck(bot, x);
 
     bool generatePath = !bot->IsFlying() && !bot->isSwimming();
     bool disableMoveSplinePath =

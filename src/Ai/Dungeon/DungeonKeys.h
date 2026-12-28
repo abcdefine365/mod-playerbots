@@ -26,6 +26,7 @@ bool Update(PlayerbotAI* ai);
 bool RecoverLanding(Player* player);
 bool RejoinPinnacle(PlayerbotAI* ai, Player* tank);
 bool OnGundrakBridge(Player* player);
+bool WalkBridgeDeck(Player* player, float targetX);
 bool WalkGundrakBank(Player* player, Position const& goal);
 bool WalkPitBend(Player* player, Position const& goal);
 bool GroundedRendezvousStep(Player* player, Position const& goal);

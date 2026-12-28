@@ -939,6 +939,16 @@ bool RejoinPinnacle(PlayerbotAI* ai, Player* tank)
 
 bool OnGundrakBridge(Player* player) { return player && player->GetMapId() == MAP_GUNDRAK && OnBridge(player); }
 
+bool WalkBridgeDeck(Player* player, float targetX)
+{
+    if (!OnGundrakBridge(player) || !BridgeOpen(player) || player->IsRooted() || player->IsFalling())
+        return false;
+
+    float const x = player->GetPositionX();
+    float const end = std::clamp(targetX, BridgeEntry, BridgeExit);
+    return SurfaceStep(player, std::clamp(end, x - 6.0f, x + 6.0f), BridgeY);
+}
+
 bool FollowBridge(PlayerbotAI* ai, Player* tank)
 {
     Player* bot = ai ? ai->GetBot() : nullptr;
