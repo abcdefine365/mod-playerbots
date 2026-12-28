@@ -81,7 +81,7 @@ bool ArenaStep(PlayerbotAI* ai, Position const& goal)
         player->IsNonMeleeSpellCast(false) || !ai->CanMove() ||
         // A knockback can leave a player just beyond the rail. Only allow a step back inside.
         (!OnArenaFloor(player->GetPositionX(), player->GetPositionY()) &&
-         (player->GetExactDist2d(ARENA_CENTER) > ARENA_RADIUS + ARENA_MARGIN + 3.0f ||
+         (player->GetExactDist2d(ARENA_CENTER) > ARENA_RADIUS + ARENA_MARGIN + 8.0f ||
           goal.GetExactDist2d(ARENA_CENTER) > 1.0f)) ||
         goal.GetExactDist2d(ARENA_CENTER) > ARENA_RADIUS + ARENA_MARGIN ||
         std::abs(player->GetPositionZ() - ARENA_CENTER.GetPositionZ()) > floorTolerance ||
