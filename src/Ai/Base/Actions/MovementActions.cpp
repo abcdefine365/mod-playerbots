@@ -344,9 +344,13 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
 
     // The Sentinels stand beside a ledge where bots can lose the return path to the central aisle.
     // Keep combat repositioning on the floor when the projected destination is on that ledge.
-    if (mapId == 602 && bot->GetMapId() == mapId && bot->IsInCombat() && !bot->GetVehicle() &&
-        !bot->GetTransport() && bot->GetPositionZ() < 61.0f && z > 61.0f &&
-        x > 1066.0f && x < 1075.0f && y > -184.0f && y < -167.0f && DungeonGuide::HasActiveParty(botAI))
+    auto aboveSentinelAisle = [&](float height)
+    {
+        return mapId == 602 && bot->GetMapId() == mapId && !bot->GetVehicle() && !bot->GetTransport() &&
+               bot->GetPositionZ() < 61.0f && height > 61.0f && x > 1066.0f && x < 1078.0f &&
+               y > -186.0f && y < -165.0f && DungeonGuide::HasActiveParty(botAI);
+    };
+    if (aboveSentinelAisle(z))
         return false;
 
     // Point movement to a distant enemy can route a melee bot through the water below the deck.
@@ -425,7 +429,8 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
         if (modifiedZ == INVALID_HEIGHT ||
             (bot->GetMapId() == MAP_UTGARDE_PINNACLE && !PinnaclePathOpen(bot, {x, y, modifiedZ}, path)))
             return false;
-        if (InvalidGuidePath(bot, {x, y, modifiedZ}, path))
+        // SearchForBestPath can project a floor destination onto the ledge.
+        if (aboveSentinelAisle(modifiedZ) || InvalidGuidePath(bot, {x, y, modifiedZ}, path))
             return false;
 
         float distance = bot->GetExactDist(x, y, modifiedZ);
