@@ -1300,6 +1300,19 @@ bool Update(PlayerbotAI* ai)
         return false;
     }
 
+    // A combat point order at the tunnel exit can project a short chase onto the roof.
+    if (bot->GetMapId() == MAP_PIT_OF_SARON && bot->GetExactDist(1017.0f, 99.0f, 633.0f) < 35.0f &&
+        bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE &&
+        !bot->GetVehicle() && !bot->GetTransport() && HasActiveParty(ai))
+    {
+        float x, y, z;
+        if (bot->GetMotionMaster()->GetDestination(x, y, z) && z > 655.0f)
+        {
+            bot->StopMoving();
+            return true;
+        }
+    }
+
     if (bot->IsInCombat())
     {
         Progress(ai).QuietSince = 0;
