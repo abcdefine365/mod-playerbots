@@ -1754,6 +1754,12 @@ bool Update(PlayerbotAI* ai)
     if (bot != tank && (state.Control == Mode::Active || state.Control == Mode::Blocked) && !party.Human &&
         bot->GetMapId() == MAP_PIT_OF_SARON && Available(bot) && !bot->GetVehicle() && !bot->GetTransport())
     {
+        // A lone runner can meet a respawn at the entrance before reaching the cleared road.
+        // Recover from the half-health portal resurrection before setting out.
+        if (bot->GetExactDist(435.0f, 212.0f, 528.0f) < 22.0f && tank->GetPositionZ() > 580.0f &&
+            bot->GetHealthPct() < 90.0f)
+            return true;
+
         uint32& step = Progress(ai).RejoinStep;
         // Survivors on the ambush road must not run back through the uncleared entrance camp.
         if (bot->GetPositionX() > 760.0f && tank->GetPositionX() < 700.0f &&
