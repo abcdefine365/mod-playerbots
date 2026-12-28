@@ -551,10 +551,11 @@ bool Confirm(PlayerbotAI* ai, State& state, uint32 key)
     return false;
 }
 
-bool RejoinClearedDrakTharon(Party const& party, State& state)
+bool RejoinClearedRoute(Party const& party, State& state)
 {
     Player* tank = party.Leader;
-    if (party.Human || tank->GetMapId() != MAP_DRAK_THARON_KEEP || !Available(tank))
+    bool const lightning = tank->GetMapId() == 602;
+    if (party.Human || (!lightning && tank->GetMapId() != MAP_DRAK_THARON_KEEP) || !Available(tank))
         return false;
     if (Ready(party))
     {
@@ -566,8 +567,10 @@ bool RejoinClearedDrakTharon(Party const& party, State& state)
 
     // The upper rooms overlap the entrance. A direct regroup path can target the
     // wrong floor after release. Re-walk only the contiguous cleared route prefix.
-    if (!state.RejoinStep && (state.Step || tank->GetPositionZ() > 15.0f ||
-        tank->GetExactDist2d(-507.3f, -514.7f) > 60.0f))
+    bool const atEntrance = lightning ? tank->GetExactDist(1332.0f, 259.0f, 53.0f) < 45.0f
+                                      : tank->GetPositionZ() <= 15.0f &&
+                                        tank->GetExactDist2d(-507.3f, -514.7f) <= 60.0f;
+    if (!state.RejoinStep && (state.Step || !atEntrance))
         return false;
 
     auto const route = Route(tank);
@@ -584,7 +587,7 @@ bool RejoinClearedDrakTharon(Party const& party, State& state)
 
     if (!state.RejoinStep)
     {
-        float nearest = 60.0f;
+        float nearest = lightning ? 110.0f : 60.0f;
         for (size_t i = 0; i < limit; ++i)
         {
             Landmark const& point = route[i];
@@ -1582,7 +1585,7 @@ bool Update(PlayerbotAI* ai)
         return true;
 
     if (bot == tank && (state.Control == Mode::Active || state.Control == Mode::Blocked) &&
-        RejoinClearedDrakTharon(party, state))
+        RejoinClearedRoute(party, state))
         return true;
 
     if (state.Control == Mode::Blocked && !state.Human)
@@ -1598,7 +1601,8 @@ bool Update(PlayerbotAI* ai)
                 if (Available(bot) && !bot->GetVehicle() && !bot->GetTransport() &&
                     (!bot->IsWithinDistInMap(tank, GatherRadius) || !bot->IsWithinLOSInMap(tank)))
                 {
-                    if (((bot->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM ||
+                    if ((bot->GetMapId() == 602 && DungeonDepths::RejoinBridge(bot, tank)) ||
+                        ((bot->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM ||
                           bot->GetMapId() == MAP_GUNDRAK) && DungeonKeys::FollowBridge(ai, tank)) ||
                         (bot->GetMapId() == MAP_UTGARDE_PINNACLE && DungeonKeys::RejoinPinnacle(ai, tank)))
                         return true;
