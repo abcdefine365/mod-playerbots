@@ -1204,12 +1204,16 @@ bool Update(PlayerbotAI* ai)
             // In the Old Kingdom the healer can still see the tank across the entrance ramp.
             bool const idleWinder = bot == quiet.Healer && bot->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM &&
                                     victim->GetEntry() == 30276 && bot->GetExactDist(quiet.Leader) > 25.0f;
+            bool const idleZombie = bot == quiet.Healer && bot->GetMapId() == MAP_THE_CULLING_OF_STRATHOLME &&
+                                    victim->GetEntry() == 27737 && bot->GetExactDist(quiet.Leader) > 6.0f;
+            bool const idleSorceress = bot == quiet.Healer && bot->GetMapId() == MAP_THE_OCULUS &&
+                                       victim->GetEntry() == 27639 && !bot->GetVehicle();
             // An idle airborne guardian is out of reach on foot. Let the normal flight
             // strategy remount and defend when the tank is already waiting on a drake.
             bool const waitingToBoard = bot->GetMapId() == MAP_THE_OCULUS && victim->GetEntry() == 27638 &&
                                         !bot->GetVehicle() && DungeonMount::Riding(quiet.Leader);
             if (!driver || bot == quiet.Leader || !Current(Progress(driver), quiet) || Progress(driver).Request ||
-                (!separatedHealer && !idleWinder && !waitingToBoard && bot->IsWithinLOSInMap(victim) &&
+                (!separatedHealer && !idleWinder && !idleZombie && !idleSorceress && !waitingToBoard && bot->IsWithinLOSInMap(victim) &&
                  (bot->GetExactDist(quiet.Leader) <= 35.0f || bot->IsWithinLOSInMap(quiet.Leader))) ||
                 Progress(driver).Control != Mode::Active)
                 return false;
