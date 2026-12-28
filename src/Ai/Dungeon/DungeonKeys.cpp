@@ -690,8 +690,10 @@ bool RecoverLanding(Player* player)
     bool const ramp = player->GetMapId() == MAP_AZJOL_NERUB;
     if (ramp)
     {
+        // The crusher pack can launch a player before Hadronox has climbed the tunnel.
         if (z < 730.0f || z > 753.0f || player->GetExactDist2d(525.0f, 527.8f) > 13.0f ||
-            !player->GetInstanceScript() || !player->GetInstanceScript()->IsBossDone(1))
+            !player->GetInstanceScript() || !player->GetInstanceScript()->IsBossDone(0) ||
+            player->GetInstanceScript()->IsBossDone(2))
             return false;
     }
     else if (player->GetExactDist2d(494.73f, 89.13f) > 40.0f || !Done(player, 26731))
