@@ -324,9 +324,14 @@ bool RegroupPitBend(Party const& party)
             float const y = tank->GetPositionY() + radius * std::sin(angle);
             float const z = tank->GetMapHeight(x, y, tank->GetPositionZ() + 3.0f, true, 6.0f);
             if (!std::isfinite(z) || std::abs(z - tank->GetPositionZ()) > 3.0f ||
-                !tank->IsWithinLOS(x, y, z + 1.5f) ||
-                !std::all_of(party.Members.begin(), party.Members.end(),
-                             [x, y, z](Player* member) { return member->IsWithinLOS(x, y, z + 1.5f); }))
+                !tank->IsWithinLOS(x, y, z) ||
+                !std::all_of(party.Members.begin(), party.Members.end(), [tank, x, y, z](Player* member)
+                {
+                    return tank->GetMap()->isInLineOfSight(x, y, z + tank->GetCollisionHeight(),
+                        member->GetPositionX(), member->GetPositionY(),
+                        member->GetPositionZ() + member->GetCollisionHeight(), tank->GetPhaseMask(),
+                        LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+                }))
                 continue;
             if (Walk(tank, Position(x, y, z)))
                 return true;
