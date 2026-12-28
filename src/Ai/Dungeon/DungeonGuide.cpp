@@ -1321,6 +1321,14 @@ bool Update(PlayerbotAI* ai)
             }
         }
 
+        // The top of the web can project onto a different mesh from the far side of Hadronox's room.
+        // Take the same ramp as the tank before trying to reach the far side directly.
+        if (state.Control == Mode::Active && bot->GetMapId() == 601 && !bot->GetVehicle() &&
+            bot->GetExactDist(524.5f, 525.3f, 748.3f) < 12.0f && bot->GetPositionZ() > 739.0f &&
+            tank->GetExactDist(530.4f, 560.0f, 733.2f) < 25.0f && tank->GetPositionZ() < 738.0f &&
+            TryPath(bot, Position(529.7f, 547.1f, 731.9f)))
+            return true;
+
         if (state.Control == Mode::Active && bot->GetMapId() == 602 && DungeonDepths::RejoinBridge(bot, tank))
             return true;
 
