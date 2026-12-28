@@ -1507,6 +1507,27 @@ bool Update(PlayerbotAI* ai)
 
     if (bot != tank)
     {
+        if (state.Control == Mode::Active && !party.Human && bot->GetMapId() == MAP_THE_NEXUS)
+        {
+            uint32& step = Progress(ai).RejoinStep;
+            if (bot->IsWithinDistInMap(tank, GatherRadius))
+                step = 0;
+            else if (step || (bot->GetExactDist(152.2f, -8.2f, -16.6f) < 55.0f && bot->GetExactDist(tank) > 80.0f))
+            {
+                if (!step)
+                    step = 1;
+                auto const route = Route(bot);
+                while (step <= std::min(state.Step, uint32(route.size())))
+                {
+                    Landmark const& point = route[step - 1];
+                    Position const next(point.X, point.Y, point.Z);
+                    if (bot->GetExactDist(next) > Arrival)
+                        return Walk(bot, next);
+                    ++step;
+                }
+            }
+        }
+
         if (state.Control == Mode::Active && !party.Human && bot->GetMapId() == MAP_PIT_OF_SARON)
         {
             uint32& step = Progress(ai).RejoinStep;
