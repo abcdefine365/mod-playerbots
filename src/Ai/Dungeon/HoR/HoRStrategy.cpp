@@ -29,6 +29,37 @@ constexpr float EscortRadius = 12.0f;
 constexpr float DefenseRadius = 24.0f;
 constexpr float FocusRange = 32.0f;
 
+// Two waves can overlap while a priest keeps the first pack alive.
+char const* WaveDefense(Player* tank)
+{
+    constexpr uint32 footman = 38173, rifleman = 38176, mercenary = 38177;
+    constexpr uint32 combinedWaves = 6;
+    if (!tank->HealthBelowPct(60) || tank->getAttackers().size() < combinedWaves ||
+        tank->IsNonMeleeSpellCast(false) || tank->IsCrowdControlled())
+        return nullptr;
+
+    uint32 active = 0;
+    for (Unit* enemy : tank->getAttackers())
+        if (enemy->IsAlive() && enemy->EntryEquals(GhostlyPriest, PhantomMage, footman, rifleman, mercenary))
+            ++active;
+    if (active < combinedWaves)
+        return nullptr;
+
+    switch (tank->getClass())
+    {
+        case CLASS_PALADIN:
+            return "divine protection";
+        case CLASS_WARRIOR:
+            return "shield wall";
+        case CLASS_DEATH_KNIGHT:
+            return "icebound fortitude";
+        case CLASS_DRUID:
+            return "barkskin";
+        default:
+            return nullptr;
+    }
+}
+
 char const* MendingInterrupt(Player* player)
 {
     switch (player->getClass())
@@ -131,7 +162,14 @@ bool HoRDefendAction::Execute(Event /*event*/)
                           false, false, true, false, MovementPriority::MOVEMENT_COMBAT);
     }
 
-    if (PlayerbotAI::IsTank(bot) || !AI_VALUE(GuidVector, "prioritized targets").empty())
+    if (PlayerbotAI::IsTank(bot))
+    {
+        if (!escape && !instance->IsBossDone(HallsOfReflection::Marwyn) && DungeonGuide::HasActiveParty(botAI))
+            if (char const* defense = WaveDefense(bot))
+                return botAI->CanCastSpell(defense, bot) && botAI->CastSpell(defense, bot);
+        return false;
+    }
+    if (!AI_VALUE(GuidVector, "prioritized targets").empty())
         return false;
 
     // The next wave can engage while the back line is still at the previous spawn.
