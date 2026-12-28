@@ -35,6 +35,7 @@ constexpr uint32 Garfrost = 0;
 constexpr uint32 Ick = 1;
 constexpr uint32 Tyrannus = 2;
 constexpr uint32 PitProgress = 4;
+constexpr uint32 PitGeneralGuid = 13;
 constexpr uint32 KrickSceneDone = 2;
 constexpr uint32 FirstAmbush = 3;
 constexpr uint32 SecondAmbush = 4;
@@ -157,7 +158,12 @@ public:
                     Area(TyrannusTriggerId);
                 break;
             case TyrannusIntro:
-                Approach(Arena, CenterRadius);
+                // Evading Tyrannus removes the general. Re-enter the normal starter
+                // trigger so the instance can summon him and replay the introduction.
+                if (!instance.GetGuidData(PitGeneralGuid))
+                    Area(TyrannusTriggerId);
+                else
+                    Approach(Arena, CenterRadius);
                 break;
             default:
                 break;
