@@ -184,10 +184,13 @@ bool RejoinOldKingdom(PlayerbotAI* ai, Player* tank)
     // If the tank released first, survivors on the device platforms have to take the return stairs.
     // Use the cleared bends in reverse to keep each path request within the navigation mesh budget.
     float const x = bot->GetPositionX(), y = bot->GetPositionY();
+    bool const eastPlatform = x > 600.0f && y >= -760.0f && y < -700.0f;
     if (tank->GetExactDist(333.4f, -1109.9f, 69.8f) < 35.0f && x > 440.0f && x < 705.0f && y > -1040.0f &&
-        y < -760.0f && bot->GetPositionZ() > -6.0f && bot->GetPositionZ() < 45.0f)
+        (y < -760.0f || eastPlatform) && bot->GetPositionZ() > -6.0f && bot->GetPositionZ() < 45.0f)
     {
-        if (y > -865.0f)
+        if (eastPlatform)
+            return DungeonGuide::WalkStep(bot, {628.9f, -784.7f, -1.6f});
+        if (y > -865.0f || (x > 665.0f && bot->GetPositionZ() < 18.0f))
             return DungeonGuide::WalkStep(bot, {655.7f, -872.7f, 21.7f});
         if (y > -903.0f && x > 565.0f)
             return DungeonGuide::WalkStep(bot, {549.8f, -912.7f, 23.2f});
