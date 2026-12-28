@@ -83,8 +83,11 @@ bool KrikthirWatchersTrigger::IsActive()
 
 bool AnubarakPoundTrigger::IsActive()
 {
-    Unit* boss = FindThreatTarget(bot, "anub'arak");
-    if (!boss) { return false; }
+    InstanceScript* instance = bot->GetInstanceScript();
+    if (!instance || !bot->IsInCombat() || instance->GetBossState(2) != IN_PROGRESS)
+        return false;
 
-    return boss->HasUnitState(UNIT_STATE_CASTING) && boss->FindCurrentSpellBySpellId(SPELL_POUND);
+    Creature* boss = instance->GetCreature(2);
+    return boss && boss->IsAlive() && boss->FindCurrentSpellBySpellId(SPELL_POUND) &&
+           bot->GetExactDist2d(boss) <= 18.0f && boss->HasInArc(float(M_PI), bot);
 }

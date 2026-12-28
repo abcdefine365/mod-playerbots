@@ -14,6 +14,7 @@
 #include "Creature.h"
 #include "DungeonGuide.h"
 #include "Group.h"
+#include "InstanceScript.h"
 #include "Map.h"
 #include "Playerbots.h"
 #include "ThreatHelpers.h"
@@ -280,19 +281,30 @@ bool WatchersTargetAction::Execute(Event /*event*/)
     return PlayerbotAI::IsDps(bot) && focus && focus != current && Attack(focus);
 }
 
-bool AnubarakDodgePoundAction::isUseful() { return !AI_VALUE2(bool, "behind", "current target"); }
+bool AnubarakDodgePoundAction::isUseful()
+{
+    return bot->GetMapId() == MAP_AZJOL_NERUB && bot->IsInCombat() && botAI->CanMove() && !bot->IsFalling();
+}
+
 bool AnubarakDodgePoundAction::Execute(Event /*event*/)
 {
-    Unit* boss = FindThreatTarget(bot, "anub'arak");
-    if (!boss)
-    {
+    InstanceScript* instance = bot->GetInstanceScript();
+    Creature* boss = instance ? instance->GetCreature(2) : nullptr;
+    if (!boss || !boss->IsAlive() || !boss->FindCurrentSpellBySpellId(SPELL_POUND) ||
+        bot->GetExactDist2d(boss) > 18.0f || !boss->HasInArc(float(M_PI), bot))
         return false;
-    }
 
-    float distance = bot->GetExactDist2d(boss->GetPosition());
-    // Extra units to move into the boss, instead of being just 1 pixel past his midpoint.
-    // Can be adjusted - this value tends to mirror how a human would play,
-    // and visibly ensures you won't get hit while not creating excessive movements.
-    float distanceExtra = 2.0f;
-    return Move(bot->GetAngle(boss), distance + distanceExtra);
+    // The boss locks his facing during Pound. Step out of that cone even when targeting a beetle.
+    float const facing = boss->GetOrientation();
+    float const side = std::sin(boss->GetAngle(bot) - facing) < 0.0f ? -1.0f : 1.0f;
+    for (float offset : {side * 2.0f, float(M_PI), -side * 2.0f})
+    {
+        float const x = boss->GetPositionX() + 5.0f * std::cos(facing + offset);
+        float const y = boss->GetPositionY() + 5.0f * std::sin(facing + offset);
+        float const z = bot->GetMapHeight(x, y, boss->GetPositionZ() + 2.0f, true, 6.0f);
+        if (std::abs(z - boss->GetPositionZ()) < 3.0f && bot->IsWithinLOS(x, y, z + 1.0f) &&
+            MoveTo(bot->GetMapId(), x, y, z, false, false, true, false, MovementPriority::MOVEMENT_COMBAT))
+            return true;
+    }
+    return false;
 }
