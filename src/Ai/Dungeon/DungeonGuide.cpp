@@ -1575,6 +1575,17 @@ bool Update(PlayerbotAI* ai)
     if ((state.Control == Mode::Active || state.Control == Mode::Blocked) && DungeonKeys::RecoverLanding(bot))
         return true;
 
+    // Regroup on the cleared central aisle if the fight ended on opposite sides of a pillar.
+    if (!party.Human && state.Control == Mode::Blocked && bot->GetMapId() == 602 &&
+        tank->GetExactDist(1064.0f, -178.0f, 58.0f) < 16.0f && Available(bot) && ai->CanMove() &&
+        !bot->GetVehicle() && !bot->GetTransport() && bot->GetExactDist(tank) < 30.0f &&
+        (bot == tank || !bot->IsWithinLOSInMap(tank)) && !Ready(party))
+    {
+        Position const aisle(1055.8f, -178.0f, 60.9f);
+        if (bot->GetExactDist2d(aisle) > 2.0f && Walk(bot, aisle))
+            return true;
+    }
+
     // A melee follower can finish a pull on the raised edge of the first hall.
     // Retrace the slope before asking the mesh for a path to the lower floor.
     if (bot != tank && !party.Human && bot->GetMapId() == MAP_DRAK_THARON_KEEP &&
