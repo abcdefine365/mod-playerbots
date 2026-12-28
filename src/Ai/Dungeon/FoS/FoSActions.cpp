@@ -226,18 +226,19 @@ bool BronjahmGroupPositionAction::Execute(Event /*event*/)
 
     if (ForgeOfSouls::Soulstorm(boss))
     {
-        // Stay well inside the ten-yard boundary so a healer caught by Fear has farther to run before taking
-        // storm damage. Keep ranged damage dealers at their usual distance for minimum-range attacks.
+        // Fear can push a caster out of the storm while Magic's Bane is due. Give casters
+        // room to run before the first pulse, preserving the minimum range for hunters.
         bool const healer = PlayerbotAI::IsHeal(bot);
         bool const melee = PlayerbotAI::IsMelee(bot);
+        bool const center = healer || (!melee && bot->getClass() != CLASS_HUNTER);
         float const distance = bot->GetExactDist2d(boss);
-        if (healer ? distance <= 3.0f : (distance <= 8.5f && (!melee || bot->IsWithinMeleeRange(boss))))
+        if (center ? distance <= 3.0f : (distance <= 8.5f && (!melee || bot->IsWithinMeleeRange(boss))))
             return PrepareForSoulstormFear(botAI, boss);
-        if (!IsMovingAllowed() || (healer && distance <= 8.5f && bot->IsNonMeleeSpellCast(false)))
+        if (!IsMovingAllowed() || (center && distance <= 8.5f && bot->IsNonMeleeSpellCast(false)))
             return false;
 
         float const angle = boss->GetAngle(bot);
-        float const radius = healer ? 1.5f : (melee ? 3.0f : 7.0f);
+        float const radius = center ? 1.5f : (melee ? 3.0f : 7.0f);
         float const x = boss->GetPositionX() + radius * std::cos(angle);
         float const y = boss->GetPositionY() + radius * std::sin(angle);
         return MoveTo(
