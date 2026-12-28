@@ -1306,6 +1306,21 @@ bool Update(PlayerbotAI* ai)
 
     if (bot != tank)
     {
+        // A stale point order can send a follower past the next camp during the prisoner rescues.
+        // The guide and the quest route use short spline steps, not point orders.
+        if (state.Control == Mode::Active && !party.Human && bot->GetMapId() == MAP_PIT_OF_SARON &&
+            !bot->GetVehicle() && !bot->GetTransport() && bot->isMoving() &&
+            bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
+        {
+            float x, y, z;
+            if (bot->GetMotionMaster()->GetDestination(x, y, z) &&
+                tank->GetExactDist(x, y, z) > bot->GetExactDist(tank) + GatherRadius)
+            {
+                bot->StopMoving();
+                return true;
+            }
+        }
+
         if (state.Control == Mode::Active && bot->GetMapId() == 602 && DungeonDepths::RejoinBridge(bot, tank))
             return true;
 
