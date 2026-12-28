@@ -1105,6 +1105,9 @@ bool Update(PlayerbotAI* ai)
         if (trip.Started && trip.Map == bot->GetMapId() && !bot->HasPlayerFlag(PLAYER_FLAGS_GHOST))
             trip = {trip.Group, trip.Roster, trip.Map, trip.Instance};
 
+        if (!state.Group && trip.Map == MAP_THE_FORGE_OF_SOULS)
+            state.Step = 0;
+
         if (state.Group)
         {
             CancelOrder(ai, state);
@@ -1439,6 +1442,31 @@ bool Update(PlayerbotAI* ai)
 
     if (bot != tank)
     {
+        // The Forge bridges double back across several floors. A direct path from the
+        // entrance to a distant tank can fail even when the whole road has been cleared.
+        if (state.Control == Mode::Active && !party.Human && bot->GetMapId() == MAP_THE_FORGE_OF_SOULS)
+        {
+            auto const route = Route(bot);
+            uint32& step = Progress(ai).Step;
+            if (bot->IsWithinDistInMap(tank, GatherRadius))
+                step = 0;
+            else if (step || (bot->GetExactDist(4922.0f, 2184.0f, 638.0f) < 45.0f && bot->GetExactDist(tank) > 80.0f))
+            {
+                while (step < state.Step && step < route.size())
+                {
+                    Landmark const& point = route[step];
+                    Position const next(point.X, point.Y, point.Z);
+                    if (bot->GetExactDist(next) > Arrival)
+                    {
+                        if (Walk(bot, next))
+                            return true;
+                        break;
+                    }
+                    ++step;
+                }
+            }
+        }
+
         // A stale point order can send a follower past the next camp during the prisoner rescues.
         // The guide and the quest route use short spline steps, not point orders.
         if (state.Control == Mode::Active && !party.Human && bot->GetMapId() == MAP_PIT_OF_SARON &&
