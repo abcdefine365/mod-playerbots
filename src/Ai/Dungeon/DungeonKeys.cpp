@@ -820,7 +820,8 @@ bool WalkGundrakBank(Player* player, Position const& goal)
                         player->GetPositionY() + distance * std::sin(bearing + offset), 1.8f))
             return true;
 
-    return true;
+    // Allow the normal checked path when every surface probe fails at the bank.
+    return false;
 }
 
 bool WalkPitBend(Player* player, Position const& goal)
