@@ -900,7 +900,8 @@ bool RecoverLanding(Player* player)
     else if (ramp)
     {
         // The crusher pack can launch a player before Hadronox has climbed the tunnel.
-        if (z < 730.0f || z > 753.0f || player->GetExactDist2d(525.0f, 527.8f) > 40.0f ||
+        if (z < 730.0f || z > 753.0f || (player->GetExactDist2d(525.0f, 527.8f) > 40.0f &&
+            player->GetExactDist2d(550.0f, 564.0f) > 10.0f) ||
             !player->GetInstanceScript() || !player->GetInstanceScript()->IsBossDone(0) ||
             player->GetInstanceScript()->IsBossDone(2))
             return false;
