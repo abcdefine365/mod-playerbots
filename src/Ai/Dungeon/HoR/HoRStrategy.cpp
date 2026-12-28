@@ -297,6 +297,30 @@ bool HoRDefendAction::Execute(Event /*event*/)
             return MoveTo(bot->GetMapId(), leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ(),
                           false, false, true, false, MovementPriority::MOVEMENT_COMBAT);
 
+        // The witch doctors hit several players at once. Center Wild Growth on the
+        // injured group at the wall without preempting an emergency single-target heal.
+        if (PlayerbotAI::IsHeal(bot) && bot->getClass() == CLASS_DRUID && bot->HasSpell(53251) &&
+            !bot->IsNonMeleeSpellCast(false) && !bot->IsCrowdControlled())
+        {
+            Player* center = nullptr;
+            uint32 injured = 0;
+            for (Player* ally : botAI->GetAllPlayersInGroup())
+            {
+                if (!ally || !ally->IsAlive() || !ally->IsInMap(bot) || ally->GetExactDist(leader) > DefenseRadius)
+                    continue;
+                if (ally->HealthBelowPct(35))
+                    return false;
+                if (ally->HealthBelowPct(88) && ally->GetExactDist(leader) < EscortRadius)
+                {
+                    ++injured;
+                    if (!center || ally->GetExactDist(leader) < center->GetExactDist(leader))
+                        center = ally;
+                }
+            }
+            if (injured >= 2 && center && botAI->CanCastSpell(53251, center) && botAI->CastSpell(53251, center))
+                return true;
+        }
+
         // Vomit Spray is an instant ten-yard cone. Cross behind the abomination before
         // it casts, keeping the escort reachable and the tank in control of its facing.
         if (!PlayerbotAI::IsTank(bot) && botAI->CanMove() && !bot->isMoving() && !bot->IsNonMeleeSpellCast(false))
