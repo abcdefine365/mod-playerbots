@@ -1012,6 +1012,26 @@ bool Command(PlayerbotAI* ai, Player* owner, std::string const& text)
     return true;
 }
 
+// The boulder can hide a body less than six yards away. Find a casting position
+// beside the obstruction instead of repeatedly walking straight into it.
+static bool StepAroundBoulder(Player* bot, WorldObject* body)
+{
+    if (bot->GetMapId() != MAP_PIT_OF_SARON || bot->GetExactDist(body) > 12.0f || bot->isMoving())
+        return false;
+
+    float const angle = body->GetAngle(bot);
+    for (float offset : {1.2f, -1.2f, 2.2f, -2.2f})
+    {
+        float const x = body->GetPositionX() + 5.0f * std::cos(angle + offset);
+        float const y = body->GetPositionY() + 5.0f * std::sin(angle + offset);
+        float const z = bot->GetMapHeight(x, y, bot->GetPositionZ() + 2.0f, true, 6.0f);
+        if (std::abs(z - bot->GetPositionZ()) <= 2.5f && body->IsWithinLOS(x, y, z + 1.5f) &&
+            bot->IsWithinLOS(x, y, z + 1.5f) && TryPath(bot, Position(x, y, z)))
+            return true;
+    }
+    return false;
+}
+
 // A released player is outside the instance but the corpse remains a valid spell target.
 static void ReviveAtCorpse(Player* bot, State& state, uint32 now)
 {
@@ -1058,7 +1078,7 @@ static void ReviveAtCorpse(Player* bot, State& state, uint32 now)
     }
 
     // Move only far enough to get a cast. A corpse can be inside the reset pack.
-    if (approach && bot->GetExactDist(approach) > 12.0f)
+    if (approach && !StepAroundBoulder(bot, approach) && bot->GetExactDist(approach) > 12.0f)
         TryPath(bot, approach->GetPosition());
 }
 
@@ -1306,7 +1326,7 @@ bool Update(PlayerbotAI* ai)
                     std::abs(bot->GetPositionZ() - member->GetPositionZ()) > (prison ? 6.0f : 3.0f) ||
                     bot->IsWithinLOS(member->GetPositionX(), member->GetPositionY(), member->GetPositionZ()))
                     continue;
-                if (TryPath(bot, member->GetPosition()))
+                if (StepAroundBoulder(bot, member) || TryPath(bot, member->GetPosition()))
                     return true;
             }
         }
