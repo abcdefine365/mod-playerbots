@@ -69,8 +69,10 @@ bool ArenaStep(PlayerbotAI* ai, Position const& goal)
 {
     Player* player = ai->GetBot();
     // The champion chest can leave the tank two yards above the arena floor.
-    bool const onChest = player->GetMapId() == Trial::MapId && player->GetInstanceScript() &&
-                         player->GetInstanceScript()->GetData(Trial::Progress) == Trial::ChampionsDead &&
+    InstanceScript* instance = player->GetInstanceScript();
+    uint32 const stage = instance ? instance->GetData(Trial::Progress) : 0;
+    bool const onChest = player->GetMapId() == Trial::MapId &&
+                         (stage == Trial::ChampionsDead || stage == Trial::ArgentChallengeDone) &&
                          player->GetExactDist2d(ARENA_CENTER) < 7.0f &&
                          player->GetPositionZ() > ARENA_CENTER.GetPositionZ();
     float const floorTolerance = onChest ? 3.0f : 1.5f;
