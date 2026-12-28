@@ -160,7 +160,8 @@ bool SurfaceStep(Player* player, float endX, float endY, float maxRise = 1.0f)
         path.emplace_back(sampleX, sampleY, floor);
     }
 
-    if (!player->IsWithinLOS(endX, endY, floor + 1.5f))
+    // IsWithinLOS adds the player's collision height to the destination.
+    if (!player->IsWithinLOS(endX, endY, player->GetMapId() == MAP_PIT_OF_SARON ? floor : floor + 1.5f))
         return false;
 
     player->GetMotionMaster()->MoveSplinePath(&path, FORCED_MOVEMENT_RUN);
@@ -773,8 +774,30 @@ bool GroundedRendezvousStep(Player* player, Position const& goal)
     if (distance < 0.5f)
         return false;
     float const bearing = player->GetAngle(&goal);
-    return SurfaceStep(player, player->GetPositionX() + distance * std::cos(bearing),
-                        player->GetPositionY() + distance * std::sin(bearing), 1.8f);
+    if (SurfaceStep(player, player->GetPositionX() + distance * std::cos(bearing),
+                    player->GetPositionY() + distance * std::sin(bearing), 1.8f))
+        return true;
+
+    // At the first ambush the short path to the road can cross a rock.
+    // Only take a side step with a clear exit to the rally point.
+    if (player->GetMapId() != MAP_PIT_OF_SARON || goal.GetExactDist(860.0f, 58.0f, 517.0f) > 0.5f)
+        return false;
+
+    float const height = player->GetCollisionHeight();
+    Map* map = player->GetMap();
+    for (float radius : {2.0f, 4.0f, 6.0f})
+        for (float offset : {0.6f, -0.6f, 1.2f, -1.2f, 1.8f, -1.8f, 2.4f, -2.4f})
+        {
+            float const x = player->GetPositionX() + radius * std::cos(bearing + offset);
+            float const y = player->GetPositionY() + radius * std::sin(bearing + offset);
+            float const z = map->GetHeight(player->GetPhaseMask(), x, y, player->GetPositionZ() + 3.0f, true, 6.0f);
+            if (std::abs(z - player->GetPositionZ()) <= 3.0f &&
+                map->isInLineOfSight(x, y, z + height, goal.GetPositionX(), goal.GetPositionY(),
+                                     goal.GetPositionZ() + height, player->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS,
+                                     VMAP::ModelIgnoreFlags::Nothing) && SurfaceStep(player, x, y, 1.8f))
+                return true;
+        }
+    return false;
 }
 
 bool WalkGundrakBank(Player* player, Position const& goal)
