@@ -478,6 +478,14 @@ public:
             GameObject* altar = bot->FindNearestGameObject(altars[i].Entry, 125.0f, true);
             if (altar && altar->GetGoState() == GO_STATE_READY && !altar->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
             {
+                // Validate the visible control above the model base before a normal session click.
+                if (i == 1 && altar->IsWithinDistInMap(bot, altar->GetInteractionDistance()) &&
+                    bot->GetExactDist(altar) < 4.0f &&
+                    bot->IsWithinLOS(altar->GetPositionX(), altar->GetPositionY(), altar->GetPositionZ() + 1.5f))
+                {
+                    UseObject(bot, altar);
+                    return true;
+                }
                 // A path to the center of Moorabi's altar can strand the tank on top of the model.
                 // Use the floor on the entrance side and let the session validate the click.
                 if (i == 1 && !InReach(bot, altar))
