@@ -253,11 +253,17 @@ bool WatchersTargetAction::Execute(Event /*event*/)
 
     // Silthik runs to the entrance side while the shadowcaster stays near Gashra.
     // Give melee a nearby target instead of chasing the caster into the next pack.
-    if (heroic && watcher && watcher->GetEntry() == NPC_WATCHER_SILTHIK && caster && !skirmisher &&
-        !PlayerbotAI::IsHeal(bot) && !PlayerbotAI::IsRanged(bot) && bot->GetPositionY() > 675.0f &&
-        watcher->IsWithinDistInMap(bot, 10.0f) && caster->GetPositionY() + 10.0f < bot->GetPositionY() &&
-        (focus == caster || current == caster))
-        return current != watcher && Attack(watcher);
+    if (heroic && watcher && watcher->GetEntry() == NPC_WATCHER_SILTHIK && caster && !PlayerbotAI::IsHeal(bot) &&
+        !PlayerbotAI::IsRanged(bot) && bot->GetPositionY() > 675.0f &&
+        caster->GetPositionY() + 10.0f < bot->GetPositionY() && (focus == caster || current == caster))
+    {
+        if (skirmisher && skirmisher->IsWithinDistInMap(bot, 12.0f) &&
+            !skirmisher->HasBreakableByDamageCrowdControlAura())
+            return current != skirmisher && Attack(skirmisher);
+
+        if (watcher->IsWithinDistInMap(bot, 10.0f))
+            return current != watcher && Attack(watcher);
+    }
 
     return PlayerbotAI::IsDps(bot) && focus && focus != current && Attack(focus);
 }

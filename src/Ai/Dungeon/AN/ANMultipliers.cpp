@@ -14,6 +14,7 @@
 #include "MageActions.h"
 #include "Map.h"
 #include "Playerbots.h"
+#include "ReachTargetActions.h"
 #include "RogueActions.h"
 #include "WarriorActions.h"
 
@@ -24,6 +25,21 @@ float KrikthirMultiplier::GetValue(Action* action)
         bot->GetPositionY() > 715.0f && bot->GetPositionY() < 752.0f && bot->GetPositionX() > 520.0f &&
         bot->GetPositionX() < 565.0f && dynamic_cast<CastBlinkBackAction*>(action))
         return 0.0f;
+
+    // Do not chase the back caster through Gashra while Silthik runs to the party.
+    if ((dynamic_cast<ReachMeleeAction*>(action) || dynamic_cast<ReachSpellAction*>(action)) && Krikthir::InRoom(bot) &&
+        bot->GetMap()->IsHeroic() && bot->GetPositionY() > 675.0f)
+    {
+        Unit* target = AI_VALUE(Unit*, "current target");
+        if (target && target->GetEntry() == NPC_WATCHER_SHADOWCASTER &&
+            target->GetPositionY() + 10.0f < bot->GetPositionY())
+        {
+            constexpr uint32 silthikSlot = 6;
+            Creature* silthik = bot->GetInstanceScript()->GetCreature(silthikSlot);
+            if (silthik && silthik->IsAlive() && silthik->IsInCombat() && silthik->IsWithinDistInMap(bot, 23.0f))
+                return 0.0f;
+        }
+    }
 
     bool const assist = dynamic_cast<DpsAssistAction*>(action) != nullptr;
     bool const area = action->getThreatType() == Action::ActionThreatType::Aoe;
