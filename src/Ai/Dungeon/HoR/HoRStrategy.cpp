@@ -12,6 +12,7 @@
 #include "ChooseTargetActions.h"
 #include "Creature.h"
 #include "DungeonGuide.h"
+#include "EncounterHelpers.h"
 #include "HoRActionContext.h"
 #include "HoRData.h"
 #include "HoRTriggerContext.h"
@@ -293,6 +294,20 @@ bool HoRDefendAction::Execute(Event /*event*/)
     InstanceScript* instance = bot->GetInstanceScript();
     if (!instance || bot->GetMapId() != HallsOfReflection::MapId || !instance->IsEncounterInProgress())
         return false;
+
+    if (instance->GetBossState(HallsOfReflection::Marwyn) == IN_PROGRESS && botAI->CanMove())
+    {
+        constexpr uint32 wellOfCorruption = 72362;
+        constexpr float wellRadius = 3.75f;
+        auto const wells = EncounterHelpers::GetDynamicObjectPositions(bot, 18.0f, wellOfCorruption);
+        for (Position const& well : wells)
+            if (well.GetExactDist2d(bot) < wellRadius)
+            {
+                if (bot->IsNonMeleeSpellCast(false))
+                    bot->InterruptNonMeleeSpells(false);
+                return StepOutOfArea(well, wellRadius, wells);
+            }
+    }
 
     if (PrepareForHorror(instance))
         return true;
