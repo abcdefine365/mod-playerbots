@@ -6,7 +6,11 @@
 
 #include "HoRStrategy.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include "Creature.h"
+#include "DungeonGuide.h"
 #include "HoRActionContext.h"
 #include "HoRData.h"
 #include "HoRTriggerContext.h"
@@ -106,26 +110,60 @@ bool HoRDefendAction::Execute(Event /*event*/)
                           false, false, true, false, MovementPriority::MOVEMENT_COMBAT);
     }
 
-    if (PlayerbotAI::IsHeal(bot) || PlayerbotAI::IsTank(bot) || !AI_VALUE(GuidVector, "prioritized targets").empty())
+    if (PlayerbotAI::IsTank(bot) || !AI_VALUE(GuidVector, "prioritized targets").empty())
+        return false;
+
+    // The next wave can engage while the back line is still at the previous spawn.
+    // Use the tank's actual attackers, including casters outside a follower's combat list.
+    Player* tank = nullptr;
+    if (!escape && !instance->IsBossDone(HallsOfReflection::Marwyn) && DungeonGuide::HasActiveParty(botAI))
+        tank = DungeonGuide::Tank(bot);
+    if (tank && tank->IsAlive() && tank->IsInCombat() && tank->IsInMap(bot))
+    {
+        float const distance = bot->GetExactDist(tank);
+        if (distance > DefenseRadius && distance < 60.0f && botAI->CanMove() && !bot->IsNonMeleeSpellCast(false) &&
+            !bot->isMoving() && !bot->IsFalling() && !bot->GetVehicle() &&
+            std::any_of(
+                tank->getAttackers().begin(), tank->getAttackers().end(),
+                [](Unit* attacker) { return attacker->IsAlive() && FocusPriority(attacker->GetEntry(), false); }))
+        {
+            // Close the gap without stacking the casters on top of the tank.
+            float const angle = tank->GetAngle(bot);
+            float const x = tank->GetPositionX() + EscortRadius * std::cos(angle);
+            float const y = tank->GetPositionY() + EscortRadius * std::sin(angle);
+            float const z = bot->GetMapHeight(x, y, tank->GetPositionZ() + 2.0f, true, 6.0f);
+            if (std::abs(z - tank->GetPositionZ()) < 3.0f && bot->IsWithinLOS(x, y, z + 1.0f) &&
+                MoveTo(bot->GetMapId(), x, y, z, false, false, true, false, MovementPriority::MOVEMENT_COMBAT))
+                return true;
+        }
+    }
+    else
+        tank = nullptr;
+
+    if (PlayerbotAI::IsHeal(bot))
         return false;
 
     Unit* current = AI_VALUE(Unit*, "current target");
     uint32 priority = current && current->IsAlive() ? FocusPriority(current->GetEntry(), escape) : 0;
     Unit* focus = nullptr;
-    for (ObjectGuid const guid : AI_VALUE(GuidVector, "attackers"))
+    auto consider = [&](Unit* attacker)
     {
-        Unit* attacker = botAI->GetUnit(guid);
         if (!attacker || !attacker->IsAlive() || !attacker->IsInCombat() || !attacker->IsInMap(bot))
-            continue;
+            return;
 
         uint32 const candidate = FocusPriority(attacker->GetEntry(), escape);
         if (candidate <= priority || bot->GetExactDist(attacker) > FocusRange ||
             (leader && leader->GetExactDist(attacker) > DefenseRadius) || !bot->IsValidAttackTarget(attacker) ||
             !bot->IsWithinLOSInMap(attacker))
-            continue;
+            return;
 
         priority = candidate;
         focus = attacker;
-    }
+    };
+    if (tank)
+        for (Unit* attacker : tank->getAttackers())
+            consider(attacker);
+    for (ObjectGuid const guid : AI_VALUE(GuidVector, "attackers"))
+        consider(botAI->GetUnit(guid));
     return focus && Attack(focus);
 }
