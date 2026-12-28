@@ -647,7 +647,14 @@ std::span<Landmark const> Route(Player* player)
     static constexpr auto southGundrak = GundrakRoute<false>(false);
     static constexpr auto heroicNorth = GundrakRoute<true>(true);
     static constexpr auto heroicSouth = GundrakRoute<true>(false);
-    static constexpr Landmark pinnacle[] = {Svala, Gortok, Skadi, Ymiron};
+    // The post-Skadi spiral overlaps three floors. Keep queries on the observed
+    // stairs rather than asking for a single path across the upper and lower halls.
+    static constexpr Landmark pinnacle[] = {
+        Svala, Gortok, Skadi, {478.7f, -495.3f, 104.7f}, {478.8f, -456.4f, 104.7f},
+        {472.1f, -423.6f, 90.9f}, {490.5f, -438.2f, 79.9f}, {474.0f, -450.2f, 75.1f},
+        {435.1f, -456.4f, 75.1f}, {403.6f, -430.6f, 75.1f}, {396.4f, -412.3f, 78.1f},
+        {395.8f, -392.6f, 88.8f}, {395.2f, -373.2f, 99.3f}, {394.6f, -352.5f, 103.9f},
+        {393.9f, -331.0f, 103.9f}, {392.3f, -305.8f, 103.9f}, Ymiron};
     switch (player->GetMapId())
     {
         case MAP_THE_NEXUS:
