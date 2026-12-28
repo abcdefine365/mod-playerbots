@@ -1670,6 +1670,11 @@ bool Update(PlayerbotAI* ai)
         }) && std::any_of(party.Members.begin(), party.Members.end(),
                          [tank](Player* member) { return !member->IsWithinLOSInMap(tank); }))
     {
+        // The tank can already be at the rally while a caster is behind the rock.
+        // Look for a position visible to all five before waiting at the fixed point.
+        if (bot == tank && (bot->isMoving() || RegroupGroundedParty(party)))
+            return true;
+
         // The north face of the rock at (860, 61) cannot be crossed directly.
         // Rejoin the west lane first, then follow the visible road uphill.
         Position const rally = bot->GetPositionY() > 60.0f && bot->GetPositionX() > 854.0f
