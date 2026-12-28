@@ -60,7 +60,7 @@ char const* WaveDefense(Player* tank)
     }
 }
 
-char const* MendingInterrupt(Player* player)
+char const* HallsInterrupt(Player* player)
 {
     switch (player->getClass())
     {
@@ -249,9 +249,9 @@ bool HoRDefendAction::Execute(Event /*event*/)
                           false, false, true, false, MovementPriority::MOVEMENT_COMBAT);
     }
 
-    if (PlayerbotAI::IsTank(bot))
+    if (!escape && PlayerbotAI::IsTank(bot))
     {
-        if (!escape && !instance->IsBossDone(HallsOfReflection::Marwyn) && DungeonGuide::HasActiveParty(botAI))
+        if (!instance->IsBossDone(HallsOfReflection::Marwyn) && DungeonGuide::HasActiveParty(botAI))
             if (char const* defense = WaveDefense(bot))
                 return botAI->CanCastSpell(defense, bot) && botAI->CastSpell(defense, bot);
         return false;
@@ -292,7 +292,7 @@ bool HoRDefendAction::Execute(Event /*event*/)
     // Dark Mending can restore the wave every six seconds. Interrupt the cast even when
     // the priest is already our target, without changing the healer's action priority.
     if (tank && !bot->IsCrowdControlled() && !bot->IsNonMeleeSpellCast(false, false, true))
-        if (char const* interrupt = MendingInterrupt(bot))
+        if (char const* interrupt = HallsInterrupt(bot))
             for (Player* member : botAI->GetAllPlayersInGroup())
             {
                 if (!member || !member->IsAlive() || !member->IsInMap(bot))
@@ -306,7 +306,9 @@ bool HoRDefendAction::Execute(Event /*event*/)
             }
 
     Unit* current = AI_VALUE(Unit*, "current target");
-    uint32 priority = current && current->IsAlive() ? FocusPriority(current->GetEntry(), escape) : 0;
+    bool const nearby = current && current->IsAlive() &&
+                        (!leader || (current->IsInMap(bot) && leader->GetExactDist(current) <= DefenseRadius));
+    uint32 priority = nearby ? FocusPriority(current->GetEntry(), escape) : 0;
     Unit* focus = nullptr;
     auto consider = [&](Unit* attacker)
     {
@@ -325,6 +327,24 @@ bool HoRDefendAction::Execute(Event /*event*/)
     if (tank)
         for (Unit* attacker : tank->getAttackers())
             consider(attacker);
+    // Pursuit adds start on the nearest player. Include the rear guard without chasing past the escort.
+    if (leader && !bot->IsCrowdControlled() && !bot->IsNonMeleeSpellCast(false))
+        for (Player* member : botAI->GetAllPlayersInGroup())
+        {
+            if (!member || !member->IsAlive() || !member->IsInMap(bot))
+                continue;
+            for (Unit* enemy : member->getAttackers())
+            {
+                consider(enemy);
+                if (enemy->GetEntry() == RisenWitchDoctor && enemy->IsNonMeleeSpellCast(false) &&
+                    leader->GetExactDist(enemy) <= DefenseRadius && bot->IsValidAttackTarget(enemy) &&
+                    bot->IsWithinLOSInMap(enemy))
+                    if (char const* interrupt = HallsInterrupt(bot))
+                        if (botAI->IsInterruptableSpellCasting(enemy, interrupt) &&
+                            botAI->CanCastSpell(interrupt, enemy) && botAI->CastSpell(interrupt, enemy))
+                            return true;
+            }
+        }
     for (ObjectGuid const guid : AI_VALUE(GuidVector, "attackers"))
         consider(botAI->GetUnit(guid));
     return focus && Attack(focus);
