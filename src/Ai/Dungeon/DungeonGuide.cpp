@@ -1572,6 +1572,15 @@ bool Update(PlayerbotAI* ai)
     if ((state.Control == Mode::Active || state.Control == Mode::Blocked) && DungeonKeys::RecoverLanding(bot))
         return true;
 
+    // A melee follower can finish a pull on the raised edge of the first hall.
+    // Retrace the slope before asking the mesh for a path to the lower floor.
+    if (bot != tank && !party.Human && bot->GetMapId() == MAP_DRAK_THARON_KEEP &&
+        (state.Control == Mode::Active || state.Control == Mode::Blocked) && Available(bot) &&
+        !bot->GetVehicle() && !bot->GetTransport() && bot->GetExactDist(-497.4f, -584.0f, 6.4f) < 5.0f &&
+        bot->GetPositionZ() > 3.0f && tank->GetPositionZ() < 3.0f && bot->GetExactDist(tank) < 25.0f &&
+        !bot->IsWithinLOSInMap(tank) && DungeonKeys::GroundedRendezvousStep(bot, {-498.6f, -588.9f, 2.4f}))
+        return true;
+
     if (bot == tank && (state.Control == Mode::Active || state.Control == Mode::Blocked) &&
         RejoinClearedDrakTharon(party, state))
         return true;
