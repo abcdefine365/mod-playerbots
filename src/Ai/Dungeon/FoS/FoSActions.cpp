@@ -8,6 +8,7 @@
 
 #include <cmath>
 
+#include "DungeonGuide.h"
 #include "EncounterHelpers.h"
 #include "FoSTriggers.h"
 #include "MotionMaster.h"
@@ -329,6 +330,14 @@ bool DevourerOfSoulsAction::Execute(Event /*event*/)
         if (Unit* well = ForgeOfSouls::NearbyWell(bot))
             if (StepOutOfArea(well->GetPosition(), 4.5f))
                 return true;
+
+        if (ForgeOfSouls::CastingPhantomBlast(boss) && !PlayerbotAI::IsHeal(bot) &&
+            !bot->IsNonMeleeSpellCast(false, false, true) && !bot->IsCrowdControlled() &&
+            DungeonGuide::HasActiveParty(botAI))
+            if (char const* interrupt = SoulguardInterrupt(bot))
+                if (botAI->IsInterruptableSpellCasting(boss, interrupt) && botAI->CanCastSpell(interrupt, boss) &&
+                    botAI->CastSpell(interrupt, boss))
+                    return true;
 
         if (!ForgeOfSouls::MirrorsDamage(boss) && !PlayerbotAI::IsHeal(bot) && !AI_VALUE(Unit*, "current target"))
             return EncounterHelpers::SelectTarget(botAI, boss);

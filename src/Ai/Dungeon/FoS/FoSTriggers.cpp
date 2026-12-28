@@ -83,6 +83,11 @@ bool MirrorsDamage(Unit* boss)
     return boss && (boss->HasAura(MirroredSoul) || boss->FindCurrentSpellBySpellId(MirroredSoul));
 }
 
+bool CastingPhantomBlast(Unit* boss)
+{
+    return boss && (boss->FindCurrentSpellBySpellId(68982) || boss->FindCurrentSpellBySpellId(70322));
+}
+
 bool Sweeps(Unit* boss)
 {
     return boss && (boss->FindCurrentSpellBySpellId(SPELL_WAILING_SOULS) || boss->HasAura(WailingAura) ||
@@ -126,5 +131,6 @@ bool DevourerOfSoulsTrigger::IsActive()
 {
     Unit* boss = ForgeOfSouls::Devourer(bot);
     return boss && (ForgeOfSouls::MirrorsDamage(boss) || ForgeOfSouls::Sweeps(boss) || ForgeOfSouls::NearbyWell(bot) ||
-                    (!PlayerbotAI::IsHeal(bot) && !AI_VALUE(Unit*, "current target")));
+                    (!PlayerbotAI::IsHeal(bot) &&
+                     (ForgeOfSouls::CastingPhantomBlast(boss) || !AI_VALUE(Unit*, "current target"))));
 }

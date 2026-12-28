@@ -23,6 +23,7 @@ Unit* Devourer(Player* player);
 Unit* NearbyWell(Player* player);
 bool MirrorsDamage(Unit* boss);
 bool Sweeps(Unit* boss);
+bool CastingPhantomBlast(Unit* boss);
 }  // namespace ForgeOfSouls
 
 enum ForgeOfSoulsBronjahmIDs
