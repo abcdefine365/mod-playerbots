@@ -55,6 +55,7 @@ struct State
     uint32 Step = 0;
     uint32 RouteInstance = 0;
     uint32 RouteVariant = 0;
+    uint32 RejoinStep = 0;
     uint32 NextCheck = 0;
     uint32 Attempts = 0;
     uint32 ReadyStep = 0;

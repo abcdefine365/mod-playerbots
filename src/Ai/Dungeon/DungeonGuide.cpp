@@ -1109,6 +1109,7 @@ bool Update(PlayerbotAI* ai)
     if (!bot->IsAlive())
     {
         State& state = Progress(ai);
+        state.RejoinStep = 0;
         // A second death can occur before the tank leaves the first waypoint. Never reuse
         // the previous ghost's approach index, portal attempts or time budget for this run.
         ReturnRoute& trip = state.Return;
@@ -1486,6 +1487,45 @@ bool Update(PlayerbotAI* ai)
 
     if (bot != tank)
     {
+        if (state.Control == Mode::Active && !party.Human && bot->GetMapId() == MAP_PIT_OF_SARON)
+        {
+            uint32& step = Progress(ai).RejoinStep;
+            if (bot->IsWithinDistInMap(tank, GatherRadius))
+                step = 0;
+            else if (step || (bot->GetExactDist(435.0f, 212.0f, 528.0f) < 45.0f && bot->GetExactDist(tank) > 60.0f))
+            {
+                if (!step)
+                    step = 1;
+                auto const route = Route(bot);
+                while (step <= std::min(state.Step, uint32(route.size())))
+                {
+                    Landmark const& point = route[step - 1];
+                    Position const next(point.X, point.Y, point.Z);
+                    if (bot->GetExactDist(next) > Arrival)
+                        return Walk(bot, next);
+                    ++step;
+                }
+                if (state.Step >= 6 && tank->GetPositionZ() > 580.0f)
+                {
+                    static Position const cleared[] = {
+                        {831.5f, 86.4f, 510.2f}, {843.1f, 68.8f, 514.5f}, {862.0f, 58.0f, 517.9f},
+                        {880.0f, 55.0f, 528.0f}, {914.0f, 75.0f, 553.0f}, {937.8f, 21.2f, 574.6f},
+                        {932.2f, -11.3f, 583.5f}, {926.1f, -46.63f, 591.2f}, {927.11f, -72.6f, 592.2f},
+                        {999.66f, -137.53f, 616.74f}, {1045.06f, -116.86f, 628.81f},
+                        {1060.01f, -71.27f, 633.75f}, {1069.47f, -39.89f, 633.69f},
+                        {1068.65f, -9.91f, 633.79f}, {1070.0f, 27.0f, 631.0f},
+                        {1071.36f, 71.42f, 631.02f}, {1064.38f, 99.1f, 631.0f}};
+                    while (step >= 7 && step - 7 < std::size(cleared))
+                    {
+                        Position const& next = cleared[step - 7];
+                        if (bot->GetExactDist(next) > Arrival)
+                            return Walk(bot, next);
+                        ++step;
+                    }
+                }
+            }
+        }
+
         // The Forge bridges double back across several floors. A direct path from the
         // entrance to a distant tank can fail even when the whole road has been cleared.
         if (state.Control == Mode::Active && !party.Human && bot->GetMapId() == MAP_THE_FORGE_OF_SOULS)
