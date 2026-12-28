@@ -66,6 +66,51 @@ bool AnubarakBurrowAction::Execute(Event /*event*/)
         }
     }
 
+    // During the final burrow the healer can pick up several adds while the tank is still by the door.
+    // Check the healer's actual attackers before selecting the next large add for damage.
+    if (bot->GetMap()->IsHeroic() && PlayerbotAI::IsTank(bot) && DungeonGuide::HasActiveParty(botAI))
+    {
+        for (Player* healer : botAI->GetAllPlayersInGroup())
+        {
+            if (!healer || healer == bot || !healer->IsAlive() || !healer->IsInMap(bot) ||
+                !PlayerbotAI::IsHeal(healer) || healer->GetExactDist2d(&center) > pursuitLimit)
+                continue;
+
+            Unit* threat = nullptr;
+            for (Unit* enemy : healer->getAttackers())
+            {
+                if (!enemy->EntryEquals(guardian, venomancer, 29213, 29214) || enemy->GetVictim() != healer ||
+                    !enemy->IsAlive() || !bot->IsValidAttackTarget(enemy) || !bot->IsWithinLOSInMap(enemy) ||
+                    enemy->HasBreakableByDamageCrowdControlAura() || enemy->GetExactDist2d(&center) > pursuitLimit)
+                    continue;
+                if (!threat || enemy->GetEntry() == guardian || enemy->GetEntry() == venomancer)
+                    threat = enemy;
+            }
+            if (!threat)
+                break;
+
+            if (bot->getClass() == CLASS_PALADIN && healer->getAttackers().size() > 1 &&
+                botAI->CanCastSpell("righteous defense", healer) && botAI->CastSpell("righteous defense", healer))
+                return true;
+
+            auto taunt = [this, threat](char const* spell)
+            { return botAI->CanCastSpell(spell, threat) && botAI->CastSpell(spell, threat); };
+            if ((bot->getClass() == CLASS_PALADIN && taunt("hand of reckoning")) ||
+                (bot->getClass() == CLASS_WARRIOR && taunt("taunt")) ||
+                (bot->getClass() == CLASS_DEATH_KNIGHT && taunt("dark command")) ||
+                (bot->getClass() == CLASS_DRUID && taunt("growl")))
+                return true;
+
+            if (bot->GetExactDist2d(&center) > 12.0f && bot->GetExactDist2d(healer) > 18.0f && IsMovingAllowed() &&
+                !bot->isMoving() &&
+                std::none_of(spikes.begin(), spikes.end(),
+                             [&center](Creature* spike) { return spike->GetExactDist2d(&center) < 6.0f; }))
+                return MoveTo(bot->GetMapId(), center.GetPositionX(), center.GetPositionY(), center.GetPositionZ(),
+                              false, false, true, false, MovementPriority::MOVEMENT_COMBAT);
+            break;
+        }
+    }
+
     // The last large add's death shortens the burrow phase. Keep melee inside the 32-yard arena.
     if (!PlayerbotAI::IsHeal(bot))
     {
