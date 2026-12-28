@@ -774,6 +774,15 @@ bool GroundedRendezvousStep(Player* player, Position const& goal)
     if (distance < 0.5f)
         return false;
     float const bearing = player->GetAngle(&goal);
+    // Retrace the steep bank below the tunnel exit in short, checked steps.
+    if (player->GetMapId() == MAP_PIT_OF_SARON && player->GetExactDist2d(1024.0f, 104.0f) < 14.0f &&
+        player->GetPositionZ() > 631.0f && goal.GetPositionZ() < player->GetPositionZ())
+    {
+        float const stride = std::min(distance, 2.0f);
+        return SurfaceStep(player, player->GetPositionX() + stride * std::cos(bearing),
+                           player->GetPositionY() + stride * std::sin(bearing), 1.95f);
+    }
+
     if (SurfaceStep(player, player->GetPositionX() + distance * std::cos(bearing),
                     player->GetPositionY() + distance * std::sin(bearing), 1.8f))
         return true;

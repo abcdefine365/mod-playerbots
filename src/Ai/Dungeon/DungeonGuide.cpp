@@ -1601,6 +1601,18 @@ bool Update(PlayerbotAI* ai)
             return true;
     }
 
+    if (bot != tank && !party.Human && bot->GetMapId() == MAP_PIT_OF_SARON &&
+        (state.Control == Mode::Active || state.Control == Mode::Blocked) && Available(bot) && ai->CanMove() &&
+        !bot->GetVehicle() && !bot->GetTransport() && bot->GetExactDist2d(1024.0f, 104.0f) < 14.0f &&
+        bot->GetPositionZ() > 632.0f && bot->GetPositionZ() < 655.0f &&
+        tank->GetExactDist(1021.0f, 120.0f, 628.2f) < 35.0f && tank->GetPositionZ() < 632.0f)
+    {
+        Position const descent = bot->GetPositionY() < 104.0f ? Position(1024.2f, 104.7f, 637.8f)
+                                                             : Position(1024.8f, 109.9f, 631.7f);
+        if (DungeonKeys::GroundedRendezvousStep(bot, descent))
+            return true;
+    }
+
     // A melee follower can finish a pull on the raised edge of the first hall.
     // Retrace the slope before asking the mesh for a path to the lower floor.
     if (bot != tank && !party.Human && bot->GetMapId() == MAP_DRAK_THARON_KEEP &&
