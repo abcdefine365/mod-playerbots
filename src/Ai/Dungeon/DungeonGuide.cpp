@@ -1425,6 +1425,14 @@ bool Update(PlayerbotAI* ai)
             TryPath(bot, Position(515.3f, 569.3f, 672.0f)))
             return true;
 
+        // The last platform before Volazj has two floors at the same ledge. Approach from
+        // the southern ramp when a follower is below the tank and the edge blocks sight.
+        if (state.Control == Mode::Active && !party.Human && bot->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM &&
+            !bot->GetVehicle() && bot->GetExactDist(541.0f, -535.0f, 26.5f) < 7.0f &&
+            tank->GetExactDist(543.0f, -538.0f, 29.0f) < 9.0f && bot->GetPositionZ() + 1.5f < tank->GetPositionZ() &&
+            !bot->IsWithinLOSInMap(tank) && TryPath(bot, Position(535.7f, -547.5f, 28.7f)))
+            return true;
+
         if (state.Control == Mode::Active && (bot->GetMapId() == 604 || bot->GetMapId() == 619) &&
             DungeonKeys::FollowBridge(ai, tank))
             return true;
