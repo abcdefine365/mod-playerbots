@@ -1595,6 +1595,21 @@ bool Update(PlayerbotAI* ai)
         auto const route = Route(bot);
         if (state.Step >= route.size() || !route[state.Step].Boss || !Done(tank, route[state.Step]))
         {
+            // At the first Pit bend, chasing each other across the lip can keep both players out of sight.
+            // Use a fixed point on the cleared road until the party can see the tank again.
+            if (tank->GetMapId() == MAP_PIT_OF_SARON && tank->GetExactDist(856.0f, 60.0f, 517.0f) < 13.0f &&
+                Available(bot) && !bot->GetVehicle() && !bot->GetTransport() && ai->CanMove() &&
+                std::all_of(party.Members.begin(), party.Members.end(), [tank](Player* member)
+                {
+                    return Available(member) && member->GetExactDist(tank) < GatherRadius;
+                }) && std::any_of(party.Members.begin(), party.Members.end(),
+                                 [tank](Player* member) { return !member->IsWithinLOSInMap(tank); }))
+            {
+                Position const rally(860.0f, 58.0f, 517.0f);
+                if (bot->GetExactDist2d(rally) < 1.0f || DungeonKeys::GroundedRendezvousStep(bot, rally))
+                    return true;
+            }
+
             uint32 const now = getMSTime();
             if (bot != tank)
             {
