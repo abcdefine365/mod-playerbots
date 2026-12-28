@@ -332,10 +332,36 @@ bool RegroupGroundedParty(Party const& party)
                         LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
                 }))
                 continue;
-            if (Walk(tank, Position(x, y, z)))
+            if (DungeonKeys::GroundedRendezvousStep(tank, Position(x, y, z)))
                 return true;
         }
     return false;
+}
+
+bool ApproachStrandedMember(Party const& party)
+{
+    Player* tank = party.Leader;
+    if (party.Human || !Available(tank) || tank->GetVehicle() || tank->GetTransport() ||
+        tank->IsFlying() || tank->IsHovering() || tank->IsInWater())
+        return false;
+
+    Player* target = nullptr;
+    float farthest = 0.0f;
+    for (Player* member : party.Members)
+    {
+        if (member == tank || !Available(member) || member->GetVehicle() || member->GetTransport() ||
+            member->IsFlying() || member->IsHovering() || member->IsInWater())
+            continue;
+        float const distance = tank->GetExactDist(member);
+        if (distance > 60.0f || (tank->IsWithinDistInMap(member, GatherRadius) && tank->IsWithinLOSInMap(member)))
+            continue;
+        if (distance > farthest)
+        {
+            target = member;
+            farthest = distance;
+        }
+    }
+    return target && Walk(tank, target->GetPosition());
 }
 
 bool Eligible(Player* tank, Unit* unit)
@@ -1244,8 +1270,8 @@ bool Update(PlayerbotAI* ai)
         // A passive caster or raider can retain real combat references without
         // appearing in the attacker's melee list. Recover a legal tank target.
         if ((bot->GetMapId() == MAP_THE_NEXUS || bot->GetMapId() == MAP_GUNDRAK) &&
-            PlayerbotAI::IsTank(bot) && !bot->GetVictim() && !ai->HasGameClientMaster() && Progress(ai).Control == Mode::Active && !bot->IsCrowdControlled() &&
-            !bot->IsNonMeleeSpellCast(false))
+            PlayerbotAI::IsTank(bot) && !bot->GetVictim() && !ai->HasGameClientMaster() &&
+            Progress(ai).Control == Mode::Active && !bot->IsCrowdControlled() && !bot->IsNonMeleeSpellCast(false))
             for (auto const& reference : bot->GetCombatManager().GetPvECombatRefs())
             {
                 Unit* enemy = reference.second->GetOther(bot);
@@ -1576,7 +1602,8 @@ bool Update(PlayerbotAI* ai)
 
             if (!Ready(party))
             {
-                RegroupGroundedParty(party);
+                if (!RegroupGroundedParty(party))
+                    ApproachStrandedMember(party);
                 return true;
             }
         }

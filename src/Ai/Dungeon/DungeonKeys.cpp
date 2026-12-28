@@ -740,6 +740,16 @@ bool Update(PlayerbotAI* ai)
     }
 }
 
+bool GroundedRendezvousStep(Player* player, Position const& goal)
+{
+    float const distance = std::min(4.0f, player->GetExactDist2d(goal));
+    if (distance < 0.5f)
+        return false;
+    float const bearing = player->GetAngle(&goal);
+    return SurfaceStep(player, player->GetPositionX() + distance * std::cos(bearing),
+                        player->GetPositionY() + distance * std::sin(bearing), 1.8f);
+}
+
 bool WalkGundrakBank(Player* player, Position const& goal)
 {
     if (player->GetMapId() != MAP_GUNDRAK || player->GetPositionX() < 1600.0f ||
