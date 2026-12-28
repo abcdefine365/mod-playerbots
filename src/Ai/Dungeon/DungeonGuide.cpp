@@ -1365,6 +1365,12 @@ bool Update(PlayerbotAI* ai)
             DungeonKeys::RejoinPinnacle(ai, tank))
             return true;
 
+        if (state.Control == Mode::Active && bot->GetMapId() == MAP_AZJOL_NERUB && !bot->GetVehicle() &&
+            tank->GetExactDist(507.2f, 559.2f, 665.0f) < 10.0f && bot->GetExactDist(520.4f, 570.2f, 667.2f) < 9.0f &&
+            !bot->IsWithinLOSInMap(tank) && bot->GetPositionX() > 516.5f &&
+            TryPath(bot, Position(515.3f, 569.3f, 672.0f)))
+            return true;
+
         if (state.Control == Mode::Active && (bot->GetMapId() == 604 || bot->GetMapId() == 619) &&
             DungeonKeys::FollowBridge(ai, tank))
             return true;
