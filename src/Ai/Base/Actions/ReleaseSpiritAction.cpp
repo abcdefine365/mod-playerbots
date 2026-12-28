@@ -27,7 +27,16 @@ bool HasSurvivorInEncounter(Player* player)
         return false;
 
     InstanceScript* instance = player->GetInstanceScript();
-    if (!instance || !instance->IsEncounterInProgress())
+    if (!instance)
+        return false;
+
+    // The Oculus stores its four encounters in GetData instead of the common boss list.
+    bool active = instance->IsEncounterInProgress();
+    if (!active && player->GetMapId() == MAP_THE_OCULUS)
+        for (uint32 encounter = 0; encounter < 4 && !active; ++encounter)
+            active = instance->GetData(encounter) == IN_PROGRESS;
+
+    if (!active)
         return false;
 
     // Insanity can put living party members in a different phase of the same encounter.
