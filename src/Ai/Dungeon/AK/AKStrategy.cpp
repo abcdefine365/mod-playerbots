@@ -50,7 +50,7 @@ void WotlkDungeonOKStrategy::AppendTargetExclusions(GuidSet& exclusions, TargetV
         return;
 
     // Keep the tank on Amanitar. The Mini action selects a healthy mushroom explicitly when needed.
-    for (ObjectGuid guid : AI_VALUE_REF(GuidVector, "attackers"))
+    for (ObjectGuid guid : botAI->GetAiObjectContext()->GetValue<GuidVector>("attackers")->RefGet())
         if (guid.GetEntry() == 30435 || guid.GetEntry() == 30391)
             exclusions.insert(guid);
 }
