@@ -12,6 +12,7 @@
 
 #include "ANTriggers.h"
 #include "Creature.h"
+#include "DungeonDescent.h"
 #include "DungeonGuide.h"
 #include "Group.h"
 #include "InstanceScript.h"
@@ -27,6 +28,10 @@ bool AnubarakBurrowAction::isUseful()
 
 bool AnubarakBurrowAction::Execute(Event /*event*/)
 {
+    if (DungeonDescent::NeedsArenaEntry(botAI))
+        return MoveTo(bot->GetMapId(), 550.0f, 267.0f, 224.0f, false, false, true, false,
+                      MovementPriority::MOVEMENT_COMBAT);
+
     constexpr uint32 guardian = 29216;
     constexpr uint32 venomancer = 29217;
     constexpr float regroupRadius = 18.0f;

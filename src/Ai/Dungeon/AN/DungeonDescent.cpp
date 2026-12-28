@@ -134,6 +134,19 @@ bool ClearDrop(Player* bot, Position const& point, float& surface)
 }
 }  // namespace
 
+bool NeedsArenaEntry(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    if (bot->GetMapId() != AzjolNerub || bot->GetPositionY() < 273.0f || bot->GetPositionY() > 289.0f ||
+        bot->GetExactDist(550.0f, 278.0f, 225.0f) > 16.0f || !bot->IsAlive() || bot->IsFalling() || bot->GetVehicle() ||
+        bot->IsCrowdControlled() || bot->IsRooted() || !DungeonGuide::HasActiveParty(ai))
+        return false;
+
+    InstanceScript* instance = bot->GetInstanceScript();
+    Creature* boss = instance ? instance->GetCreature(Anubarak) : nullptr;
+    return boss && boss->IsAlive() && boss->IsInCombat() && bot->IsWithinLOS(550.0f, 267.0f, 225.5f);
+}
+
 bool Update(PlayerbotAI* ai)
 {
     Player* bot = ai ? ai->GetBot() : nullptr;
@@ -146,6 +159,9 @@ bool Update(PlayerbotAI* ai)
 
     if (!instance || instance->GetBossState(Hadronox) != DONE || instance->GetBossState(Anubarak) == DONE)
         return false;
+    // The door closes five seconds after the pull. A healer may still be out of combat.
+    if (!bot->IsInCombat() && NeedsArenaEntry(ai) && DungeonGuide::WalkStep(bot, Position(550.0f, 267.0f, 224.0f)))
+        return true;
     if (bot->Unit::IsFalling())
         return true;
     if (bot->GetExactDist(&Ledge) > ApproachRadius || bot->IsInCombat() || bot->GetVehicle() || bot->GetTransport())

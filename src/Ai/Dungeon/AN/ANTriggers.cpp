@@ -7,6 +7,7 @@
 #include "ANTriggers.h"
 
 #include "Creature.h"
+#include "DungeonDescent.h"
 #include "InstanceScript.h"
 #include "Map.h"
 #include "Playerbots.h"
@@ -47,6 +48,9 @@ uint32 WatcherPriority(uint32 entry)
 
 bool AnubarakBurrowTrigger::IsActive()
 {
+    if (bot->IsInCombat() && DungeonDescent::NeedsArenaEntry(botAI))
+        return true;
+
     constexpr uint32 anubarakSlot = 2;
     constexpr uint32 submerge = 53421;
     InstanceScript* instance = bot->GetInstanceScript();

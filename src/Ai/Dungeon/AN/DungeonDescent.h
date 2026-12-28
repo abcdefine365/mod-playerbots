@@ -11,6 +11,9 @@ class PlayerbotAI;
 
 namespace DungeonDescent
 {
+// Keep guided followers inside the final arena before the door closes.
+bool NeedsArenaEntry(PlayerbotAI* ai);
+
 // Call for each route participant before the party distance check.
 bool Update(PlayerbotAI* ai);
 }  // namespace DungeonDescent
