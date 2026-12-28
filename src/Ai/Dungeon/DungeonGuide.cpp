@@ -1670,7 +1670,11 @@ bool Update(PlayerbotAI* ai)
         }) && std::any_of(party.Members.begin(), party.Members.end(),
                          [tank](Player* member) { return !member->IsWithinLOSInMap(tank); }))
     {
-        Position const rally(860.0f, 58.0f, 517.0f);
+        // The north face of the rock at (860, 61) cannot be crossed directly.
+        // Rejoin the west lane first, then follow the visible road uphill.
+        Position const rally = bot->GetPositionY() > 60.0f && bot->GetPositionX() > 854.0f
+                                   ? Position(852.7f, 59.9f, 515.2f)
+                                   : Position(860.0f, 58.0f, 517.3f);
         if (bot->GetExactDist2d(rally) < 1.0f || DungeonKeys::GroundedRendezvousStep(bot, rally))
             return true;
 
