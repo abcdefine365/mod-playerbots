@@ -14,10 +14,17 @@ class Aura;
 
 Position const ICKANDKRICK_TANK_POSITION = Position(816.8508f, 102.331505f, 509.1586f);
 
-class IckAndKrickAction : public AttackAction
+class PitPoolAction : public AttackAction
+{
+protected:
+    using AttackAction::AttackAction;
+    bool LeavePool(Unit* boss, Aura* aura);
+};
+
+class IckAndKrickAction : public PitPoolAction
 {
 public:
-    IckAndKrickAction(PlayerbotAI* botAI) : AttackAction(botAI, "ick and krick") {}
+    IckAndKrickAction(PlayerbotAI* botAI) : PitPoolAction(botAI, "ick and krick") {}
     bool Execute(Event event) override;
 
     bool TankPosition(Unit* boss);
@@ -26,15 +33,12 @@ public:
     bool ExplosiveBarrage(Unit* boss);
 };
 
-class TyrannusAction : public AttackAction
+class TyrannusAction : public PitPoolAction
 {
 public:
-    TyrannusAction(PlayerbotAI* botAI) : AttackAction(botAI, "tyrannus") {}
+    TyrannusAction(PlayerbotAI* botAI) : PitPoolAction(botAI, "tyrannus") {}
     bool Execute(Event event) override;
 
     bool RangedSpread(bool rangedSpread);
-
-private:
-    bool LeaveIce(Unit* boss, Aura* aura);
 };
 #endif

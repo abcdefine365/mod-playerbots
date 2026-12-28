@@ -23,6 +23,8 @@ enum PitOfSaronIDs
     SPELL_PURSUIT                       = 68987,
     SPELL_POISON_NOVA_POS               = 68989,
     SPELL_POISON_NOVA_POS_HC            = 70434,
+    SPELL_KRICK_WASTE                   = 69024,
+    SPELL_KRICK_WASTE_HC                = 70436,
     SPELL_EXPLOSIVE_BARRAGE_KRICK       = 69012,
     SPELL_EXPLOSIVE_BARRAGE_ICK         = 69263,
     SPELL_EXPLOSIVE_BARRAGE_SUMMON      = 69015,

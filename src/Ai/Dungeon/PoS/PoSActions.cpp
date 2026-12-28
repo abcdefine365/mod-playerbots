@@ -52,6 +52,11 @@ bool IckAndKrickAction::Execute(Event /*event*/)
     if (explosiveBarrage && ExplosiveBarrage(boss))
         return true;
 
+    if (boss->GetEntry() == NPC_ICK && boss->IsInCombat())
+        for (uint32 spell : {SPELL_KRICK_WASTE, SPELL_KRICK_WASTE_HC})
+            if (Aura* waste = bot->GetAura(spell))
+                return LeavePool(boss, waste);
+
     if (isTank && !pursuit && !poisonNova && !explosiveBarrage)
     {
         if (TankPosition(boss))
@@ -78,6 +83,12 @@ bool IckAndKrickAction::TankPosition(Unit* boss)
             // Move in increments of 3.0f
             float moveX = bot->GetPositionX() + dirX * 3.0f;
             float moveY = bot->GetPositionY() + dirY * 3.0f;
+
+            // Do not lead the melee group back into a four-yard pool at the tank marker.
+            uint32 const waste = bot->GetMap()->IsHeroic() ? SPELL_KRICK_WASTE_HC : SPELL_KRICK_WASTE;
+            for (Position const& pool : EncounterHelpers::GetDynamicObjectPositions(bot, 32.0f, waste))
+                if (pool.GetExactDist2d(&ICKANDKRICK_TANK_POSITION) < 6.0f || pool.GetExactDist2d(moveX, moveY) < 5.0f)
+                    return false;
 
             return MoveTo(bot->GetMapId(), moveX, moveY, bot->GetPositionZ(), false, false, false, false, MovementPriority::MOVEMENT_COMBAT);
         }
@@ -283,7 +294,7 @@ bool TyrannusAction::Execute(Event /*event*/)
     if (bot->GetMapId() == 658 && boss->GetEntry() == NPC_TYRANNUS && boss->IsInCombat())
         for (uint32 spell : {RIMEFANG_ICY_BLAST_AREA, RIMEFANG_ICY_BLAST_AREA_HC})
             if (Aura* ice = bot->GetAura(spell))
-                return LeaveIce(boss, ice);
+                return LeavePool(boss, ice);
 
     bool rangedSpread = false;
 
@@ -296,7 +307,7 @@ bool TyrannusAction::Execute(Event /*event*/)
     return false;
 }
 
-bool TyrannusAction::LeaveIce(Unit* boss, Aura* aura)
+bool PitPoolAction::LeavePool(Unit* boss, Aura* aura)
 {
     if (aura->IsRemoved() || aura->IsExpired() || aura->GetType() != DYNOBJ_AURA_TYPE || !IsMovingAllowed() ||
         IsWaitingForLastMove(MovementPriority::MOVEMENT_COMBAT))
