@@ -29,6 +29,27 @@ constexpr float EscortRadius = 12.0f;
 constexpr float DefenseRadius = 24.0f;
 constexpr float FocusRange = 32.0f;
 
+char const* MendingInterrupt(Player* player)
+{
+    switch (player->getClass())
+    {
+        case CLASS_ROGUE:
+            return "kick";
+        case CLASS_SHAMAN:
+            return "wind shear";
+        case CLASS_MAGE:
+            return "counterspell";
+        case CLASS_WARRIOR:
+            return "shield bash";
+        case CLASS_DEATH_KNIGHT:
+            return "mind freeze";
+        case CLASS_HUNTER:
+            return "silencing shot";
+        default:
+            return nullptr;
+    }
+}
+
 uint32 FocusPriority(uint32 entry, bool escape)
 {
     if (escape)
@@ -142,6 +163,22 @@ bool HoRDefendAction::Execute(Event /*event*/)
 
     if (PlayerbotAI::IsHeal(bot))
         return false;
+
+    // Dark Mending can restore the wave every six seconds. Interrupt the cast even when
+    // the priest is already our target, without changing the healer's action priority.
+    if (tank && !bot->IsCrowdControlled() && !bot->IsNonMeleeSpellCast(false, false, true))
+        if (char const* interrupt = MendingInterrupt(bot))
+            for (Player* member : botAI->GetAllPlayersInGroup())
+            {
+                if (!member || !member->IsAlive() || !member->IsInMap(bot))
+                    continue;
+                for (Unit* priest : member->getAttackers())
+                    if (priest->GetEntry() == GhostlyPriest && priest->FindCurrentSpellBySpellId(72322) &&
+                        bot->IsValidAttackTarget(priest) && bot->IsWithinLOSInMap(priest) &&
+                        botAI->IsInterruptableSpellCasting(priest, interrupt) &&
+                        botAI->CanCastSpell(interrupt, priest) && botAI->CastSpell(interrupt, priest))
+                        return true;
+            }
 
     Unit* current = AI_VALUE(Unit*, "current target");
     uint32 priority = current && current->IsAlive() ? FocusPriority(current->GetEntry(), escape) : 0;
