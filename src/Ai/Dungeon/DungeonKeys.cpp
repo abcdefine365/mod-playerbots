@@ -248,8 +248,8 @@ bool RejoinOldKingdom(PlayerbotAI* ai, Player* tank)
         tank->GetPositionZ() < 16.0f && bot->GetExactDist(tank) > 65.0f && EasternStairs(bot))
         return true;
 
-    if ((tank->GetPositionY() < -865.0f && !lowerApproach) || tank->GetPositionZ() > 30.0f || bot->GetPositionX() < 320.0f ||
-        bot->GetPositionX() > 575.0f || bot->GetPositionY() < -1125.0f || bot->GetPositionY() > -905.0f ||
+    if ((tank->GetPositionY() < -865.0f && !lowerApproach) || tank->GetPositionZ() > 30.0f ||
+        bot->GetPositionX() < 320.0f || bot->GetPositionX() > 575.0f || bot->GetPositionY() < -1125.0f || bot->GetPositionY() > -905.0f ||
         bot->GetPositionZ() < 18.0f)
         return false;
 
@@ -901,7 +901,8 @@ bool RecoverLanding(Player* player)
     }
 
     if (player->isMoving() || player->Unit::IsFalling() || player->IsNonMeleeSpellCast(false) || z - floor < 3.0f ||
-        z - floor > (forge ? 45.0f : 18.0f) || !player->IsWithinLOS(player->GetPositionX(), player->GetPositionY(), floor + 1.0f))
+        z - floor > (forge ? 45.0f : 18.0f) ||
+        !player->IsWithinLOS(player->GetPositionX(), player->GetPositionY(), floor + 1.0f))
         return false;
 
     player->GetMotionMaster()->MoveFall();

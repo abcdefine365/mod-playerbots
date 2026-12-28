@@ -1369,7 +1369,8 @@ bool Update(PlayerbotAI* ai)
             bool const waitingToBoard = bot->GetMapId() == MAP_THE_OCULUS && victim->GetEntry() == 27638 &&
                                         !bot->GetVehicle() && DungeonMount::Riding(quiet.Leader);
             if (!driver || bot == quiet.Leader || !Current(Progress(driver), quiet) || Progress(driver).Request ||
-                (!separatedHealer && !idleWinder && !idleCullingTarget && !idleSorceress && !waitingToBoard && bot->IsWithinLOSInMap(victim) &&
+                (!separatedHealer && !idleWinder && !idleCullingTarget && !idleSorceress && !waitingToBoard &&
+                 bot->IsWithinLOSInMap(victim) &&
                  (bot->GetExactDist(quiet.Leader) <= 35.0f || bot->IsWithinLOSInMap(quiet.Leader))) ||
                 Progress(driver).Control != Mode::Active)
                 return false;
