@@ -556,7 +556,8 @@ bool RejoinClearedRoute(Party const& party, State& state)
 {
     Player* tank = party.Leader;
     bool const lightning = tank->GetMapId() == 602;
-    if (party.Human || (!lightning && tank->GetMapId() != MAP_DRAK_THARON_KEEP) || !Available(tank))
+    bool const pit = tank->GetMapId() == MAP_PIT_OF_SARON;
+    if (party.Human || (!lightning && !pit && tank->GetMapId() != MAP_DRAK_THARON_KEEP) || !Available(tank))
         return false;
     if (Ready(party))
     {
@@ -571,6 +572,16 @@ bool RejoinClearedRoute(Party const& party, State& state)
     bool const atEntrance = lightning ? tank->GetExactDist(1332.0f, 259.0f, 53.0f) < 45.0f
                                       : tank->GetPositionZ() <= 15.0f &&
                                         tank->GetExactDist2d(-507.3f, -514.7f) <= 60.0f;
+    // Garfrost is already credited when the Pit tank respawns at the portal after Ick.
+    // Start from the first cleared point even if the guide advanced past the dead boss.
+    if (pit && !state.RejoinStep)
+    {
+        if (tank->GetExactDist(435.0f, 212.0f, 528.0f) > 55.0f || !tank->GetInstanceScript() ||
+            tank->GetInstanceScript()->GetData(1) != DONE || tank->GetInstanceScript()->GetData(2) == DONE)
+            return false;
+
+        state.RejoinStep = 1;
+    }
     if (!state.RejoinStep && (state.Step || !atEntrance))
         return false;
 
@@ -606,7 +617,11 @@ bool RejoinClearedRoute(Party const& party, State& state)
         Landmark const& point = route[state.RejoinStep - 1];
         if (tank->GetExactDist(point.X, point.Y, point.Z) > Arrival)
         {
-            Walk(tank, Position(point.X, point.Y, point.Z));
+            if (!Walk(tank, Position(point.X, point.Y, point.Z)) && pit)
+            {
+                state.RejoinStep = 0;
+                return false;
+            }
             return true;
         }
         ++state.RejoinStep;
@@ -1631,6 +1646,13 @@ bool Update(PlayerbotAI* ai)
         bot->GetMapId() == MAP_PIT_OF_SARON && Available(bot) && !bot->GetVehicle() && !bot->GetTransport())
     {
         uint32& step = Progress(ai).RejoinStep;
+        // Survivors on the ambush road must not run back through the uncleared entrance camp.
+        if (bot->GetPositionX() > 760.0f && tank->GetPositionX() < 700.0f &&
+            (state.RejoinStep || tank->GetExactDist(435.0f, 212.0f, 528.0f) < 55.0f) &&
+            tank->GetInstanceScript() && tank->GetInstanceScript()->GetData(1) == DONE &&
+            tank->GetInstanceScript()->GetData(2) != DONE)
+            return true;
+
         if (bot->IsWithinDistInMap(tank, GatherRadius))
             step = 0;
         else if (step || (bot->GetExactDist(435.0f, 212.0f, 528.0f) < 45.0f && bot->GetExactDist(tank) > 60.0f))
