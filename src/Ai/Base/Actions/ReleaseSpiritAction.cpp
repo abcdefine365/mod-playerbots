@@ -169,7 +169,12 @@ bool AutoReleaseSpiritAction::WaitForResurrection()
     {
         for (GroupReference* ref = bot->GetGroup()->GetFirstMember(); ref; ref = ref->next())
             if (Player* ally = ref->GetSource(); ally && ally->IsInMap(bot) && ally->IsAlive())
+            {
+                // The outro and rescue credit follow the encounter-state transition.
+                // Start the ordinary resurrection grace after the pursuit, not at death.
+                _waitStart = now;
                 return true;
+            }
         return false;
     }
 
@@ -188,6 +193,8 @@ bool AutoReleaseSpiritAction::WaitForResurrection()
         Player* ally = ref->GetSource();
         if (!ally || !ally->IsInMap(bot) || !CanReviveParty(ally))
             continue;
+        if (halls && halls->GetBossState(2) == DONE && ally->IsAlive())
+            return true;
         if (!ally->IsWithinDistInMap(bot, outro ? 145.0f : 60.0f))
             continue;
         // Keep bodies available to a shaman or soulstoned healer until the pack resets.

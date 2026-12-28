@@ -1381,21 +1381,26 @@ bool Update(PlayerbotAI* ai)
         // Garfrost's boulders and the prison stairs can hide a body from the class AI.
         // Let a paladin tank take over when the healer is the one waiting for a resurrection.
         bool const prison = bot->GetMapId() == MAP_VIOLET_HOLD;
+        bool const rescued = bot->GetMapId() == MAP_HALLS_OF_REFLECTION && bot->GetInstanceScript() &&
+                             bot->GetInstanceScript()->GetBossState(2) == DONE;
         bool const canAssist =
-            bot == party.Healer || (prison && bot == tank && !party.Healer->IsAlive() && bot->HasSpell(7328));
+            bot == party.Healer || ((prison || rescued) && bot == tank &&
+                                    !party.Healer->IsAlive() && bot->HasSpell(7328));
         if (!party.Human && state.Control == Mode::Active && canAssist && Available(bot) &&
-            (prison || bot->GetMapId() == MAP_PIT_OF_SARON) && bot->IsStandState() && ai->CanMove() &&
+            (prison || rescued || bot->GetMapId() == MAP_PIT_OF_SARON) && bot->IsStandState() && ai->CanMove() &&
             std::none_of(party.Members.begin(), party.Members.end(),
                          [](Player* member) { return member->IsAlive() && member->HealthBelowPct(65); }))
         {
             for (Player* member : party.Members)
             {
                 if (member->getDeathState() != DeathState::Corpse || member->isResurrectRequested() ||
-                    bot->GetExactDist(member) > 24.0f || bot->GetExactDist(member) < 2.0f ||
-                    std::abs(bot->GetPositionZ() - member->GetPositionZ()) > (prison ? 6.0f : 3.0f) ||
-                    bot->IsWithinLOS(member->GetPositionX(), member->GetPositionY(), member->GetPositionZ()))
+                    bot->GetExactDist(member) > (rescued ? 600.0f : 24.0f) || bot->GetExactDist(member) < 2.0f ||
+                    std::abs(bot->GetPositionZ() - member->GetPositionZ()) > (rescued ? 80.0f : prison ? 6.0f : 3.0f) ||
+                    ((!rescued || bot->GetExactDist(member) < 24.0f) &&
+                     bot->IsWithinLOS(member->GetPositionX(), member->GetPositionY(), member->GetPositionZ())))
                     continue;
-                if (StepAroundBoulder(bot, member) || TryPath(bot, member->GetPosition()))
+                if ((rescued && Walk(bot, member->GetPosition())) || StepAroundBoulder(bot, member) ||
+                    TryPath(bot, member->GetPosition()))
                     return true;
             }
         }
