@@ -280,6 +280,25 @@ bool MovementAction::MoveToLOS(WorldObject* target, bool ranged)
 bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle*/, bool /*react*/, bool normal_only,
                             bool exact_waypoint, MovementPriority priority, bool lessDelay, bool backwards)
 {
+    // After Bronjahm, surviving damage dealers can start the next pull while allies are
+    // still being revived. Allow short adjustments and movement towards any party member.
+    if (mapId == MAP_THE_FORGE_OF_SOULS && bot->GetMapId() == mapId && !bot->IsInCombat() &&
+        !bot->GetVehicle() && !bot->GetTransport() && bot->GetExactDist(x, y, z) > 20.0f &&
+        !PlayerbotAI::IsTank(bot) && !PlayerbotAI::IsHeal(bot) && DungeonGuide::HasActiveParty(botAI))
+    {
+        bool recovering = false;
+        bool approaching = false;
+        for (Player* member : botAI->GetAllPlayersInGroup())
+        {
+            if (!member || member == bot || !member->IsInMap(bot))
+                continue;
+            recovering |= member->getDeathState() == DeathState::Corpse;
+            approaching |= member->GetExactDist(x, y, z) < member->GetExactDist(bot) + 5.0f;
+        }
+        if (recovering && !approaching)
+            return false;
+    }
+
     // A point order can outlast a guide tick. After Ick it can cross the mountain, and in
     // the tunnel even a healer in combat can start a run to Tyrannus ahead of the tank.
     if (mapId == MAP_PIT_OF_SARON && bot->GetMapId() == mapId && !bot->GetVehicle() && !bot->GetTransport() &&
