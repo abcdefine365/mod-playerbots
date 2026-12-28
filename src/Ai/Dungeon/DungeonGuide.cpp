@@ -1369,14 +1369,21 @@ bool Update(PlayerbotAI* ai)
             bool const idleCullingTarget = bot == quiet.Healer &&
                                            bot->GetMapId() == MAP_THE_CULLING_OF_STRATHOLME &&
                                            bot->GetExactDist(quiet.Leader) > 6.0f;
+            // A failed pull can outlive the pack. Keep manual and recent requests intact.
+            bool const strandedHealer = driver && bot == quiet.Healer &&
+                (bot->GetMapId() == MAP_THE_NEXUS || bot->GetMapId() == MAP_THE_CULLING_OF_STRATHOLME) &&
+                victim->IsFullHealth() && bot->GetExactDist(quiet.Leader) > GatherRadius &&
+                (!Progress(driver).Request || (Progress(driver).LastPull &&
+                    getMSTimeDiff(Progress(driver).LastPull, now) > 30 * IN_MILLISECONDS));
             bool const idleSorceress = bot == quiet.Healer && bot->GetMapId() == MAP_THE_OCULUS &&
                                        victim->GetEntry() == 27639 && !bot->GetVehicle();
             // An idle airborne guardian is out of reach on foot. Let the normal flight
             // strategy remount and defend when the tank is already waiting on a drake.
             bool const waitingToBoard = bot->GetMapId() == MAP_THE_OCULUS && victim->GetEntry() == 27638 &&
                                         !bot->GetVehicle() && DungeonMount::Riding(quiet.Leader);
-            if (!driver || bot == quiet.Leader || !Current(Progress(driver), quiet) || Progress(driver).Request ||
-                (!separatedHealer && !idleWinder && !idleCullingTarget && !idleSorceress && !waitingToBoard &&
+            if (!driver || bot == quiet.Leader || !Current(Progress(driver), quiet) ||
+                (!strandedHealer && Progress(driver).Request) ||
+                (!strandedHealer && !separatedHealer && !idleWinder && !idleCullingTarget && !idleSorceress && !waitingToBoard &&
                  bot->IsWithinLOSInMap(victim) &&
                  (bot->GetExactDist(quiet.Leader) <= 35.0f || bot->IsWithinLOSInMap(quiet.Leader))) ||
                 Progress(driver).Control != Mode::Active)
