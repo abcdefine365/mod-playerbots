@@ -1828,7 +1828,9 @@ bool Update(PlayerbotAI* ai)
             if (DungeonKeys::WalkRallyDetour(bot, rally))
                 return true;
         }
-        if (recovering)
+        // A failed direct step can leave the follower at the edge of the search grid.
+        // Try checked lateral steps toward the same waypoint before yielding to follow.
+        if (recovering && DungeonKeys::WalkPitBend(bot, rally))
             return true;
     }
 
