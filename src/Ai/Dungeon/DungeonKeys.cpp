@@ -21,6 +21,7 @@
 #include "Map.h"
 #include "MotionMaster.h"
 #include "MoveSpline.h"
+#include "MoveSplineInit.h"
 #include "MovementTypedefs.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -265,6 +266,23 @@ bool SurfaceStep(Player* player, float endX, float endY, float maxRise = 1.0f, P
     // IsWithinLOS adds the player's collision height to the destination.
     if (!player->IsWithinLOS(endX, endY, player->GetMapId() == MAP_PIT_OF_SARON ? floor : floor + 1.5f))
         return false;
+
+    // A speed change can leave an escort with just its last segment. It then asks the static
+    // mesh for another path, which can put the endpoint in the water underneath the movable deck.
+    // Launch only the short, already checked deck step directly from idle ground movement.
+    if (player->GetMapId() == MAP_GUNDRAK && OnBridge(player) && endY == BridgeY && endX > x && endX - x <= 6.0f &&
+        player->GetMotionMaster()->GetCurrentMovementGeneratorType() == IDLE_MOTION_TYPE)
+    {
+        if (!player->movespline->Finalized() || player->HasUnitState(UNIT_STATE_NOT_MOVE) ||
+            player->HasUnitFlag(UNIT_FLAG_DISABLE_MOVE) || player->IsMovementPreventedByCasting() ||
+            player->GetTransport() || player->GetVehicle() || player->IsFalling() || !BridgeOpen(player))
+            return false;
+
+        Movement::MoveSplineInit step(player);
+        step.MovebyPath(path);
+        step.SetWalk(false);
+        return step.Launch() > 0;
+    }
 
     player->GetMotionMaster()->MoveSplinePath(&path, FORCED_MOVEMENT_RUN);
     return true;
