@@ -34,6 +34,7 @@ bool RecoverLanding(Player* player, DungeonGuide::LandingCheck& check, DungeonGu
 bool UnsafePoint(PlayerbotAI* ai, uint32 map, float x, float y, float z);
 bool RejoinPinnacle(PlayerbotAI* ai, Player* tank);
 bool OnGundrakBridge(Player* player);
+bool OnGundrakStairs(Player* player);
 bool WalkBridgeDeck(Player* player, float targetX);
 bool LeaveBridgeDeck(Player* player);
 bool WalkGundrakBank(Player* player, Position const& goal);

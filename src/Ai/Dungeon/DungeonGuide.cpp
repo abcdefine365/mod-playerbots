@@ -1379,7 +1379,7 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
 {
     Player* tank = party.Leader;
     auto route = Route(tank);
-    if (!state.Step && !state.Return.Started)
+    if (!state.Step && !state.Return.Started && !DungeonKeys::OnGundrakStairs(tank))
     {
         // On re-entry skip only the contiguous set of encounters the instance still reports as done.
         state.Step = ClearedPrefix(tank, route);

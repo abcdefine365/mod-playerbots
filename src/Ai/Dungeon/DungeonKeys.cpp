@@ -95,6 +95,17 @@ constexpr uint32 BridgeCollision = 192633;
 constexpr float BridgeY = 743.60f;
 constexpr float BridgeEntry = 1751.0f;
 constexpr float BridgeExit = 1800.0f;
+
+constexpr bool OnSpiral(float x, float y, float z)
+{
+    return x > 1800.0f && x < 1920.0f && z > 132.0f && z < 180.0f &&
+           ((y > 600.0f && y < 680.0f) || (y > 815.0f && y < 875.0f));
+}
+
+static_assert(OnSpiral(1888.5f, 833.3f, 176.7f));
+static_assert(OnSpiral(1842.7f, 622.9f, 148.3f));
+static_assert(!OnSpiral(1825.6f, 843.7f, 129.3f));
+static_assert(!OnSpiral(1914.75f, 743.65f, 136.58f));
 constexpr float TempleRampEnd = -682.0f;
 
 constexpr auto NexusRoute(uint32 commander)
@@ -574,7 +585,9 @@ public:
 
     bool Gundrak(InstanceScript& instance)
     {
-        if (instance.GetBossState(3) == DONE)
+        // A tank can die as the last altar unlocks. Finish the entrance spiral
+        // before asking the mesh for a path to a device or the bridge below.
+        if (instance.GetBossState(3) == DONE || OnGundrakStairs(bot))
             return false;
 
         static std::array<Device, 3> const altars = {{{192518, {1775.29f, 679.68f, 129.24f}},
@@ -771,7 +784,10 @@ std::span<Landmark const> Route(Player* player)
             if (PlayerbotAI* ai = GET_PLAYERBOT_AI(player))
             {
                 auto& state = ai->GetAiObjectContext()->GetValue<DungeonGuide::State>("dungeon guide")->RefGet();
-                if (state.RouteInstance != player->GetInstanceId() || !state.RouteVariant)
+                bool const entrance = OnGundrakStairs(player) && player->GetPositionZ() > 170.0f;
+                if (entrance)
+                    north = player->GetPositionY() < BridgeY;
+                if (entrance || state.RouteInstance != player->GetInstanceId() || !state.RouteVariant)
                 {
                     state.RouteInstance = player->GetInstanceId();
                     state.RouteVariant = north ? 1 : 2;
@@ -1212,6 +1228,12 @@ bool RejoinPinnacle(PlayerbotAI* ai, Player* tank)
     }
 
     return PinnacleDetour(bot, *instance);
+}
+
+bool OnGundrakStairs(Player* player)
+{
+    return player->GetMapId() == MAP_GUNDRAK &&
+           OnSpiral(player->GetPositionX(), player->GetPositionY(), player->GetPositionZ());
 }
 
 bool OnGundrakBridge(Player* player) { return player && player->GetMapId() == MAP_GUNDRAK && OnBridge(player); }
