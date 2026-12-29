@@ -561,6 +561,7 @@ void CancelOrder(PlayerbotAI* ai, State& state)
     state.Walks = {};
     state.Trails = {};
     state.LastRetreat = 0;
+    state.WaitingForBoss = 0;
     Player* tank = ai->GetBot();
     // PullRequestAction switches engines before the first shot. Never cancel an unrelated manual pull.
     if (!tank->IsInCombat() && state.Request && state.LastPull)
@@ -1055,6 +1056,26 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
     {
         state.Attempts = 0;
         return;
+    }
+
+    // A waypoint patrol can be outside pull range when the group reaches its landmark.
+    // Check once before declaring a blockage. Let the regular targeting and consent gates do the pull.
+    if (!target && point.Boss && state.Attempts + 1 == MaxAttempts && tank->GetExactDist(next) <= Arrival)
+    {
+        constexpr float patrolRadius = 80.0f;
+        constexpr uint32 patrolBudget = 2 * MINUTE * IN_MILLISECONDS;
+        if (state.WaitingForBoss != point.Boss)
+        {
+            Creature* patrol = tank->FindNearestCreature(point.Boss, patrolRadius, true);
+            if (patrol && patrol->GetDefaultMovementType() == WAYPOINT_MOTION_TYPE && patrol->GetWaypointPath() &&
+                !patrol->IsInCombat())
+            {
+                state.WaitingForBoss = point.Boss;
+                state.BossSeen = now;
+            }
+        }
+        if (state.WaitingForBoss == point.Boss && getMSTimeDiff(state.BossSeen, now) < patrolBudget)
+            return;
     }
 
     // The Hadronox event starts below the party. Wait for the spider to climb the tunnel.
