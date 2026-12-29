@@ -39,6 +39,8 @@ constexpr float CoverWidth = 4.0f;
 constexpr float BehindRock = 5.0f;
 constexpr float MaxDetour = 30.0f;
 constexpr float MinRockRange = 6.0f;
+constexpr float CoverSide = 3.5f;
+static_assert(CoverSide < CoverWidth);
 
 bool FightingAmbush(Player* player)
 {
@@ -222,6 +224,30 @@ bool PoSCoverAction::Execute(Event /*event*/)
 
     float bestDistance = MaxDetour;
     Position destination;
+    bool const protectTank = tank && tank->IsAlive();
+    auto consider = [&](float x, float y, float floor)
+    {
+        float const detour = bot->GetExactDist(x, y, floor);
+        if (detour >= bestDistance)
+            return;
+
+        float const z = bot->GetMapHeight(x, y, floor);
+        if (z == INVALID_HEIGHT || std::abs(z - floor) > 3.0f ||
+            boss->GetExactDist(x, y, z) <= boss->GetMeleeRange(bot))
+            return;
+        if (protectTank && (tank->GetExactDist(x, y, z) > 32.0f || !tank->IsWithinLOS(x, y, z + 1.5f)))
+            return;
+        bestDistance = detour;
+        destination.Relocate(x, y, z);
+    };
+    auto takeCover = [&]()
+    {
+        return bestDistance < MaxDetour &&
+               MoveTo(PitMap, destination.GetPositionX(), destination.GetPositionY(), destination.GetPositionZ(), false,
+                      false, true, false, MovementPriority::MOVEMENT_COMBAT);
+    };
+
+    GameObject* closest = nullptr;
     for (ObjectGuid const guid : AI_VALUE(GuidVector, "nearest game objects no los"))
     {
         GameObject* rock = botAI->GetGameObject(guid);
@@ -238,24 +264,30 @@ bool PoSCoverAction::Execute(Event /*event*/)
 
         float const x = rock->GetPositionX() + BehindRock * (rock->GetPositionX() - boss->GetPositionX()) / distance;
         float const y = rock->GetPositionY() + BehindRock * (rock->GetPositionY() - boss->GetPositionY()) / distance;
-        float const detour = bot->GetExactDist(x, y, rock->GetPositionZ());
-        if (detour >= bestDistance)
-            continue;
-
-        float const z = bot->GetMapHeight(x, y, rock->GetPositionZ());
-        if (z == INVALID_HEIGHT || std::abs(z - rock->GetPositionZ()) > 3.0f ||
-            boss->GetExactDist(x, y, z) <= boss->GetMeleeRange(bot))
-            continue;
-        // Standing behind a rock is useful only if the healer can still reach the tank.
-        if (tank && tank->IsAlive() && (tank->GetExactDist(x, y, z) > 32.0f || !tank->IsWithinLOS(x, y, z + 1.5f)))
-            continue;
-        bestDistance = detour;
-        destination.Relocate(x, y, z);
+        consider(x, y, rock->GetPositionZ());
+        if (protectTank && (!closest || bot->GetExactDistSq(rock) < bot->GetExactDistSq(closest)))
+            closest = rock;
     }
 
-    return bestDistance < MaxDetour &&
-           MoveTo(PitMap, destination.GetPositionX(), destination.GetPositionY(), destination.GetPositionZ(), false,
-                  false, true, false, MovementPriority::MOVEMENT_COMBAT);
+    if (takeCover())
+        return true;
+    if (!closest)
+        return false;
+
+    // The center can block the healer's view of the tank. Both offsets stay
+    // inside the four-yard shadow and still require a clear path and healing lane.
+    float const distance = closest->GetExactDist2d(boss);
+    float const dx = (closest->GetPositionX() - boss->GetPositionX()) / distance;
+    float const dy = (closest->GetPositionY() - boss->GetPositionY()) / distance;
+    bestDistance = MaxDetour;
+    for (float side : {CoverSide, -CoverSide})
+    {
+        float const x = closest->GetPositionX() + 2.0f * dx - side * dy;
+        float const y = closest->GetPositionY() + 2.0f * dy + side * dx;
+        if (bot->IsWithinLOS(x, y, closest->GetPositionZ() + 1.5f))
+            consider(x, y, closest->GetPositionZ());
+    }
+    return takeCover();
 }
 
 float PoSBrandMultiplier::GetValue(Action* action)
