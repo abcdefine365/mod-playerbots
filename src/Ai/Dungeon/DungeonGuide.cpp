@@ -31,6 +31,7 @@
 #include "DungeonQuest.h"
 #include "DungeonRoute.h"
 #include "Event.h"
+#include "FoSActions.h"
 #include "GameObject.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
@@ -2101,6 +2102,12 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
         Progress(ai).QuietSince = 0;
         if (PlayerbotAI::IsTank(bot))
             Progress(ai).Request.Clear();
+
+        // A final Well of Souls can still pulse after the boss trigger has shut down.
+        if (bot->GetMapId() == MAP_THE_FORGE_OF_SOULS && bot->GetInstanceScript() &&
+            bot->GetInstanceScript()->IsBossDone(1) && !bot->isMoving() && VoluntaryGround(bot) && HasActiveParty(ai) &&
+            ai->CanMove() && !ai->HasStrategy("stay", BOT_STATE_NON_COMBAT) && DevourerOfSoulsAction(ai).LeaveWell())
+            return true;
 
         // The stasis generator puts the healer in zone combat even behind the doorway.
         // Restore sight of the tank between casts as the beasts wake up across the room.

@@ -274,6 +274,12 @@ bool BronjahmGroupPositionAction::Execute(Event /*event*/)
 
 bool BronjahmGroupPositionAction::isUseful() { return true; }
 
+bool DevourerOfSoulsAction::LeaveWell()
+{
+    Unit* well = ForgeOfSouls::NearbyWell(bot);
+    return well && StepOutOfArea(well->GetPosition(), 4.5f);
+}
+
 bool DevourerOfSoulsAction::Execute(Event /*event*/)
 {
     Unit* boss = ForgeOfSouls::Devourer(bot);
@@ -329,9 +335,8 @@ bool DevourerOfSoulsAction::Execute(Event /*event*/)
         }
 
         // The well pulses for four yards, even while the boss channels Mirrored Soul.
-        if (Unit* well = ForgeOfSouls::NearbyWell(bot))
-            if (StepOutOfArea(well->GetPosition(), 4.5f))
-                return true;
+        if (LeaveWell())
+            return true;
 
         if (ForgeOfSouls::CastingPhantomBlast(boss) && !PlayerbotAI::IsHeal(bot) &&
             !bot->IsNonMeleeSpellCast(false, false, true) && !bot->IsCrowdControlled() &&

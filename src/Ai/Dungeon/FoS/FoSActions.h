@@ -55,6 +55,7 @@ class DevourerOfSoulsAction : public MovementAction
 {
 public:
     explicit DevourerOfSoulsAction(PlayerbotAI* botAI) : MovementAction(botAI, "devourer of souls") {}
+    bool LeaveWell();
     bool Execute(Event event) override;
 };
 
