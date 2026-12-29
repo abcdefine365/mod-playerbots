@@ -2222,6 +2222,12 @@ static bool RevivePartyMember(PlayerbotAI* ai, Party const& party)
         return false;
     if (bot->isMoving())
         return true;
+    // A released healer can return at the entrance while the tank stayed with the corpse.
+    // Cross the cleared stairs before asking for the final short path to the body.
+    if (bot->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM && bot != party.Leader && party.Leader->IsAlive() &&
+        party.Leader->IsWithinDistInMap(approach, GatherRadius) && bot->GetExactDist(party.Leader) > 65.0f &&
+        DungeonKeys::FollowBridge(ai, party.Leader))
+        return true;
     last = now;
     return StepAroundBoulder(bot, approach) || Walk(bot, approach->GetPosition());
 }
