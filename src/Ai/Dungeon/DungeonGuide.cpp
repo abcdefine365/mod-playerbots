@@ -1586,6 +1586,22 @@ bool Update(PlayerbotAI* ai)
                     if (Eligible(tank, attacker))
                         return Engage(ai).Start(attacker);
 
+            // A returning healer can be fighting in the cleared corridor beyond pull range.
+            Player* healer = party.Healer;
+            if (tank->GetMapId() == MAP_HALLS_OF_LIGHTNING && !party.Human && healer->IsAlive() &&
+                healer->IsInCombat() && !healer->getAttackers().empty() && !tank->GetVehicle() &&
+                !tank->GetTransport() && ai->CanMove() && !tank->IsWithinDistInMap(healer, SearchRange) &&
+                std::any_of(healer->getAttackers().begin(), healer->getAttackers().end(), [tank](Unit* enemy)
+                            { return enemy->IsCreature() && enemy->IsAlive() && tank->IsValidAttackTarget(enemy); }))
+            {
+                uint32 const now = getMSTime();
+                if (tank->isMoving() || getMSTimeDiff(state.NextCheck, now) < CheckInterval)
+                    return true;
+
+                state.NextCheck = now;
+                return TryPath(tank, healer->GetPosition());
+            }
+
             // A raider may hold a follower in combat without entering its melee attacker list.
             if (!party.Human && tank->GetMapId() == MAP_GUNDRAK)
                 for (Player* ally : party.Members)
