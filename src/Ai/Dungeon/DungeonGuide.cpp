@@ -411,6 +411,16 @@ bool RegroupGroundedParty(Party const& party)
                 anchor = member;
         if (anchor && Walk(tank, anchor->GetPosition()))
             return true;
+
+        // All four followers can end up against the same lip. Back out along the western lane
+        // in checked steps instead of trying to walk to another body inside the obstruction.
+        if (!anchor && std::all_of(party.Members.begin(), party.Members.end(), [tank](Player* member)
+                                   { return !member->isMoving() && tank->GetExactDist(member) < 2.0f; }))
+        {
+            Position const lane(844.6f, 65.7f, 514.3f);
+            if (tank->GetExactDist2d(lane) > 1.0f && DungeonKeys::GroundedRendezvousStep(tank, lane))
+                return true;
+        }
     }
 
     // Close followers can be separated by a pillar or a rocky lip.
