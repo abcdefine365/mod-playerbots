@@ -484,7 +484,9 @@ Unit* Target(Player* tank, Position const& next, bool autonomous)
         {
             // Both upper doors and the lower ramp send waves to Hadronox.
             Unit* victim = unit->GetVictim();
-            if (LeaveDoorWave(unit->GetEntry(), victim && victim->IsControlledByPlayer()))
+            bool const defending = victim && victim->IsControlledByPlayer();
+            if (LeaveDoorWave(unit->GetEntry(), defending) ||
+                WaitForClimb(unit->GetEntry(), unit->ToCreature()->HasReactState(REACT_PASSIVE), defending))
                 continue;
             // A reset can put the first pack behind the party. Keep the usual sight and range gates.
             if (autonomous && unit->GetEntry() == 28922 && !unit->IsInCombat() && tank->GetInstanceScript() &&
@@ -525,6 +527,11 @@ bool Pull(PlayerbotAI* ai, Unit* unit)
 
     if (tank->isMoving())
         tank->StopMoving();
+
+    // Hadronox passes through pull range during the scripted climb. Once it arrives,
+    // engage in melee before another door wave draws it back down the ramp.
+    if (tank->GetMapId() == MAP_AZJOL_NERUB && unit->GetEntry() == 28921 && tank->IsWithinMeleeRange(unit))
+        return Engage(ai).Start(unit);
 
     if (DungeonDepths::PullAtRange(ai, unit))
         return true;

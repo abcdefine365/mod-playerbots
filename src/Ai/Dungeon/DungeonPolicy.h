@@ -19,6 +19,11 @@ constexpr bool RevisitCrusher(bool observed, bool reset, bool human, unsigned st
     return observed && reset && !human && step > 0;
 }
 
+constexpr bool WaitForClimb(unsigned entry, bool passive, bool attackingPlayer)
+{
+    return entry == 28921 && passive && !attackingPlayer;
+}
+
 // Drakos' eastern lip extends beyond X=1000. Only include supported ground
 // near the portal landing, never the void or the entrance ring.
 constexpr bool DrakosLip(float x, float y, float z, float floor)
