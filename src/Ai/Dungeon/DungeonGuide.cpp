@@ -2675,9 +2675,12 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
             {
                 Unit* enemy = reference.second->GetOther(bot);
                 uint32 const entry = bot->GetMapId() == MAP_THE_NEXUS ? 26918 : 29982;
-                if (enemy && enemy->GetEntry() == entry && enemy->IsAlive() && enemy->IsInMap(bot) &&
-                    bot->IsValidAttackTarget(enemy) && bot->GetExactDist(enemy) < 60.0f &&
-                    bot->IsWithinLOSInMap(enemy))
+                // The bridge rhino can keep attacking the healer after the tank loses its target.
+                bool const rhino = enemy && enemy->GetEntry() == 29931 && DungeonKeys::OnGundrakBridge(bot) &&
+                                   bot->IsWithinDistInMap(enemy, 12.0f) &&
+                                   !enemy->HasBreakableByDamageCrowdControlAura();
+                if (enemy && (enemy->GetEntry() == entry || rhino) && enemy->IsAlive() && enemy->IsInMap(bot) &&
+                    bot->IsValidAttackTarget(enemy) && bot->GetExactDist(enemy) < 60.0f && bot->IsWithinLOSInMap(enemy))
                     return Engage(ai).Start(enemy);
             }
 
