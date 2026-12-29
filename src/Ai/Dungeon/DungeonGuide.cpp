@@ -559,6 +559,8 @@ void Notify(PlayerbotAI* ai, char const* key, char const* fallback)
 void CancelOrder(PlayerbotAI* ai, State& state)
 {
     state.Walks = {};
+    state.Trails = {};
+    state.LastRetreat = 0;
     Player* tank = ai->GetBot();
     // PullRequestAction switches engines before the first shot. Never cancel an unrelated manual pull.
     if (!tank->IsInCombat() && state.Request && state.LastPull)
@@ -833,6 +835,87 @@ bool IssuePull(PlayerbotAI* ai, State& state, Unit* target, uint32 now)
 
 GroundPoint Ground(Position const& point) { return {point.GetPositionX(), point.GetPositionY(), point.GetPositionZ()}; }
 
+bool GroundPartyBot(Player* bot);
+bool BodyFits(Player* bot, Position const& point);
+
+bool CanRecover(PlayerbotAI* ai, State const& state, Party const& party)
+{
+    Player* bot = ai->GetBot();
+    Player* tank = party.Leader;
+    PlayerbotAI* driver = GET_PLAYERBOT_AI(tank);
+    if (!driver || !MayRecover(state.Control == Mode::Active, state.BossWait || state.Request, GroundPartyBot(bot),
+                               party.Human, driver->HasGameClientMaster(),
+                               !ai->HasGameClientMaster() || ai->GetMaster() == driver->GetMaster()))
+        return false;
+
+    return bot->GetMapId() != 650 && Available(bot) && Available(tank) && bot->IsStandState() && ai->CanMove() &&
+           !bot->IsInWater() && !tank->IsInWater() && !tank->IsFlying() && !tank->GetVehicle() &&
+           !tank->GetTransport() && !DungeonKeys::OnGundrakBridge(bot) && !DungeonKeys::OnGundrakBridge(tank);
+}
+
+void Remember(GroundTrail& trail, Player* bot, uint32 now)
+{
+    GroundPoint const here = Ground(bot->GetPosition());
+    if (bot->isMoving() || !trail.NeedsSample(here, now))
+        return;
+    float const floor = bot->GetMapHeight(here.X, here.Y, here.Z + 0.5f, true, 2.0f);
+    if (std::abs(floor - here.Z) <= 0.6f && BodyFits(bot, bot->GetPosition()))
+        trail.Add(here, now);
+}
+
+bool Retrace(Player* bot, GroundTrail const& trail, uint32 now, unsigned skip)
+{
+    GroundPoint const here = Ground(bot->GetPosition());
+    for (unsigned i = 0; i < trail.Count; ++i)
+    {
+        auto const& sample = trail.Recent(i);
+        auto const& point = sample.Point;
+        if (getMSTimeDiff(sample.Time, now) > 3 * MINUTE * IN_MILLISECONDS || here.Near(point, 2.0f) ||
+            !here.Near(point, 12.0f) || std::abs(point.Z - here.Z) > 4.0f)
+            continue;
+        if (skip)
+        {
+            --skip;
+            continue;
+        }
+        // A door, rock or bridge may have changed since this step was recorded.
+        Position const goal(point.X, point.Y, point.Z);
+        float const floor = bot->GetMapHeight(point.X, point.Y, point.Z + 0.5f, true, 2.0f);
+        if (std::abs(floor - point.Z) <= 0.6f && BodyFits(bot, goal))
+            return DungeonKeys::WalkRecoveryStep(bot, goal, nullptr);
+    }
+    return false;
+}
+
+bool AssistRegroup(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
+{
+    Player* tank = party.Leader;
+    // In a mixed party the guide stays put. Never make a client chase a moving rally point.
+    if (party.Human || tank->isMoving() || !CanRecover(ai, state, party) ||
+        (state.LastRetreat && getMSTimeDiff(state.LastRetreat, now) < 12 * IN_MILLISECONDS))
+        return false;
+
+    auto const slot = std::find(party.Roster.begin(), party.Roster.end(), tank->GetGUID());
+    if (slot == party.Roster.end())
+        return false;
+    for (size_t i = 0; i < party.Members.size(); ++i)
+    {
+        Player* member = party.Members[i];
+        WalkProgress const& walk = state.Walks[i];
+        if (member == tank || walk.Attempts < 2 || walk.Together || walk.Step != state.Step ||
+            getMSTimeDiff(walk.Observed, now) > 4 * IN_MILLISECONDS || !Available(member) ||
+            !tank->IsWithinDistInMap(member, GatherRadius) ||
+            (tank->IsWithinLOSInMap(member) && member->IsWithinLOSInMap(tank)))
+            continue;
+
+        state.LastRetreat = now;
+        if (Retrace(tank, state.Trails[slot - party.Roster.begin()], now, 0))
+            return true;
+        return DungeonKeys::WalkRecoveryStep(tank, member->GetPosition(), member);
+    }
+    return false;
+}
+
 bool CheckWalk(PlayerbotAI* ai, State& state, Party const& party, Position const& goal, bool joined)
 {
     Player* bot = ai->GetBot();
@@ -842,18 +925,18 @@ bool CheckWalk(PlayerbotAI* ai, State& state, Party const& party, Position const
         return false;
 
     WalkProgress& walk = state.Walks[slot - party.Roster.begin()];
-    PlayerbotAI* driver = GET_PLAYERBOT_AI(tank);
-    if (state.Control != Mode::Active || state.BossWait || state.Request || bot->GetMapId() == 650 || !Available(bot) ||
-        !Available(tank) || !bot->IsStandState() || !ai->CanMove() || bot->IsInWater() || bot->IsFlying() ||
-        bot->IsGravityDisabled() || bot->IsHovering() || bot->GetTransport() || bot->GetVehicle() ||
-        tank->GetVehicle() || tank->GetTransport() || DungeonKeys::OnGundrakBridge(bot) || !driver ||
-        IsRealPlayer(bot) || IsSelfBot(bot) || (ai->HasGameClientMaster() && ai->GetMaster() != driver->GetMaster()))
+    if (!CanRecover(ai, state, party))
     {
         walk = {};
         return false;
     }
 
-    switch (walk.Observe(getMSTime(), state.Step, Ground(bot->GetPosition()), Ground(goal), bot->GetExactDist(goal),
+    uint32 const now = getMSTime();
+    GroundTrail& trail = state.Trails[slot - party.Roster.begin()];
+    if (joined || (bot == tank && !walk.Attempts))
+        Remember(trail, bot, now);
+
+    switch (walk.Observe(now, state.Step, Ground(bot->GetPosition()), Ground(goal), bot->GetExactDist(goal),
                          bot->isMoving(), joined))
     {
         case WalkOrder::Continue:
@@ -861,12 +944,14 @@ bool CheckWalk(PlayerbotAI* ai, State& state, Party const& party, Position const
         case WalkOrder::Hold:
             return true;
         case WalkOrder::Recover:
-            if (bot == tank || !DungeonKeys::WalkIntoSight(bot, tank))
+            if (walk.Attempts % 2 == 0 && Retrace(bot, trail, now, walk.Attempts / 2 - 1))
+                return true;
+            if (!DungeonKeys::WalkRecoveryStep(bot, goal, bot == tank ? nullptr : tank))
                 TryPath(bot, goal);
             return true;
         case WalkOrder::Block:
             state.Control = Mode::Blocked;
-            Notify(driver, "dungeon_guide_regroup",
+            Notify(GET_PLAYERBOT_AI(tank), "dungeon_guide_regroup",
                    "A party member cannot reach me. Use guide follow to regroup or guide resume to retry.");
             return true;
     }
@@ -2336,7 +2421,7 @@ bool Update(PlayerbotAI* ai)
             Advance(ai, state, party, now);
         else if (tank->GetHealthPct() < 65.0f)
             return false;
-        else if (RegroupGroundedParty(party))
+        else if (AssistRegroup(ai, state, party, now) || RegroupGroundedParty(party))
             return true;
         else if (!party.Human && tank->GetMapId() == MAP_THE_CULLING_OF_STRATHOLME && !tank->isMoving() &&
                  tank->GetExactDist(2249.0f, 1188.5f, 139.3f) < 5.0f &&

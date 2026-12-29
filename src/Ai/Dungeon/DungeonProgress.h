@@ -7,6 +7,7 @@
 #ifndef PLAYERBOTS_DUNGEON_PROGRESS_H
 #define PLAYERBOTS_DUNGEON_PROGRESS_H
 
+#include <array>
 #include <cstdint>
 
 namespace DungeonGuide
@@ -21,6 +22,41 @@ struct GroundPoint
         return dx * dx + dy * dy + dz * dz <= radius * radius;
     }
 };
+
+struct GroundTrail
+{
+    struct Sample
+    {
+        GroundPoint Point;
+        std::uint32_t Time = 0;
+    };
+    std::array<Sample, 8> Steps{};
+    unsigned Next = 0;
+    unsigned Count = 0;
+
+    constexpr Sample const& Recent(unsigned index) const
+    {
+        return Steps[(Next + Steps.size() - 1 - index) % Steps.size()];
+    }
+
+    constexpr bool NeedsSample(GroundPoint point, std::uint32_t now) const
+    {
+        return !Count || (now - Recent(0).Time >= 1000 && !Recent(0).Point.Near(point, 2.0f));
+    }
+
+    constexpr void Add(GroundPoint point, std::uint32_t now)
+    {
+        Steps[Next] = {point, now};
+        Next = (Next + 1) % Steps.size();
+        if (Count < Steps.size())
+            ++Count;
+    }
+};
+
+constexpr bool MayRecover(bool active, bool pending, bool bot, bool mixed, bool driverControlled, bool sameOwner)
+{
+    return active && !pending && bot && sameOwner && (!mixed || driverControlled);
+}
 
 enum class WalkOrder
 {

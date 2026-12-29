@@ -48,6 +48,8 @@ struct ReturnRoute
 struct State
 {
     std::array<WalkProgress, 5> Walks{};
+    std::array<GroundTrail, 5> Trails{};
+    uint32 LastRetreat = 0;
     ReturnRoute Return;
     ObjectGuid Group;
     ObjectGuid Request;

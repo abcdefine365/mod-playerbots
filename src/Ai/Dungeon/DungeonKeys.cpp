@@ -841,9 +841,10 @@ bool GroundedRendezvousStep(Player* player, Position const& goal)
 }
 
 // Search reachable ground before testing the goal. A visible point across a wall is not a route.
-static bool SearchRally(Player* player, Position const& goal, Player const* anchor)
+static bool SearchRally(Player* player, Position const& goal, Player const* anchor, bool recovering = false)
 {
-    if (player->isMoving() || player->GetExactDist(goal) > 24.0f)
+    float const initial = player->GetExactDist(goal);
+    if (player->isMoving() || (!recovering && initial > 24.0f))
         return false;
 
     constexpr int width = 25;
@@ -867,17 +868,22 @@ static bool SearchRally(Player* player, Position const& goal, Player const* anch
     for (int head = 0; head < size; ++head)
     {
         int const from = queue[head];
-        if (from != start && goal.GetExactDist(x(from), y(from), floor[from]) < range &&
-            (!anchor || std::abs(floor[from] - goal.GetPositionZ()) < 4.0f) &&
-            map->isInLineOfSight(x(from), y(from), floor[from] + height, goal.GetPositionX(), goal.GetPositionY(),
-                                 goal.GetPositionZ() + sightHeight, phase, LINEOFSIGHT_ALL_CHECKS,
-                                 VMAP::ModelIgnoreFlags::Nothing))
+        float const remaining = goal.GetExactDist(x(from), y(from), floor[from]);
+        bool const advance = recovering && initial > 24.0f && remaining + 6.0f < initial;
+        if (from != start &&
+            (advance || (remaining < range && (!anchor || std::abs(floor[from] - goal.GetPositionZ()) < 4.0f) &&
+                         map->isInLineOfSight(x(from), y(from), floor[from] + height, goal.GetPositionX(),
+                                              goal.GetPositionY(), goal.GetPositionZ() + sightHeight, phase,
+                                              LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))))
         {
             Movement::PointsArray path;
             for (int i = from; i != start; i = parent[i])
                 path.emplace_back(x(i), y(i), floor[i]);
             path.emplace_back(x(start), y(start), floor[start]);
             std::reverse(path.begin(), path.end());
+            // Recheck the next turn from the new floor before committing to a longer detour.
+            if (recovering && path.size() > 9)
+                path.resize(9);
             if (path.size() < 3)
                 return SurfaceStep(player, x(from), y(from), 1.8f);
 
@@ -904,6 +910,11 @@ static bool SearchRally(Player* player, Position const& goal, Player const* anch
             if (!clear(1.5f) || !clear(height))
                 continue;
 
+            if (recovering &&
+                (!clear(0.6f) || !map->isInLineOfSight(x(next), y(next), z + 0.2f, x(next), y(next), z + height, phase,
+                                                       LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing)))
+                continue;
+
             parent[next] = from;
             floor[next] = z;
             queue[size++] = next;
@@ -921,6 +932,11 @@ bool WalkRallyDetour(Player* player, Position const& goal)
 bool WalkIntoSight(Player* player, Player* anchor)
 {
     return player->IsInMap(anchor) && SearchRally(player, anchor->GetPosition(), anchor);
+}
+
+bool WalkRecoveryStep(Player* player, Position const& goal, Player const* anchor)
+{
+    return (!anchor || player->IsInMap(anchor)) && SearchRally(player, goal, anchor, true);
 }
 
 bool WalkGundrakBank(Player* player, Position const& goal)
