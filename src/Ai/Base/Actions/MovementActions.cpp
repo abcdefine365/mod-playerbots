@@ -102,6 +102,18 @@ bool SteepRetreat(Player* player, G3D::Vector3 const& goal)
            !player->IsInWater() && !DungeonKeys::OnGundrakBridge(player);
 }
 
+// A player path can have NORMAL and NOT_USING_PATH together. Probe the landing
+// separately so a bot already off the mesh can still step back onto supported ground.
+bool UnsupportedStop(PlayerbotAI* ai, G3D::Vector3 const& goal)
+{
+    if (!DungeonGuide::HasActiveParty(ai))
+        return false;
+    Player* bot = ai->GetBot();
+    PathGenerator landing(bot);
+    return !landing.CalculatePath(goal.x, goal.y, goal.z, goal.x, goal.y, goal.z, false) ||
+           (landing.GetPathType() & PATHFIND_NOT_USING_PATH) != 0;
+}
+
 bool LacksReturnPath(Player* player, G3D::Vector3 const& goal)
 {
     if (!SteepRetreat(player, goal))
@@ -407,6 +419,11 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
     bool disableMoveSplinePath =
         sPlayerbotAIConfig.DisableMoveSplinePath >= 2 ||
         (sPlayerbotAIConfig.DisableMoveSplinePath == 1 && bot->InBattleground());
+    bool const checkStop =
+        (mapId == MAP_AHN_KAHET_THE_OLD_KINGDOM || mapId == MAP_PIT_OF_SARON || mapId == MAP_HALLS_OF_LIGHTNING) &&
+        mapId == bot->GetMapId() && priority != MovementPriority::MOVEMENT_FORCED && generatePath &&
+        bot->IsInCombat() && !bot->GetVehicle() && !bot->GetTransport() && !bot->IsFalling() && !bot->IsInWater() &&
+        !bot->IsGravityDisabled() && !bot->IsHovering() && bot->GetExactDist(x, y, z) <= 12.0f;
     auto movePoint = [&](float toZ)
     {
         uint32 const previous = bot->movespline->GetId();
@@ -441,7 +458,7 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
     else if (exact_waypoint || disableMoveSplinePath || !generatePath)
     {
         bool const pinnacle = bot->GetMapId() == MAP_UTGARDE_PINNACLE;
-        if (pinnacle || BelowForgeDeck(bot, {x, y, z}) ||
+        if (checkStop || pinnacle || BelowForgeDeck(bot, {x, y, z}) ||
             (bot->GetGroup() && bot->GetMap()->IsNonRaidDungeon() &&
              (SteepRetreat(bot, {x, y, z}) || CrossesObject(bot, {x, y, z}, {}))) ||
             (generatePath && bot->GetGroup() && bot->GetMap()->IsDungeon() &&
@@ -450,7 +467,8 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
             PathGenerator path(bot);
             if (generatePath)
                 path.CalculatePath(x, y, z, false);
-            if ((pinnacle && !PinnaclePathOpen(bot, {x, y, z}, path.GetPath())) ||
+            if ((checkStop && (path.GetPathType() & PATHFIND_NOT_USING_PATH) && UnsupportedStop(botAI, {x, y, z})) ||
+                (pinnacle && !PinnaclePathOpen(bot, {x, y, z}, path.GetPath())) ||
                 InvalidGuidePath(bot, {x, y, z}, path.GetPath()))
                 return false;
         }
@@ -478,9 +496,10 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
     else
     {
         float modifiedZ;
+        bool shortcut;
         Movement::PointsArray path =
-            SearchForBestPath(x, y, z, modifiedZ, sPlayerbotAIConfig.MaxMovementSearchTime, normal_only);
-        if (modifiedZ == INVALID_HEIGHT ||
+            SearchForBestPath(x, y, z, modifiedZ, shortcut, sPlayerbotAIConfig.MaxMovementSearchTime, normal_only);
+        if (modifiedZ == INVALID_HEIGHT || (checkStop && shortcut && UnsupportedStop(botAI, {x, y, modifiedZ})) ||
             (bot->GetMapId() == MAP_UTGARDE_PINNACLE && !PinnaclePathOpen(bot, {x, y, modifiedZ}, path)))
             return false;
         // SearchForBestPath can project a floor destination onto the ledge.
@@ -1987,7 +2006,8 @@ bool MovementAction::MoveInside(uint32 mapId, float x, float y, float z, float d
 // }
 
 const Movement::PointsArray MovementAction::SearchForBestPath(float x, float y, float z, float& modified_z,
-                                                              int maxSearchCount, bool normal_only, float step)
+                                                              bool& shortcut, int maxSearchCount, bool normal_only,
+                                                              float step)
 {
     bool found = false;
     modified_z = INVALID_HEIGHT;
@@ -1995,6 +2015,7 @@ const Movement::PointsArray MovementAction::SearchForBestPath(float x, float y, 
     PathGenerator gen(bot);
     gen.CalculatePath(x, y, tempZ);
     Movement::PointsArray result = gen.GetPath();
+    shortcut = (gen.GetPathType() & PATHFIND_NOT_USING_PATH) != 0;
     float min_length = gen.getPathLength();
     int typeOk = PATHFIND_NORMAL | PATHFIND_INCOMPLETE;
     if ((gen.GetPathType() & typeOk) && abs(tempZ - z) < 0.5f)
@@ -2023,6 +2044,7 @@ const Movement::PointsArray MovementAction::SearchForBestPath(float x, float y, 
             found = true;
             min_length = gen.getPathLength();
             result = gen.GetPath();
+            shortcut = (gen.GetPathType() & PATHFIND_NOT_USING_PATH) != 0;
             modified_z = tempZ;
         }
     }
@@ -2040,6 +2062,7 @@ const Movement::PointsArray MovementAction::SearchForBestPath(float x, float y, 
             found = true;
             min_length = gen.getPathLength();
             result = gen.GetPath();
+            shortcut = (gen.GetPathType() & PATHFIND_NOT_USING_PATH) != 0;
             modified_z = tempZ;
         }
     }
