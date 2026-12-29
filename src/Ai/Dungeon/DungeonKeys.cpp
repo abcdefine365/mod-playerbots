@@ -333,6 +333,16 @@ bool EasternStairs(Player* bot)
     return false;
 }
 
+uint32 EntranceStair(Player* bot, std::span<Landmark const> route)
+{
+    uint32 step = 0;
+    while (step < 2 && (bot->GetPositionX() >= route[step].X - 4.0f || bot->GetPositionY() > route[step].Y + 6.0f))
+        ++step;
+    while (step >= 2 && step < 4 && bot->GetPositionY() >= route[step].Y - 4.0f)
+        ++step;
+    return step;
+}
+
 bool RejoinOldKingdom(PlayerbotAI* ai, Player* tank)
 {
     Player* bot = ai->GetBot();
@@ -385,11 +395,7 @@ bool RejoinOldKingdom(PlayerbotAI* ai, Player* tank)
     if (route.size() < 4)
         return false;
 
-    uint32 step = 0;
-    while (step < 2 && (bot->GetPositionX() >= route[step].X - 4.0f || bot->GetPositionY() > route[step].Y + 6.0f))
-        ++step;
-    while (step >= 2 && step < 4 && bot->GetPositionY() >= route[step].Y - 4.0f)
-        ++step;
+    uint32 const step = EntranceStair(bot, route);
     if (step == 4)
         return false;
 
@@ -1351,6 +1357,27 @@ bool LeaveBridgeDeck(Player* player, Player* tank)
     if (x >= limit - 0.5f)
         return false;
     return SurfaceStep(player, std::min(x + 6.0f, limit), BridgeY);
+}
+
+bool DescendClearedStairs(Player* bot)
+{
+    if (bot->GetMapId() != MAP_AHN_KAHET_THE_OLD_KINGDOM || !Done(bot, Nadox.Boss) || !Done(bot, Taldaram.Boss) ||
+        bot->GetPositionZ() <= 16.0f)
+        return false;
+    if (EasternStairs(bot))
+        return true;
+    if (bot->GetPositionX() < 320.0f || bot->GetPositionX() > 575.0f || bot->GetPositionY() < -1125.0f ||
+        bot->GetPositionY() > -905.0f)
+        return false;
+
+    auto const route = Route(bot);
+    if (route.size() < 4)
+        return false;
+    uint32 const step = EntranceStair(bot, route);
+    if (step == 4)
+        return false;
+    Landmark const& goal = route[step];
+    return DungeonGuide::WalkStep(bot, {goal.X, goal.Y, goal.Z});
 }
 
 bool FollowBridge(PlayerbotAI* ai, Player* tank)

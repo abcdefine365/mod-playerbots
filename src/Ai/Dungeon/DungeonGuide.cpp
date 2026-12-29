@@ -3068,6 +3068,22 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
         return false;
     }
 
+    // The tank and healer can both return to the entrance while a body and
+    // survivors remain below Taldaram. Cross the cleared stairs before trying
+    // the last path to the body. Keep the tank's pull cursor intact.
+    if (bot->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM && !party.Human && !manual && state.Control == Mode::Active &&
+        (bot == tank || bot == party.Healer) && bot->GetPositionZ() > 16.0f && Available(bot) && VoluntaryGround(bot) &&
+        ai->CanMove() &&
+        std::any_of(party.Members.begin(), party.Members.end(),
+                    [bot](Player* member)
+                    {
+                        return member->GetPositionZ() < 16.0f && member->GetPositionY() > -905.0f &&
+                               member->GetPositionY() < -700.0f && member->GetPositionX() > 455.0f &&
+                               member->GetPositionX() < 705.0f && bot->GetExactDist(member) > 65.0f;
+                    }) &&
+        DungeonKeys::DescendClearedStairs(bot))
+        return true;
+
     // Let the existing class engines heal and resurrect. Keep the tank from initiating another pull.
     if (std::any_of(party.Members.begin(), party.Members.end(), [](Player* member) { return !member->IsAlive(); }))
     {

@@ -48,6 +48,7 @@ bool WalkRecoveryStep(Player* player, Position const& goal, Player const* anchor
 bool GroundedRendezvousStep(Player* player, Position const& goal);
 bool DescendGarfrostBank(Player* player, Position const& goal);
 bool FollowBridge(PlayerbotAI* ai, Player* tank);
+bool DescendClearedStairs(Player* bot);
 bool UseObject(Player* player, GameObject* object);
 }  // namespace DungeonKeys
 
