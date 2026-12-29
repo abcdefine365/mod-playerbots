@@ -71,6 +71,7 @@ struct State
     uint32 RejoinStep = 0;
     uint32 NextCheck = 0;
     uint32 ReviveFailureTime = 0;
+    uint32 HealGraceStart = 0;
     uint32 LastRallyDetour = 0;
     uint32 KnockbackSpline = 0;
     uint32 KnockbackInstance = 0;

@@ -1913,9 +1913,7 @@ static bool RevivePartyMember(PlayerbotAI* ai, Party const& party)
 {
     Player* bot = ai->GetBot();
     if (!Available(bot) || !bot->IsStandState() || !VoluntaryGround(bot) ||
-        ai->HasStrategy("stay", BOT_STATE_NON_COMBAT) ||
-        std::any_of(party.Members.begin(), party.Members.end(),
-                    [](Player* ally) { return ally->IsAlive() && ally->HealthBelowPct(65); }))
+        ai->HasStrategy("stay", BOT_STATE_NON_COMBAT))
         return false;
 
     SpellInfo const* spell = ResurrectionSpell(bot);
@@ -1927,6 +1925,17 @@ static bool RevivePartyMember(PlayerbotAI* ai, Party const& party)
 
     Player* approach = nullptr;
     uint32 const now = getMSTime();
+    // Give healing first priority, but do not wait for a mounted tank to regenerate
+    // by itself. Available still protects active casts and the next pull needs Ready.
+    uint32& grace = Progress(ai).HealGraceStart;
+    if (std::any_of(party.Members.begin(), party.Members.end(),
+                    [](Player* ally) { return ally->IsAlive() && ally->HealthBelowPct(65); }))
+    {
+        if (!grace)
+            grace = now;
+        if (party.Human || getMSTimeDiff(grace, now) < 10 * IN_MILLISECONDS)
+            return false;
+    }
     uint32& last = Progress(ai).NextCheck;
     for (Player* member : party.Members)
     {
@@ -2084,6 +2093,7 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
             Progress(ai).Projections = {};
             ReviewOrder(ai, false, true);
         }
+        Progress(ai).HealGraceStart = 0;
         Progress(ai).QuietSince = 0;
         if (PlayerbotAI::IsTank(bot))
             Progress(ai).Request.Clear();
@@ -2380,6 +2390,7 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
 
     if (fighting)
     {
+        Progress(ai).HealGraceStart = 0;
         if (bot->GetMapId() == MAP_HALLS_OF_REFLECTION && !party.Human && state.Control == Mode::Active &&
             std::any_of(party.Members.begin(), party.Members.end(),
                         [](Player* member) { return !member->IsAlive(); }) &&
@@ -2445,6 +2456,7 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
 
         return bot == tank && state.Control == Mode::Active && party.Healer->IsAlive();
     }
+    Progress(ai).HealGraceStart = 0;
 
     if (state.Request && !state.LastPull)
     {
