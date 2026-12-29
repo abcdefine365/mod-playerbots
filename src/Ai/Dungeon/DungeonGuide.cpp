@@ -1930,6 +1930,18 @@ static bool OnlyFinishedPursuit(Party const& party)
     return true;
 }
 
+static bool AutonomousStep(PlayerbotAI* ai, Party& party)
+{
+    Player* bot = ai->GetBot();
+    if (!VoluntaryGround(bot) || !bot->IsStandState() || bot->isMoving() || !bot->movespline->Finalized() ||
+        ai->HasGameClientMaster() || ai->HasStrategy("stay", BOT_STATE_NON_COMBAT) || !ai->CanMove() ||
+        !Inspect(bot, party) || party.Human || !party.Leader->IsAlive())
+        return false;
+
+    PlayerbotAI* driver = GET_PLAYERBOT_AI(party.Leader);
+    return driver && Current(Progress(driver), party) && Progress(driver).Control == Mode::Active;
+}
+
 static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
 {
     Player* bot = ai->GetBot();
@@ -1993,6 +2005,17 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
         Progress(ai).QuietSince = 0;
         if (PlayerbotAI::IsTank(bot))
             Progress(ai).Request.Clear();
+
+        // The stasis generator puts the healer in zone combat even behind the doorway.
+        // Restore sight of the tank between casts as the beasts wake up across the room.
+        if (bot->GetMapId() == MAP_UTGARDE_PINNACLE && PlayerbotAI::IsHeal(bot) && bot->GetInstanceScript() &&
+            bot->GetInstanceScript()->GetData(1) == IN_PROGRESS)
+        {
+            Party party;
+            if (AutonomousStep(ai, party) && party.Healer == bot && party.Leader->IsInCombat() &&
+                (!bot->IsWithinDistInMap(party.Leader, 32.0f) || !bot->IsWithinLOSInMap(party.Leader)))
+                return TryPath(bot, party.Leader->GetPosition());
+        }
 
         // A passive caster or raider can retain real combat references without
         // appearing in the attacker's melee list. Recover a legal tank target.
