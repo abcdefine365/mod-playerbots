@@ -84,6 +84,7 @@ class CastRebirthAction : public ResurrectPartyMemberAction
 public:
     CastRebirthAction(PlayerbotAI* botAI) : ResurrectPartyMemberAction(botAI, "rebirth") {}
 
+    Unit* GetTarget() override;
     std::vector<NextAction> getPrerequisites() override;
     bool isUseful() override;
 };

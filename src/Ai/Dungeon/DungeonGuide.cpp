@@ -1825,6 +1825,91 @@ static bool StepAroundBoulder(Player* bot, WorldObject* body)
     return false;
 }
 
+bool PartyRebirth(Player* bot)
+{
+    return bot->IsInWorld() && bot->GetMap()->IsNonRaidDungeon() && bot->GetGroup() &&
+           !bot->GetGroup()->isRaidGroup() && bot->GetGroup()->GetMembersCount() == 5 && !Route(bot).empty() &&
+           bot->GetSession() && bot->GetSession()->IsHeadless() && !IsSelfBot(bot);
+}
+
+Player* RebirthTarget(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    Party party;
+    if (!VoluntaryGround(bot) || bot->isMoving() || !bot->movespline->Finalized() || bot->IsMounted() ||
+        !bot->IsStandState() || !Inspect(bot, party) || bot == party.Leader)
+        return nullptr;
+
+    BattleRecovery recovery;
+    recovery.TankDown = !party.Leader->IsAlive();
+    recovery.HealerDown = !party.Healer->IsAlive();
+    Player* damage = nullptr;
+    Unit* first = nullptr;
+    bool multiple = false;
+    float lowest = 100.0f;
+    for (Player* member : party.Members)
+    {
+        // Yield to an outstanding offer or a cast already being made by a player or another bot.
+        if (member->isResurrectRequested())
+            return nullptr;
+        if (Spell* cast = member->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+            if (cast->GetSpellInfo()->HasEffect(SPELL_EFFECT_RESURRECT) ||
+                cast->GetSpellInfo()->HasEffect(SPELL_EFFECT_RESURRECT_NEW))
+                return nullptr;
+
+        if (!member->IsAlive())
+        {
+            if (member != party.Leader && member != party.Healer)
+                ++recovery.DamageDown;
+            if (member->getDeathState() != DeathState::Corpse || member->HasPreventResurectionAura() ||
+                member->GetUInt32Value(PLAYER_SELF_RES_SPELL) || member->IsGameMaster() ||
+                !bot->IsWithinDistInMap(member, 29.0f) || !bot->IsWithinLOSInMap(member))
+                continue;
+            if (member == party.Leader)
+                recovery.TankEligible = true;
+            else if (member == party.Healer)
+                recovery.HealerEligible = true;
+            else if (!damage || bot->GetExactDist(member) < bot->GetExactDist(damage))
+                damage = member;
+            continue;
+        }
+
+        lowest = std::min(lowest, member->GetHealthPct());
+        for (auto const& ref : member->GetCombatManager().GetPvECombatRefs())
+        {
+            Unit* enemy = ref.second->GetOther(member);
+            if (!enemy || !enemy->IsCreature() || !enemy->IsAlive() || !enemy->IsInCombat() ||
+                !member->IsValidAttackTarget(enemy))
+                continue;
+            if (!first)
+                first = enemy;
+            multiple |= first != enemy;
+            if (enemy->ToCreature()->IsDungeonBoss())
+                recovery.BossHealth = std::max(recovery.BossHealth, enemy->GetHealthPct());
+        }
+    }
+
+    // A resurrection returns the recipient to the caster. Keep that position safe and let urgent heals win.
+    if (!SafeRebirth({bot == party.Leader, bot == party.Healer}, bot->GetHealthPct(), bot->GetPowerPct(POWER_MANA),
+                     lowest, !bot->getAttackers().empty()) ||
+        ai->GetAiObjectContext()->GetValue<Aura*>("area debuff")->Get())
+        return nullptr;
+
+    recovery.Opponent = first != nullptr;
+    recovery.LastEnemyDying = first && !multiple && first->HealthBelowPct(10);
+    switch (recovery.Choose())
+    {
+        case RevivalRole::Healer:
+            return party.Healer;
+        case RevivalRole::Tank:
+            return party.Leader;
+        case RevivalRole::Damage:
+            return damage;
+        default:
+            return nullptr;
+    }
+}
+
 static SpellInfo const* ResurrectionSpell(Player* bot)
 {
     SpellInfo const* spell = nullptr;

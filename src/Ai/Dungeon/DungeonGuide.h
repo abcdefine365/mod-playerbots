@@ -98,6 +98,8 @@ public:
 };
 
 Player* Tank(Player* member);
+bool PartyRebirth(Player* bot);
+Player* RebirthTarget(PlayerbotAI* ai);
 bool HasActiveParty(PlayerbotAI* ai);
 bool KeepGuideMove(PlayerbotAI* ai);
 void TrackCombatPoint(PlayerbotAI* ai, uint32 previous);

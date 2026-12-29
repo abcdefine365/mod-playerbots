@@ -5,7 +5,9 @@
  */
 
 #include "DruidActions.h"
+
 #include "AoeValues.h"
+#include "DungeonGuide.h"
 #include "Event.h"
 #include "Playerbots.h"
 #include "ServerFacade.h"
@@ -200,14 +202,27 @@ std::vector<NextAction> CastReviveAction::getPrerequisites()
                              ResurrectPartyMemberAction::getPrerequisites());
 }
 
+Unit* CastRebirthAction::GetTarget()
+{
+    if (DungeonGuide::PartyRebirth(bot))
+        return DungeonGuide::RebirthTarget(botAI);
+    return ResurrectPartyMemberAction::GetTarget();
+}
+
 std::vector<NextAction> CastRebirthAction::getPrerequisites()
 {
+    if (DungeonGuide::PartyRebirth(bot))
+        return {NextAction("caster form")};
+
     return NextAction::merge({ NextAction("caster form") },
                              ResurrectPartyMemberAction::getPrerequisites());
 }
 
 bool CastRebirthAction::isUseful()
 {
+    if (DungeonGuide::PartyRebirth(bot))
+        return CastSpellAction::isUseful();
+
     return CastSpellAction::isUseful() &&
            AI_VALUE2(float, "distance", GetTargetName()) <= sPlayerbotAIConfig.SpellDistance;
 }
