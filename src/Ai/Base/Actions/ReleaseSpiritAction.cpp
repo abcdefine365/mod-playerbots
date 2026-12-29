@@ -24,7 +24,12 @@
 
 namespace
 {
-bool HasSurvivorInEncounter(Player* player)
+bool CanReviveParty(Player* player)
+{
+    return player->HasSpell(2006) || player->HasSpell(7328) || player->HasSpell(2008) || player->HasSpell(50769);
+}
+
+bool WaitForParty(Player* player)
 {
     if (!player->IsInWorld() || !player->GetGroup() || !player->GetMap()->IsNonRaidDungeon())
         return false;
@@ -47,14 +52,17 @@ bool HasSurvivorInEncounter(Player* player)
             active = boss->GetEntry() == 36658 && boss->IsAlive() && boss->IsInCombat();
     }
 
-    if (!active)
-        return false;
-
     // Insanity can put living party members in a different phase of the same encounter.
+    // Outside combat, keep a bot's body available while a party member can resurrect it.
+    // A drake rider needs to land first and still gets the usual vehicle recovery window.
+    bool const partyBot = player->GetSession() && player->GetSession()->IsHeadless() && !IsSelfBot(player) &&
+                          !player->GetGroup()->isRaidGroup();
     for (GroupReference* ref = player->GetGroup()->GetFirstMember(); ref; ref = ref->next())
     {
         Player* member = ref->GetSource();
-        if (member && member != player && member->IsInMap(player) && member->IsAlive())
+        if (!member || member == player || !member->IsInWorld() || !member->IsInMap(player) || !member->IsAlive())
+            continue;
+        if (active || (partyBot && !member->GetVehicle() && CanReviveParty(member)))
             return true;
     }
     return false;
@@ -86,7 +94,7 @@ bool ReleaseSpiritAction::Execute(Event event)
     }
 
     WorldPacket const& packet = event.getPacket();
-    if (!packet.empty() && packet.GetOpcode() == CMSG_REPOP_REQUEST && HasSurvivorInEncounter(bot))
+    if (!packet.empty() && packet.GetOpcode() == CMSG_REPOP_REQUEST && WaitForParty(bot))
         return false;
 
     const std::string message = !packet.empty() && packet.GetOpcode() == CMSG_REPOP_REQUEST
@@ -140,17 +148,12 @@ bool FrozenHallsRecovery(PlayerbotAI* ai)
     return (map == MAP_THE_FORGE_OF_SOULS || map == MAP_PIT_OF_SARON || map == MAP_HALLS_OF_REFLECTION) &&
            DungeonGuide::HasActiveParty(ai);
 }
-
-bool CanReviveParty(Player* player)
-{
-    return player->HasSpell(2006) || player->HasSpell(7328) || player->HasSpell(2008) || player->HasSpell(50769);
-}
 }  // namespace
 
 // AutoReleaseSpiritAction implementation
 bool AutoReleaseSpiritAction::Execute(Event /*event*/)
 {
-    if (HasSurvivorInEncounter(bot))
+    if (WaitForParty(bot))
         return false;
 
     IncrementDeathCount();
@@ -183,9 +186,9 @@ bool AutoReleaseSpiritAction::isUseful()
     if (bot->HasPlayerFlag(PLAYER_FLAGS_GHOST))
         return false;
 
-    if (HasSurvivorInEncounter(bot))
+    if (WaitForParty(bot))
     {
-        // Start the normal resurrection window after the encounter ends.
+        // Start the fallback grace only if the encounter ends without a living reviver.
         _waitStart = 0;
         return false;
     }
@@ -241,7 +244,7 @@ bool AutoReleaseSpiritAction::WaitForResurrection()
         return false;
     }
 
-    // Leave time for the pull to end and for one reviver to cast on several allies in sequence.
+    // Fall back to a bounded grace for mounted allies and self-resurrection.
     bool const recovery = FrozenHallsRecovery(botAI);
     uint32 const waitForResurrection = (recovery ? 240 : 120) * IN_MILLISECONDS;
     if (getMSTimeDiff(_waitStart, now) >= waitForResurrection)
