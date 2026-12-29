@@ -631,7 +631,8 @@ bool FollowClearedRoute(Player* bot, Player* tank, uint32 leaderStep, uint32& cu
             return Walk(bot, Position(point.X, point.Y, point.Z));
         ++cursor;
     }
-    cursor = 0;
+    // Keep limit + 1 until the tank is near or visible. Reacquiring the last
+    // landmark after every forward spline sends the follower back to the forge.
     return false;
 }
 
