@@ -348,10 +348,13 @@ bool RegroupGroundedParty(Party const& party)
             return member != tank && tank->GetExactDist(member) < 2.0f && !tank->IsWithinLOSInMap(member);
         }))
     {
+        Player* anchor = nullptr;
         for (Player* member : party.Members)
-            if (!member->isMoving() && tank->GetExactDist(member) > 4.0f && tank->IsWithinLOSInMap(member) &&
-                member->IsWithinLOSInMap(tank) && Walk(tank, member->GetPosition()))
-                return true;
+            if (member != tank && !member->isMoving() && tank->IsWithinLOSInMap(member) &&
+                member->IsWithinLOSInMap(tank) && (!anchor || tank->GetExactDist(member) > tank->GetExactDist(anchor)))
+                anchor = member;
+        if (anchor && Walk(tank, anchor->GetPosition()))
+            return true;
     }
 
     // Close followers can be separated by a pillar or a rocky lip.
