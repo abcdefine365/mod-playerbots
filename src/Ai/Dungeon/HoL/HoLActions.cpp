@@ -177,7 +177,7 @@ float LokenRadius(Player* bot, Unit* boss)
 bool CanReturn(PlayerbotAI* ai, Player* bot, Unit* boss)
 {
     return boss && !boss->FindCurrentSpellBySpellId(SPELL_LIGHTNING_NOVA) && ai->CanMove() &&
-           !bot->IsNonMeleeSpellCast(false) && !bot->IsFalling() && !bot->isMoving() &&
+           !bot->IsNonMeleeSpellCast(false, false, true) && !bot->IsFalling() && !bot->isMoving() &&
            !ai->HasStrategy("stay", BOT_STATE_COMBAT);
 }
 }  // namespace
