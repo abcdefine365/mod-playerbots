@@ -1411,6 +1411,12 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
         // On re-entry skip only the contiguous set of encounters the instance still reports as done.
         state.Step = ClearedPrefix(tank, route);
 
+        // An ambush wipe leaves both earlier bosses credited. A regroup on the lower road
+        // still needs the approach through Ick before the switchback is reachable.
+        if (tank->GetMapId() == MAP_PIT_OF_SARON && state.Step < route.size() && route[state.Step].Boss == 36658 &&
+            tank->GetPositionX() < 760.0f && tank->GetPositionZ() < 540.0f)
+            state.Step = 1;
+
         // A tank resurrected on the Forge road has lost its local step, but never returned to the portal.
         // Rejoin a visible landmark on this floor without passing the first unfinished encounter.
         if (tank->GetMapId() == MAP_THE_FORGE_OF_SOULS && !state.Human && !state.Step && !route.empty() &&
@@ -1490,7 +1496,9 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
         tank->GetInstanceScript()->GetData(0) == DONE)
         return;
 
-    if (!target && DungeonEscape::Update(ai))
+    // The instance keeps the ambush stage on a wipe. Let the returning guide finish the
+    // lower road instead of ordering a path from the forge straight to the upper ledge.
+    if (!target && (point.Boss || tank->GetMapId() != MAP_PIT_OF_SARON) && DungeonEscape::Update(ai))
         return;
 
     if (!target && DungeonEvent::Update(ai))
