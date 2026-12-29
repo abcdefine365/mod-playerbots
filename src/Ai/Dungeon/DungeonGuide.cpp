@@ -572,6 +572,44 @@ bool Confirm(PlayerbotAI* ai, State& state, uint32 key)
     return false;
 }
 
+// The lower bridge and the upper aisle can be close in plan view but disconnected by a long path.
+bool FollowClearedRoute(Player* bot, Player* tank, uint32 leaderStep, uint32& cursor)
+{
+    if (bot->GetExactDist(tank) < 50.0f || !leaderStep || bot->IsWithinLOSInMap(tank))
+    {
+        cursor = 0;
+        return false;
+    }
+
+    auto const route = Route(bot);
+    uint32 const limit = std::min(leaderStep, uint32(route.size()));
+    if (!cursor)
+    {
+        float nearest = GatherRadius;
+        for (uint32 i = 0; i < limit; ++i)
+        {
+            Landmark const& point = route[i];
+            float const distance = bot->GetExactDist(point.X, point.Y, point.Z);
+            if (distance < nearest && std::abs(bot->GetPositionZ() - point.Z) < Arrival &&
+                bot->IsWithinLOS(point.X, point.Y, point.Z))
+            {
+                nearest = distance;
+                cursor = i + 1;
+            }
+        }
+    }
+
+    while (cursor && cursor <= limit)
+    {
+        Landmark const& point = route[cursor - 1];
+        if (bot->GetExactDist(point.X, point.Y, point.Z) > Arrival)
+            return Walk(bot, Position(point.X, point.Y, point.Z));
+        ++cursor;
+    }
+    cursor = 0;
+    return false;
+}
+
 bool RejoinClearedRoute(Party const& party, State& state)
 {
     Player* tank = party.Leader;
@@ -1853,6 +1891,12 @@ bool Update(PlayerbotAI* ai)
         !bot->GetVehicle() && !bot->GetTransport() && bot->GetExactDist(-497.4f, -584.0f, 6.4f) < 5.0f &&
         bot->GetPositionZ() > 3.0f && tank->GetPositionZ() < 3.0f && bot->GetExactDist(tank) < 25.0f &&
         !bot->IsWithinLOSInMap(tank) && DungeonKeys::GroundedRendezvousStep(bot, {-498.6f, -588.9f, 2.4f}))
+        return true;
+
+    if (bot != tank && !party.Human && bot->GetMapId() == MAP_HALLS_OF_LIGHTNING &&
+        (state.Control == Mode::Active || state.Control == Mode::Blocked) && Available(bot) && ai->CanMove() &&
+        !bot->GetTransport() && !bot->GetVehicle() &&
+        FollowClearedRoute(bot, tank, state.Step, Progress(ai).RejoinStep))
         return true;
 
     if (bot == tank && (state.Control == Mode::Active || state.Control == Mode::Blocked) &&
