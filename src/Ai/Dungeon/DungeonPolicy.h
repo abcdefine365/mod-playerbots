@@ -48,6 +48,44 @@ struct Duties
 
 constexpr Duties ResolveDuties(bool queued, Duties assigned, Duties inferred) { return queued ? assigned : inferred; }
 
+enum class RevivalRole
+{
+    None,
+    Tank,
+    Healer,
+    Damage
+};
+
+struct BattleRecovery
+{
+    bool TankDown = false;
+    bool TankEligible = false;
+    bool HealerDown = false;
+    bool HealerEligible = false;
+    bool Opponent = false;
+    bool LastEnemyDying = false;
+    unsigned DamageDown = 0;
+    float BossHealth = 0;
+
+    constexpr RevivalRole Choose() const
+    {
+        if (!Opponent || LastEnemyDying)
+            return RevivalRole::None;
+        if (HealerDown && HealerEligible)
+            return RevivalRole::Healer;
+        if (TankDown && TankEligible)
+            return RevivalRole::Tank;
+        if (!TankDown && !HealerDown && DamageDown >= 2 && BossHealth >= 30.0f)
+            return RevivalRole::Damage;
+        return RevivalRole::None;
+    }
+};
+
+constexpr bool SafeRebirth(Duties caster, float health, float mana, float lowest, bool threatened)
+{
+    return !caster.Tank && !threatened && health >= 50.0f && (!caster.Healer || (lowest >= 65.0f && mana >= 35.0f));
+}
+
 struct Composition
 {
     unsigned Members = 0;
