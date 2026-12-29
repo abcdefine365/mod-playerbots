@@ -23,6 +23,13 @@ struct GroundPoint
     }
 };
 
+// Short uphill combat moves can project onto a ledge without a route back to the party.
+constexpr bool NeedsReturnProbe(float dx, float dy, float rise)
+{
+    float const horizontal = dx * dx + dy * dy;
+    return rise > 1.8f && horizontal <= 12.0f * 12.0f && horizontal < 4.0f * rise * rise;
+}
+
 // A headless player can keep a fall flag after the landing spline has been replaced.
 // Require repeated support at the same position on the same finished spline.
 struct LandingCheck

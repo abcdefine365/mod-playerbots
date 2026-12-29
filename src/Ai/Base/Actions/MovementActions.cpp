@@ -92,6 +92,28 @@ bool CrossesObject(Player* player, G3D::Vector3 const& goal, Movement::PointsArr
     return !clear(previous, goal);
 }
 
+bool SteepRetreat(Player* player, G3D::Vector3 const& goal)
+{
+    return player->IsInCombat() && player->GetMap()->IsNonRaidDungeon() && player->GetMapId() != 650 &&
+           DungeonGuide::NeedsReturnProbe(goal.x - player->GetPositionX(), goal.y - player->GetPositionY(),
+                                          goal.z - player->GetPositionZ()) &&
+           !player->Unit::IsFalling() && !player->IsGravityDisabled() && !player->IsHovering() &&
+           !player->IsInWater() && !DungeonKeys::OnGundrakBridge(player);
+}
+
+bool LacksReturnPath(Player* player, G3D::Vector3 const& goal)
+{
+    if (!SteepRetreat(player, goal))
+        return false;
+
+    // Use the same ground-path requirements as the guide. A straight shortcut across a gap
+    // can reach the projected ledge while leaving the bot unable to step back off it.
+    PathGenerator reverse(player);
+    return !reverse.CalculatePath(goal.x, goal.y, goal.z, player->GetPositionX(), player->GetPositionY(),
+                                  player->GetPositionZ(), false) ||
+           (reverse.GetPathType() != PATHFIND_NORMAL && reverse.GetPathType() != PATHFIND_INCOMPLETE);
+}
+
 bool InvalidGuidePath(Player* player, G3D::Vector3 const& goal, Movement::PointsArray const& points)
 {
     if (!player->GetGroup() || !player->GetMap()->IsDungeon() || !player->IsAlive() || player->GetTransport() ||
@@ -110,7 +132,8 @@ bool InvalidGuidePath(Player* player, G3D::Vector3 const& goal, Movement::Points
         previous = point;
     }
     bool const vertical = invalid || VerticalStep(previous, goal);
-    if (!vertical && !BelowForgeDeck(player, goal) && !CrossesObject(player, goal, points))
+    if (!vertical && !BelowForgeDeck(player, goal) && !CrossesObject(player, goal, points) &&
+        !LacksReturnPath(player, goal))
         return false;
 
     Player* tank = DungeonGuide::Tank(player);
@@ -408,7 +431,8 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
     {
         bool const pinnacle = bot->GetMapId() == MAP_UTGARDE_PINNACLE;
         if (pinnacle || BelowForgeDeck(bot, {x, y, z}) ||
-            (bot->GetGroup() && bot->GetMap()->IsNonRaidDungeon() && CrossesObject(bot, {x, y, z}, {})) ||
+            (bot->GetGroup() && bot->GetMap()->IsNonRaidDungeon() &&
+             (SteepRetreat(bot, {x, y, z}) || CrossesObject(bot, {x, y, z}, {}))) ||
             (generatePath && bot->GetGroup() && bot->GetMap()->IsDungeon() &&
              VerticalStep({bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}, {x, y, z})))
         {
