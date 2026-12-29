@@ -964,6 +964,23 @@ void PlayerbotAI::HandleTeleportAck()
         {
             bot->GetMotionMaster()->Clear(true);
             bot->StopMoving();
+
+            // A client reports a landing after leaving an outdoor flight. The LFG
+            // worldport can remove CAN_FLY while a bot still reports FLYING.
+            if (bot->HasUnitMovementFlag(MOVEMENTFLAG_FLYING) && bot->GetMap()->IsNonRaidDungeon() && bot->GetGroup() &&
+                bot->GetGroup()->isLFGGroup() && bot->IsAlive() && !bot->IsBeingTeleported() && !bot->GetTransport() &&
+                !bot->GetVehicle() && !bot->IsMounted() && !bot->IsGravityDisabled() && !bot->IsHovering() &&
+                !bot->Unit::IsFalling() && !bot->HasFlyAura() && !bot->HasIncreaseMountedFlightSpeedAura())
+            {
+                float const floor =
+                    bot->GetMap()->GetHeight(bot->GetPhaseMask(), bot->GetPositionX(), bot->GetPositionY(),
+                                             bot->GetPositionZ() + 1.0f, true, 3.0f);
+                if (std::abs(floor - bot->GetPositionZ()) < 0.75f)
+                {
+                    bot->RemoveUnitMovementFlag(MOVEMENTFLAG_FLYING);
+                    bot->SendMovementFlagUpdate();
+                }
+            }
         }
 
         // simulate far teleport latency (cmangos-style)
