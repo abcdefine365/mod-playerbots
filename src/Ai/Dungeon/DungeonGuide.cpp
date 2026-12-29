@@ -581,8 +581,7 @@ bool RejoinClearedRoute(Party const& party, State& state)
         return false;
     if (Ready(party))
     {
-        if (state.RejoinStep)
-            state.Step = std::max(state.Step, state.RejoinStep - 1);
+        state.Step = ResumeStep(state.Step, state.RejoinStep);
         state.RejoinStep = 0;
         return false;
     }
@@ -646,6 +645,8 @@ bool RejoinClearedRoute(Party const& party, State& state)
         }
         ++state.RejoinStep;
     }
+    // The tank can reach the last cleared landmark before the party regroups.
+    state.Step = ResumeStep(state.Step, state.RejoinStep);
     state.RejoinStep = 0;
     return false;
 }

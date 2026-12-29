@@ -42,6 +42,11 @@ constexpr bool MayCommand(bool owner, bool controlled, bool sameGroup, bool supp
 {
     return owner && controlled && sameGroup && supported && !selfBot;
 }
+// The return cursor is one-based. Step names the next zero-based objective.
+constexpr unsigned ResumeStep(unsigned step, unsigned cursor)
+{
+    return cursor && cursor - 1 > step ? cursor - 1 : step;
+}
 }  // namespace DungeonGuide
 
 #endif
