@@ -410,7 +410,9 @@ void FlyTo(Unit* drake, Position const& stop)
             bool const entranceRoof = drake->GetExactDist(1126.0f, 980.0f, 361.0f) < 35.0f;
             // A returning rider can remount under the north side of the lower ring.
             bool const lowerRing = drake->GetExactDist(1067.2f, 1112.7f, 361.1f) < 35.0f;
-            if (instance && (instance->GetData(Varos) == DONE || entranceRoof || lowerRing) &&
+            // A returning rider can be below the far edge of the ring, outside either roof radius.
+            bool const underRing = killed >= 6 && killed <= 10 && drake->GetPositionZ() < 445.0f;
+            if (instance && (instance->GetData(Varos) == DONE || entranceRoof || lowerRing || underRing) &&
                 !drake->IsWithinLOS(point.GetPositionX(), point.GetPositionY(), cruise + 1.0f))
             {
                 // Leave the platform overhang before the next vertical climb.
@@ -433,7 +435,7 @@ void FlyTo(Unit* drake, Position const& stop)
                     }
                 }
 
-                if (point.GetExactDist2d(drake) < 0.1f)
+                if (!underRing && point.GetExactDist2d(drake) < 0.1f)
                     for (float offset : {0.0f, 0.6f, -0.6f, 1.2f, -1.2f})
                     {
                         Position side(drake->GetPositionX() + 6.0f * std::cos(bearing + offset),
@@ -447,10 +449,11 @@ void FlyTo(Unit* drake, Position const& stop)
                     }
             }
             // A chase or a double pull can leave the rider under a different platform's overhang.
-            if (!entranceRoof && killed >= 7 && killed <= 10 &&
+            if (!entranceRoof && killed >= 7 && killed <= 10 && point.GetExactDist2d(drake) < 0.1f &&
                 !drake->IsWithinLOS(point.GetPositionX(), point.GetPositionY(), cruise + 1.0f))
             {
-                float nearest = 30.0f;
+                // Only consider previously cleared landings. A chase can end beyond a pad's radius.
+                float nearest = std::numeric_limits<float>::max();
                 for (uint32 i = 0; i < killed - 6; ++i)
                 {
                     Position pad = ConstructLandings[i];
