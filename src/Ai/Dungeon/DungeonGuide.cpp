@@ -3352,6 +3352,19 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
             return true;
     }
 
+    // The eastern sphere ramp overlaps a walkable lower floor. A direct path to the
+    // tank can repeatedly end beneath the ramp. Rejoin at its foot before climbing.
+    if (!party.Human && bot != tank && bot->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM &&
+        (state.Control == Mode::Active || state.Control == Mode::Blocked) && Available(bot) && VoluntaryGround(bot) &&
+        ai->CanMove() && bot->GetPositionZ() < 0.0f && bot->GetPositionZ() > -5.0f &&
+        bot->GetExactDist(633.0f, -751.0f, -3.5f) < 19.0f && tank->GetExactDist(640.0f, -744.0f, 11.0f) < 15.0f &&
+        tank->GetPositionZ() > 5.0f && !bot->IsWithinLOSInMap(tank))
+    {
+        Position const foot(623.0f, -765.0f, -1.6f);
+        if (TryPath(bot, bot->GetExactDist(foot) > 4.5f ? foot : Position(628.0f, -756.0f, 3.1f)))
+            return true;
+    }
+
     // One owner per local recovery. Hold a checked spline through arrival and keep the tank as the anchor.
     bool const bend = tank->GetMapId() == MAP_PIT_OF_SARON && tank->GetExactDist(860.0f, 58.0f, 517.0f) < 17.0f;
     bool const ledge = tank->GetMapId() == MAP_DRAK_THARON_KEEP &&
