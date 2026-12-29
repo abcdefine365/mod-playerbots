@@ -23,7 +23,8 @@ enum class Step : std::uint8_t
     Retreat,
     Anchor,
     Rear,
-    Lane
+    Lane,
+    Rejoin
 };
 
 struct State
@@ -69,6 +70,17 @@ constexpr bool SafeApproach(float start, float finish, float radius)
 {
     return finish >= radius + 2.0f || finish >= start;
 }
+
+constexpr bool LeaveShelter(unsigned stacks, bool visible, float distance, bool hasVictim)
+{
+    return !stacks && !hasVictim && distance <= 80.0f && (!visible || distance > 32.0f);
+}
+
+static_assert(LeaveShelter(0, false, 20.0f, false));
+static_assert(LeaveShelter(0, true, 65.0f, false));
+static_assert(!LeaveShelter(1, false, 20.0f, false));
+static_assert(!LeaveShelter(0, false, 20.0f, true));
+static_assert(!LeaveShelter(0, true, 20.0f, false));
 
 constexpr bool KeepAnchor(unsigned threats, unsigned facing, bool stable)
 {

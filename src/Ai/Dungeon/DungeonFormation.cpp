@@ -172,6 +172,33 @@ bool Cover(Player* bot, State& state, Player* tank, GroupView party)
     return false;
 }
 
+// A boulder can hide the next forge after Garfrost jumps. A player without a
+// visible victim may already be in the non-combat engine while still in combat.
+bool RejoinForge(Player* bot, State& state, Unit* anchor, GroupView party)
+{
+    float const gap = bot->GetExactDist(anchor);
+    if (gap > 80.0f || gap < 4.0f || std::abs(bot->GetPositionZ() - anchor->GetPositionZ()) > 8.0f)
+        return false;
+
+    LocalStep step(bot, state, party);
+    float const angle = bot->GetAngle(anchor);
+    // Prefer sight in a single leg. Allow a shorter approach around a wide rock
+    // only when the endpoint is closer, so blind side steps cannot oscillate.
+    for (bool sight : {true, false})
+        for (float width : {8.0f, 4.0f})
+            for (float turn : {0.0f, 0.7f, -0.7f, 1.35f, -1.35f, 1.8f, -1.8f})
+            {
+                Position const p = Offset(bot, bot, angle + turn, width);
+                float const next = anchor->GetExactDist(p);
+                if (next < 4.0f || next > gap + 3.0f || (gap > 32.0f && next > gap - 2.0f) ||
+                    (!sight && next > gap - 1.0f) || Sight(anchor, p) != sight)
+                    continue;
+                if (step.Move(Step::Rejoin, p))
+                    return true;
+            }
+    return false;
+}
+
 bool Anchor(Player* tank, State& state, Unit* target, Player* healer, GroupView party)
 {
     if (target->GetVictim() != tank || target->isMoving() || !tank->IsWithinMeleeRange(target) ||
@@ -324,7 +351,7 @@ bool Adjust(PlayerbotAI* ai, State& state, Player* tank, Player* healer, GroupVi
         bot->GetMapId() == 650 || tank->GetVehicle() || tank->GetTransport())
         return false;
     uint32 const now = getMSTime();
-    if (state.Moved && getMSTimeDiff(state.Moved, now) < (bot == healer ? 1800u : 6500u))
+    if (state.Moved && getMSTimeDiff(state.Moved, now) < (bot == healer || state.Last == Step::Rejoin ? 1800u : 6500u))
         return false;
     Unit* target = tank->GetVictim();
     if (!target || !target->IsCreature() || !target->IsAlive() || !target->IsInCombat() ||
@@ -336,7 +363,18 @@ bool Adjust(PlayerbotAI* ai, State& state, Player* tank, Player* healer, GroupVi
         (shape == Shape::Flank && bot->GetAuraCount(48095) >= 2))
         return false;
     if (bot == healer)
-        return Cover(bot, state, tank, party);
+    {
+        if (Cover(bot, state, tank, party))
+            return true;
+        return shape == Shape::Shelter && !bot->IsWithinLOSInMap(tank) && RejoinForge(bot, state, tank, party);
+    }
+    if (shape == Shape::Shelter && bot != tank && target->GetVictim() == tank && bot->getAttackers().empty())
+    {
+        unsigned const stacks = std::max(bot->GetAuraCount(70336), bot->GetAuraCount(68786));
+        return LeaveShelter(stacks, bot->IsWithinLOSInMap(target), bot->GetExactDist(target),
+                            bot->GetVictim() != nullptr) &&
+               RejoinForge(bot, state, target, party);
+    }
     if (bot == tank && (shape == Shape::Pack || shape == Shape::Front))
         return Anchor(bot, state, target, healer, party);
     if (bot == tank || shape == Shape::Shelter || target->GetVictim() != tank || !bot->getAttackers().empty() ||
