@@ -1739,14 +1739,8 @@ static bool StepAroundBoulder(Player* bot, WorldObject* body)
     return false;
 }
 
-// A released player is outside the instance but the corpse remains a valid spell target.
-static void ReviveAtCorpse(Player* bot, State& state, uint32 now)
+static SpellInfo const* ResurrectionSpell(Player* bot)
 {
-    if (!Available(bot) || !bot->IsStandState() || bot->isMoving() ||
-        getMSTimeDiff(state.NextCheck, now) < 2 * IN_MILLISECONDS)
-        return;
-
-    state.NextCheck = now;
     SpellInfo const* spell = nullptr;
     for (uint32 id : {2006u, 7328u, 2008u, 50769u})
         if (bot->HasSpell(id))
@@ -1755,9 +1749,23 @@ static void ReviveAtCorpse(Player* bot, State& state, uint32 now)
             break;
         }
     if (!spell)
-        return;
+        return nullptr;
     while (spell->GetNextRankSpell() && bot->HasSpell(spell->GetNextRankSpell()->Id))
         spell = spell->GetNextRankSpell();
+    return spell;
+}
+
+// A released player is outside the instance but the corpse remains a valid spell target.
+static void ReviveAtCorpse(Player* bot, State& state, uint32 now)
+{
+    if (!Available(bot) || !bot->IsStandState() || bot->isMoving() ||
+        getMSTimeDiff(state.NextCheck, now) < 2 * IN_MILLISECONDS)
+        return;
+
+    state.NextCheck = now;
+    SpellInfo const* spell = ResurrectionSpell(bot);
+    if (!spell)
+        return;
 
     Map* map = bot->GetMap();
     Player* healer = nullptr;
@@ -1917,8 +1925,11 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
         Unit* victim = bot->GetVictim();
         // A follower can retain an auto-attack on an idle creature after the party has moved on.
         // Never interrupt an active fight, a tank pull or a target still in melee reach.
-        bool const engaged =
-            victim && (PlayerbotAI::IsTank(bot) || victim->IsInCombat() || bot->IsWithinMeleeRange(victim));
+        bool const idlePrisoner = victim && bot->GetMapId() == MAP_VIOLET_HOLD && PlayerbotAI::IsHeal(bot) &&
+                                  victim->IsCreature() && victim->IsFullHealth() && !victim->IsInCombat() &&
+                                  !victim->GetVictim();
+        bool const engaged = victim && (PlayerbotAI::IsTank(bot) || victim->IsInCombat() ||
+                                        (!idlePrisoner && bot->IsWithinMeleeRange(victim)));
         if (!local.Return.Group || local.Request || engaged || !bot->getAttackers().empty() || !Available(bot) ||
             ai->HasGameClientMaster())
         {
@@ -1954,6 +1965,12 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
         if (victim)
         {
             PlayerbotAI* driver = GET_PLAYERBOT_AI(quiet.Leader);
+            // A healer can acquire an idle prisoner while its party is waiting at a body.
+            bool const needsRevival = idlePrisoner && bot == quiet.Healer &&
+                                      std::any_of(quiet.Members.begin(), quiet.Members.end(), [](Player* member)
+                                                  { return member->getDeathState() == DeathState::Corpse; });
+            if (idlePrisoner && !needsRevival && bot->IsWithinMeleeRange(victim))
+                return false;
             // A healer can see an idle creature around the corner long after losing the tank.
             bool const separatedHealer = bot == quiet.Healer &&
                                          (bot->GetMapId() == Keep || bot->GetMapId() == MAP_UTGARDE_PINNACLE ||
@@ -1985,8 +2002,8 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
                      [bot](Player* member) { return member == bot || DungeonMount::Riding(member); })));
             if (!driver || bot == quiet.Leader || !Current(Progress(driver), quiet) ||
                 (!strandedHealer && Progress(driver).Request) ||
-                (!strandedHealer && !separatedHealer && !idleWinder && !idleCullingTarget && !idleSorceress &&
-                 !waitingToBoard && bot->IsWithinLOSInMap(victim) &&
+                (!needsRevival && !strandedHealer && !separatedHealer && !idleWinder && !idleCullingTarget &&
+                 !idleSorceress && !waitingToBoard && bot->IsWithinLOSInMap(victim) &&
                  (bot->GetExactDist(quiet.Leader) <= 35.0f || bot->IsWithinLOSInMap(quiet.Leader))) ||
                 Progress(driver).Control != Mode::Active)
                 return false;
@@ -2180,9 +2197,11 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
         if (bot == tank)
             CancelOrder(ai, state);
 
-        // A dead party member can still be inside the Pit while the healer has fled beyond cast range.
-        if (bot == tank && !party.Human && state.Control == Mode::Active && bot->GetMapId() == MAP_PIT_OF_SARON &&
-            bot->HasSpell(7328) && Available(bot) && !bot->isMoving() && party.Healer->IsAlive() &&
+        // Let a nearby paladin cover a body if the healer moved out of range during the last fight.
+        bool const prison = bot->GetMapId() == MAP_VIOLET_HOLD;
+        if (bot == tank && !party.Human && state.Control == Mode::Active &&
+            (bot->GetMapId() == MAP_PIT_OF_SARON || prison) && bot->HasSpell(7328) && Available(bot) &&
+            !bot->isMoving() && party.Healer->IsAlive() &&
             getMSTimeDiff(state.NextCheck, getMSTime()) >= 2 * IN_MILLISECONDS)
         {
             state.NextCheck = getMSTime();
@@ -2195,7 +2214,6 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
 
         // Garfrost's boulders and the prison stairs can hide a body from the class AI.
         // Let a paladin tank take over when the healer is the one waiting for a resurrection.
-        bool const prison = bot->GetMapId() == MAP_VIOLET_HOLD;
         bool const rescued = bot->GetMapId() == MAP_HALLS_OF_REFLECTION && bot->GetInstanceScript() &&
                              bot->GetInstanceScript()->GetBossState(2) == DONE;
         bool const canAssist =
@@ -2208,9 +2226,29 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
         {
             for (Player* member : party.Members)
             {
-                if (member->getDeathState() != DeathState::Corpse || member->isResurrectRequested() ||
-                    bot->GetExactDist(member) > (rescued ? 600.0f : 24.0f) || bot->GetExactDist(member) < 2.0f ||
-                    std::abs(bot->GetPositionZ() - member->GetPositionZ()) > (rescued ? 80.0f : prison ? 6.0f : 3.0f) ||
+                if (member->getDeathState() != DeathState::Corpse || member->isResurrectRequested())
+                    continue;
+                if (prison && bot == party.Healer && VoluntaryGround(bot))
+                {
+                    if (!bot->IsWithinDistInMap(member, 24.0f))
+                        return Walk(bot, member->GetPosition());
+                    if (bot->IsWithinLOSInMap(member) && !bot->isMoving())
+                    {
+                        uint32 const now = getMSTime();
+                        uint32& last = Progress(ai).NextCheck;
+                        if (getMSTimeDiff(last, now) >= 2 * IN_MILLISECONDS)
+                        {
+                            last = now;
+                            SpellInfo const* spell = ResurrectionSpell(bot);
+                            if (spell && ai->CastSpell(spell->Id, member))
+                                return true;
+                        }
+                    }
+                }
+                if (bot->GetExactDist(member) > (rescued ? 600.0f : 24.0f) || bot->GetExactDist(member) < 2.0f ||
+                    std::abs(bot->GetPositionZ() - member->GetPositionZ()) > (rescued  ? 80.0f
+                                                                              : prison ? 6.0f
+                                                                                       : 3.0f) ||
                     ((!rescued || bot->GetExactDist(member) < 24.0f) &&
                      bot->IsWithinLOS(member->GetPositionX(), member->GetPositionY(), member->GetPositionZ())))
                     continue;
