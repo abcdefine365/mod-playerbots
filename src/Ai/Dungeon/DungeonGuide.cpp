@@ -2019,6 +2019,19 @@ bool Update(PlayerbotAI* ai)
     if ((state.Control == Mode::Active || state.Control == Mode::Blocked) && DungeonKeys::RecoverLanding(bot))
         return true;
 
+    // Readiness gates the next pull. A credited final boss needs no further rally, even when
+    // the group finished spread out in an arena without ordinary pathfinding.
+    if (bot == tank && state.Control == Mode::Active && !state.Request)
+    {
+        auto const route = Route(tank);
+        if (!route.empty() && state.Step + 1 == route.size() && route.back().Boss && Done(tank, route.back()))
+        {
+            ++state.Step;
+            state.Attempts = 0;
+            state.BossWait = false;
+        }
+    }
+
     // A cleared corridor can initially lead away from the party. Only compare with the tank
     // here for a local sight problem. Long returns keep their own objective until the last leg.
     bool const nearby = bot != tank && tank->IsWithinDistInMap(bot, GatherRadius);
