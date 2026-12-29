@@ -1238,6 +1238,23 @@ bool OnGundrakStairs(Player* player)
 
 bool OnGundrakBridge(Player* player) { return player && player->GetMapId() == MAP_GUNDRAK && OnBridge(player); }
 
+// Starfall keeps selecting targets as the caster moves off the deck. Include both approaches,
+// but leave the altar wings and the final room available for ordinary area damage.
+constexpr bool NearDeck(float x, float y, float z)
+{
+    return x > BridgeEntry - 36.0f && x < BridgeExit + 40.0f && y > BridgeY - 15.0f && y < BridgeY + 15.0f &&
+           z > 116.0f && z < 135.0f;
+}
+
+static_assert(NearDeck(1778.4f, 743.6f, 119.1f) && NearDeck(1831.0f, 743.6f, 126.7f));
+static_assert(!NearDeck(1775.3f, 679.7f, 129.2f) && !NearDeck(1856.9f, 744.7f, 136.1f));
+
+bool NearGundrakDeck(Player const* player)
+{
+    return player && player->GetMapId() == MAP_GUNDRAK &&
+           NearDeck(player->GetPositionX(), player->GetPositionY(), player->GetPositionZ());
+}
+
 bool WalkBridgeDeck(Player* player, float targetX)
 {
     if (!OnGundrakBridge(player) || !BridgeOpen(player) || player->IsRooted() || player->IsFalling())

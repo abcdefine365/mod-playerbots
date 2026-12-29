@@ -8,6 +8,7 @@
 
 #include "AoeValues.h"
 #include "DungeonGuide.h"
+#include "DungeonKeys.h"
 #include "Event.h"
 #include "Playerbots.h"
 #include "ServerFacade.h"
@@ -157,7 +158,8 @@ bool CastTyphoonAction::isUseful()
 
 bool CastStarfallAction::isUseful()
 {
-    if (!CastSpellAction::isUseful())
+    // A later tick can pull underwater Frenzies that were hidden when the cast started.
+    if (DungeonKeys::NearGundrakDeck(bot) || !CastSpellAction::isUseful())
         return false;
 
     // Avoid breaking CC
