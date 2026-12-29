@@ -1782,6 +1782,21 @@ static SpellInfo const* ResurrectionSpell(Player* bot)
     return spell;
 }
 
+// The core rejects ordinary resurrection on a mount, even at melee distance.
+static bool ReadyToRevive(Player* bot)
+{
+    if (bot->GetInstanceScript() && bot->GetInstanceScript()->IsEncounterInProgress())
+        return false;
+    if (!bot->IsMounted())
+        return true;
+    if (!VoluntaryGround(bot))
+        return false;
+
+    WorldPacket cancel(CMSG_CANCEL_MOUNT_AURA);
+    bot->GetSession()->HandleCancelMountAuraOpcode(cancel);
+    return !bot->IsMounted();
+}
+
 // A released player is outside the instance but the corpse remains a valid spell target.
 static void ReviveAtCorpse(Player* bot, State& state, uint32 now)
 {
@@ -1821,6 +1836,8 @@ static void ReviveAtCorpse(Player* bot, State& state, uint32 now)
             continue;
         }
 
+        if (!ReadyToRevive(bot))
+            return;
         SpellCastTargets targets;
         targets.SetCorpseTarget(body);
         if (bot->CastSpell(targets, spell, nullptr, TRIGGERED_NONE) == SPELL_CAST_OK)
@@ -1875,8 +1892,10 @@ static bool RevivePartyMember(PlayerbotAI* ai, Party const& party)
         return false;
 
     SpellInfo const* spell = ResurrectionSpell(bot);
-    if (!spell || (bot->GetMapId() == MAP_HALLS_OF_REFLECTION && bot->GetInstanceScript() &&
-                   bot->GetInstanceScript()->GetBossState(2) == IN_PROGRESS))
+    InstanceScript* instance = bot->GetInstanceScript();
+    if (!spell || (instance && (instance->IsEncounterInProgress() ||
+                                (bot->GetMapId() == MAP_HALLS_OF_REFLECTION &&
+                                 instance->GetBossState(HallsOfReflection::LichKing) == IN_PROGRESS))))
         return false;
 
     Player* approach = nullptr;
@@ -1893,6 +1912,8 @@ static bool RevivePartyMember(PlayerbotAI* ai, Party const& party)
             if (!bot->isMoving() && getMSTimeDiff(last, now) >= 2 * IN_MILLISECONDS)
             {
                 last = now;
+                if (!ReadyToRevive(bot))
+                    return false;
                 SpellCastResult const result = bot->CastSpell(member, spell, TRIGGERED_NONE);
                 if (result == SPELL_CAST_OK)
                 {
