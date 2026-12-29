@@ -53,8 +53,12 @@ struct State
     uint32 LastRetreat = 0;
     ReturnRoute Return;
     ObjectGuid Group;
+    ObjectGuid GroupLeader;
+    ObjectGuid Controller;
+    ObjectGuid Healer;
     ObjectGuid Request;
     std::array<ObjectGuid, 5> Roster{};
+    uint32 HumanSlots = 0;
     uint32 Instance = 0;
     uint32 Map = 0;
     uint32 Step = 0;

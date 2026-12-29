@@ -132,6 +132,8 @@ struct Party
 {
     Player* Leader = nullptr;
     Player* Healer = nullptr;
+    ObjectGuid Controller;
+    uint32 HumanSlots = 0;
     std::array<Player*, 5> Members{};
     std::array<ObjectGuid, 5> Roster{};
     bool Human = false;
@@ -153,12 +155,15 @@ bool Inspect(Player* player, Party& party)
             member->GetMap() != player->GetMap() || i >= party.Members.size())
             return false;
 
+        bool const human = IsRealPlayer(member) || IsSelfBot(member);
+        if (human)
+            party.HumanSlots |= 1u << i;
         party.Roster[i] = slot.guid;
         party.Members[i++] = member;
         Duties const assigned{(slot.roles & lfg::PLAYER_ROLE_TANK) != 0, (slot.roles & lfg::PLAYER_ROLE_HEALER) != 0};
         Duties const inferred = queued ? Duties{} : Duties{PlayerbotAI::IsTank(member), PlayerbotAI::IsHeal(member)};
         Duties const duties = ResolveDuties(queued, assigned, inferred);
-        composition.Add(duties, IsRealPlayer(member) || IsSelfBot(member));
+        composition.Add(duties, human);
         if (duties.Tank)
             party.Leader = member;
         if (duties.Healer)
@@ -168,17 +173,15 @@ bool Inspect(Player* player, Party& party)
     if (!composition.Valid())
         return false;
 
-    // Keep the controller first so a master change invalidates the previous player's consent.
+    // Keep movement history in roster order. Authority can change without a slot moving.
     PlayerbotAI* driver = GET_PLAYERBOT_AI(party.Leader);
     bool const controlled = driver && driver->HasGameClientMaster();
     party.Human = composition.NeedsConsent(controlled);
     if (controlled)
     {
-        auto owner = std::find(party.Roster.begin(), party.Roster.end(), driver->GetMaster()->GetGUID());
-        if (owner == party.Roster.end())
+        party.Controller = driver->GetMaster()->GetGUID();
+        if (std::find(party.Roster.begin(), party.Roster.end(), party.Controller) == party.Roster.end())
             return false;
-
-        std::iter_swap(owner, party.Roster.begin());
     }
     return true;
 }
@@ -195,6 +198,10 @@ void Reset(State& state, Party const& party)
         state.RouteVariant = routeVariant;
     }
     state.Group = tank->GetGroup()->GetGUID();
+    state.GroupLeader = tank->GetGroup()->GetLeaderGUID();
+    state.Controller = party.Controller;
+    state.Healer = party.Healer->GetGUID();
+    state.HumanSlots = party.HumanSlots;
     state.Instance = tank->GetInstanceId();
     state.Map = tank->GetMapId();
     state.Roster = party.Roster;
@@ -206,7 +213,9 @@ bool Current(State const& state, Party const& party)
 {
     Player* tank = party.Leader;
     return state.Group == tank->GetGroup()->GetGUID() && state.Instance == tank->GetInstanceId() &&
-           state.Map == tank->GetMapId() && state.Roster == party.Roster && state.Human == party.Human;
+           state.Map == tank->GetMapId() && state.Roster == party.Roster && state.Human == party.Human &&
+           state.GroupLeader == tank->GetGroup()->GetLeaderGUID() && state.Controller == party.Controller &&
+           state.Healer == party.Healer->GetGUID() && state.HumanSlots == party.HumanSlots;
 }
 
 bool Available(Player* player)
@@ -1500,7 +1509,10 @@ bool Command(PlayerbotAI* ai, Player* owner, std::string const& text)
         return false;
 
     if (!Current(state, party))
+    {
+        CancelOrder(ai, state);
         Reset(state, party);
+    }
 
     if (text == "guide ready")
     {
@@ -1619,8 +1631,15 @@ static void ReviveAtCorpse(Player* bot, State& state, uint32 now)
 bool Update(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
-    if (Route(bot).empty() || IsSelfBot(bot))
+    if (Route(bot).empty())
         return false;
+
+    if (IsSelfBot(bot))
+    {
+        if (Progress(ai).Group)
+            Progress(ai) = {};
+        return false;
+    }
 
     if (!bot->IsAlive())
     {
@@ -1842,7 +1861,10 @@ bool Update(PlayerbotAI* ai)
 
     State& state = Progress(driver);
     if (!Current(state, party))
+    {
+        CancelOrder(driver, state);
         Reset(state, party);
+    }
 
     ReturnRoute& recovery = Progress(ai).Return;
     if (!party.Human && (state.Control == Mode::Active || state.Control == Mode::Blocked))
