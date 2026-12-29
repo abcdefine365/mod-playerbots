@@ -14,6 +14,7 @@
 #include "Map.h"
 #include "Playerbots.h"
 #include "PoSTriggers.h"
+#include "Spell.h"
 #include "SpellAuras.h"
 #include "ThreatHelpers.h"
 
@@ -38,15 +39,16 @@ bool IckAndKrickAction::Execute(Event /*event*/)
         }
     }
 
-    bool pursuit = bot->HasAura(SPELL_PURSUIT) || (!PlayerbotAI::IsTank(bot) && boss->HasUnitState(UNIT_STATE_CASTING) && boss->FindCurrentSpellBySpellId(SPELL_PURSUIT));
+    Spell* mark = boss->FindCurrentSpellBySpellId(SPELL_PURSUIT);
+    bool const pursuit = bot->HasAura(SPELL_PURSUIT) || (mark && mark->m_targets.GetUnitTarget() == bot);
     bool poisonNova = boss->HasUnitState(UNIT_STATE_CASTING) && (boss->FindCurrentSpellBySpellId(SPELL_POISON_NOVA_POS) || boss->FindCurrentSpellBySpellId(SPELL_POISON_NOVA_POS_HC));
     bool explosiveBarrage = orb || (boss->HasUnitState(UNIT_STATE_CASTING) && (boss->FindCurrentSpellBySpellId(SPELL_EXPLOSIVE_BARRAGE_ICK) || boss->FindCurrentSpellBySpellId(SPELL_EXPLOSIVE_BARRAGE_KRICK)));
     bool isTank = PlayerbotAI::IsTank(bot);
 
-    if (pursuit && Pursuit(pursuit, boss))
+    if (poisonNova && PoisonNova(poisonNova, boss))
         return true;
 
-    if (poisonNova && PoisonNova(poisonNova, boss))
+    if (pursuit && Pursuit(pursuit, boss))
         return true;
 
     if (explosiveBarrage && ExplosiveBarrage(boss))
@@ -57,7 +59,7 @@ bool IckAndKrickAction::Execute(Event /*event*/)
             if (Aura* waste = bot->GetAura(spell))
                 return LeavePool(boss, waste);
 
-    if (isTank && !pursuit && !poisonNova && !explosiveBarrage)
+    if (isTank && boss->GetVictim() == bot && !mark && !pursuit && !poisonNova && !explosiveBarrage)
     {
         if (TankPosition(boss))
             return true;
@@ -99,60 +101,53 @@ bool IckAndKrickAction::TankPosition(Unit* boss)
 
 bool IckAndKrickAction::Pursuit(bool pursuit, Unit* boss)
 {
-    if (!pursuit || PlayerbotAI::IsTank(bot))
+    if (!pursuit || !botAI->CanMove() || bot->IsFalling() || bot->GetExactDist2d(boss) >= 20.0f ||
+        botAI->HasStrategy("stay", BOT_STATE_COMBAT))
         return false;
 
-    // Get the tank position as a reference point
-    Position tankPosition = ICKANDKRICK_TANK_POSITION;
-
-    float distanceToBoss = bot->GetExactDist2d(boss);
-
-    // If boss is close, move in a circular pattern
-    if (distanceToBoss < 20.0f)
+    // Prefer open ground away from the chase. Do not kite through a nearby ally or a waste pool.
+    uint32 const waste = bot->GetMap()->IsHeroic() ? SPELL_KRICK_WASTE_HC : SPELL_KRICK_WASTE;
+    auto const pools = EncounterHelpers::GetDynamicObjectPositions(bot, 32.0f, waste);
+    auto const party = botAI->GetAllPlayersInGroup();
+    float const bearing = boss->GetAngle(bot);
+    float const radius = bot->GetExactDist2d(&ICKANDKRICK_TANK_POSITION);
+    for (float turn : {0.0f, 0.7f, -0.7f, 1.2f, -1.2f, 1.6f, -1.6f})
     {
-        float x = bot->GetPositionX();
-        float y = bot->GetPositionY();
-
-        float dx = x - tankPosition.GetPositionX();
-        float dy = y - tankPosition.GetPositionY();
-
-        float distance = std::sqrt(dx * dx + dy * dy);
-        if (distance > 0)
+        float const x = bot->GetPositionX(), y = bot->GetPositionY(), z = bot->GetPositionZ();
+        float dx = x + 11.0f * std::cos(bearing + turn), dy = y + 11.0f * std::sin(bearing + turn), dz = z;
+        if (!bot->GetMap()->CheckCollisionAndGetValidCoords(bot, x, y, z, dx, dy, dz) || std::abs(dz - z) > 3.0f ||
+            boss->GetExactDist2d(dx, dy) < bot->GetExactDist2d(boss) + 1.0f ||
+            ICKANDKRICK_TANK_POSITION.GetExactDist2d(dx, dy) > std::max(29.0f, radius))
+            continue;
+        bool clear = true;
+        for (float fraction : {0.25f, 0.5f, 0.75f, 1.0f})
         {
-            dx /= distance;
-            dy /= distance;
+            float const px = x + fraction * (dx - x), py = y + fraction * (dy - y);
+            for (auto const& pool : pools)
+                if (pool.GetExactDist2d(px, py) < std::min(5.0f, pool.GetExactDist2d(x, y)))
+                    clear = false;
+            for (Player* ally : party)
+                if (ally && ally != bot && ally->IsAlive() && ally->IsInMap(bot) &&
+                    ally->GetExactDist2d(px, py) < std::min(3.0f, ally->GetExactDist2d(bot)))
+                    clear = false;
         }
-
-        // Rotate the vector by 90 degrees to create circular movement
-        // (x,y) rotated 90 degrees becomes (-y,x)
-        float rotatedX = -dy;
-        float rotatedY = dx;
-
-        // Create a target position along the circular path
-        // We want to maintain a specific radius from the tank
-        float targetRadius = 20.0f;  // 20 feet radius circle around tank
-
-        Position targetPos;
-        targetPos.Relocate(tankPosition.GetPositionX() + rotatedX * targetRadius,
-                           tankPosition.GetPositionY() + rotatedY * targetRadius, bot->GetPositionZ());
-
+        if (!clear)
+            continue;
         EncounterHelpers::StandDown(botAI);
-        return MoveTo(bot->GetMapId(), targetPos.GetPositionX(), targetPos.GetPositionY(), bot->GetPositionZ(),
-                      false, false, false, false, MovementPriority::MOVEMENT_COMBAT);
-
+        if (MoveTo(bot->GetMapId(), dx, dy, dz, false, false, false, false, MovementPriority::MOVEMENT_COMBAT))
+            return true;
     }
-
     return false;
 }
 
 bool IckAndKrickAction::PoisonNova(bool poisonNova, Unit* boss)
 {
-    if (bot->GetExactDist2d(boss) < 20.0f && poisonNova)
-        return MoveAway(boss, 11.0f);
-    else if (poisonNova)
+    if (!poisonNova)
+        return false;
+    float const distance = bot->GetExactDist2d(boss);
+    if (distance >= 21.0f)
         return true;
-
-    return false;
+    return botAI->CanMove() && !bot->IsFalling() && MoveAway(boss, 21.0f - distance);
 }
 
 bool IckAndKrickAction::ExplosiveBarrage(Unit* boss)

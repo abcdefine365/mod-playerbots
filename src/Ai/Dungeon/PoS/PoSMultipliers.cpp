@@ -24,7 +24,7 @@ float IckAndKrickMultiplier::GetValue(Action* action)
     if (boss->HasUnitState(UNIT_STATE_CASTING) && (boss->FindCurrentSpellBySpellId(SPELL_POISON_NOVA_POS) || boss->FindCurrentSpellBySpellId(SPELL_POISON_NOVA_POS_HC)) && bot->GetExactDist2d(boss) < 20.0f)
         return 0.0f;  // Cancel all other actions when we need to handle Poison Nova
 
-    if (bot->GetExactDist2d(boss) < 15.0f && bot->HasAura(SPELL_PURSUIT) && !PlayerbotAI::IsTank(bot))
+    if (bot->GetExactDist2d(boss) < 15.0f && bot->HasAura(SPELL_PURSUIT))
         return 0.0f;  // Cancel all other actions when we need to handle Pursuit
 
     if (!PlayerbotAI::IsHeal(bot) && boss->HasUnitState(UNIT_STATE_CASTING) && (boss->FindCurrentSpellBySpellId(SPELL_EXPLOSIVE_BARRAGE_ICK) || boss->FindCurrentSpellBySpellId(SPELL_EXPLOSIVE_BARRAGE_KRICK)))
