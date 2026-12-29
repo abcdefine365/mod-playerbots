@@ -467,7 +467,7 @@ bool Eligible(Player* tank, Unit* unit)
            tank->IsWithinLOSInMap(unit);
 }
 
-Unit* Target(Player* tank, Position const& next)
+Unit* Target(Player* tank, Position const& next, bool autonomous)
 {
     std::list<Unit*> units;
     Acore::AnyUnfriendlyUnitInObjectRangeCheck check(tank, tank, SearchRange);
@@ -480,11 +480,17 @@ Unit* Target(Player* tank, Position const& next)
         if (!Eligible(tank, unit))
             continue;
 
-        // Leave the streams from the three doors to Hadronox. Chasing each wave
-        // pulls the party away from the crusher packs and into the next spawn.
-        if (tank->GetMapId() == MAP_AZJOL_NERUB && unit->EntryEquals(29062, 29063, 29064) &&
-            (!unit->GetVictim() || !unit->GetVictim()->IsControlledByPlayer()))
-            continue;
+        if (tank->GetMapId() == MAP_AZJOL_NERUB)
+        {
+            // Both upper doors and the lower ramp send waves to Hadronox.
+            Unit* victim = unit->GetVictim();
+            if (LeaveDoorWave(unit->GetEntry(), victim && victim->IsControlledByPlayer()))
+                continue;
+            // A reset can put the first pack behind the party. Keep the usual sight and range gates.
+            if (autonomous && unit->GetEntry() == 28922 && !unit->IsInCombat() && tank->GetInstanceScript() &&
+                tank->GetInstanceScript()->GetBossState(1) == NOT_STARTED)
+                return unit;
+        }
 
         // A Plagueborn Horror can wander fifteen yards behind the current waypoint.
         bool const horror = tank->GetMapId() == MAP_PIT_OF_SARON && unit->GetEntry() == 36879;
@@ -1150,13 +1156,26 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
 
     Landmark const& point = route[state.Step];
     Position const next(point.X, point.Y, point.Z);
+    if (point.Boss == 28921 && tank->GetInstanceScript())
+    {
+        EncounterState const phase = tank->GetInstanceScript()->GetBossState(1);
+        bool const restart = RevisitCrusher(state.CrusherEvent, phase == NOT_STARTED, party.Human, state.Step);
+        state.CrusherEvent = phase == IN_PROGRESS;
+        if (restart)
+        {
+            // A fresh first pack starts the event. Return to its approach once per observed reset.
+            CancelOrder(ai, state);
+            --state.Step;
+            return;
+        }
+    }
     bool const waiting = state.PatrolWait != 0;
     bool const hold = DungeonDepths::WaitForPatrol(tank, point, state.PatrolWait);
     if (state.Human && !waiting && state.PatrolWait)
         Notify(ai, "dungeon_guide_patrol", "I will intercept the patrol on this bridge. Use guide pause to wait.");
     if (hold)
         return;
-    Unit* target = Target(tank, next);
+    Unit* target = Target(tank, next, !party.Human);
     if (target && IssuePull(ai, state, target, now))
         return;
 

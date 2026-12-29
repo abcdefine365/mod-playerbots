@@ -9,6 +9,16 @@
 
 namespace DungeonGuide
 {
+constexpr bool LeaveDoorWave(unsigned entry, bool attackingPlayer)
+{
+    return !attackingPlayer && ((entry >= 29062 && entry <= 29064) || (entry >= 29096 && entry <= 29098));
+}
+
+constexpr bool RevisitCrusher(bool observed, bool reset, bool human, unsigned step)
+{
+    return observed && reset && !human && step > 0;
+}
+
 // Drakos' eastern lip extends beyond X=1000. Only include supported ground
 // near the portal landing, never the void or the entrance ring.
 constexpr bool DrakosLip(float x, float y, float z, float floor)

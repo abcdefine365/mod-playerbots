@@ -84,6 +84,7 @@ struct State
     bool Human = false;
     bool Offered = false;
     bool BossWait = false;
+    bool CrusherEvent = false;
 };
 
 class StateValue : public ManualSetValue<State>
