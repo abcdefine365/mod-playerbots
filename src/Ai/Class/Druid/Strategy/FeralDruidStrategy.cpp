@@ -5,6 +5,8 @@
  */
 
 #include "FeralDruidStrategy.h"
+
+#include "AiFactory.h"
 #include "Playerbots.h"
 
 class FeralDruidStrategyActionNodeFactory : public NamedObjectFactory<ActionNode>
@@ -95,7 +97,7 @@ void FeralChargeDruidStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
     Player* bot = botAI->GetBot();
 
-    if (bot->HasSpell(SPELL_CAT_FORM) && !bot->HasAura(AURA_THICK_HIDE))
+    if (bot->HasSpell(SPELL_CAT_FORM) && !AiFactory::HasThickHide(bot))
         triggers.push_back(new TriggerNode(
             "enemy out of melee", { NextAction("feral charge - cat", 29.0f) }));
     else

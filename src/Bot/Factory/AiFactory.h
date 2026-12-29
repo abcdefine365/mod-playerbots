@@ -32,6 +32,7 @@ public:
     static void AddDefaultReactionStrategies(Player* player, PlayerbotAI* const facade, ReactionEngine* reactionEngine);
 
     static uint8 GetPlayerSpecTab(Player* player);
+    static bool HasThickHide(Player const* player);
     static std::map<uint8, uint32> GetPlayerSpecTabs(Player* player);
     static BotRoles GetPlayerRoles(Player* player);
     static std::string GetPlayerSpecName(Player* player);
