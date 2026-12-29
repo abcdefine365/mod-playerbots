@@ -1216,8 +1216,24 @@ bool WalkCrossing(PlayerbotAI* ai, GroundPoint here, Regions::Plan const& plan, 
 bool WalkRoute(PlayerbotAI* ai, State const& state, Position const& goal, Party const* party = nullptr)
 {
     Player* bot = ai->GetBot();
-    if (!GuidesMovement(bot) || !sPlayerbotAIConfig.DungeonRegionNavigation || bot->isMoving() ||
-        bot->GetExactDist(goal) <= StepSize || !bot->GetInstanceScript())
+    bool const carried = bot->GetVehicle() || bot->GetTransport() || bot->IsFlying();
+    bool const forced = bot->IsFalling() || bot->IsGravityDisabled() ||
+                        (!bot->movespline->Finalized() &&
+                         bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE);
+    auto const travel = Regions::SelectTravel(carried, forced, DungeonKeys::OnGundrakBridge(bot),
+                                              bot->GetMapId() == MAP_TRIAL_OF_THE_CHAMPION,
+                                              GuidesMovement(bot) && sPlayerbotAIConfig.DungeonRegionNavigation);
+    if (travel == Regions::Travel::Hold)
+        return true;
+    if (travel == Regions::Travel::Deck)
+    {
+        // A missing or closed bridge must never fall through to a mesh route under the deck.
+        if (!bot->isMoving())
+            DungeonKeys::WalkBridgeDeck(bot, goal.GetPositionX());
+        return true;
+    }
+    if (travel == Regions::Travel::Local || bot->isMoving() || bot->GetExactDist(goal) <= StepSize ||
+        !bot->GetInstanceScript())
         return Walk(bot, goal);
 
     bool const controlled = ai->HasGameClientMaster();

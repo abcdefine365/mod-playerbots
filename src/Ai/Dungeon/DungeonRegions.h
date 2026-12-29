@@ -17,6 +17,25 @@
 
 namespace DungeonGuide::Regions
 {
+enum class Travel
+{
+    Hold,
+    Deck,
+    Local,
+    Regional
+};
+
+constexpr Travel SelectTravel(bool carried, bool forced, bool deck, bool scripted, bool regional)
+{
+    if (carried || forced)
+        return Travel::Hold;
+    if (deck)
+        return Travel::Deck;
+    if (scripted || !regional)
+        return Travel::Local;
+    return Travel::Regional;
+}
+
 struct Crossing
 {
     GroundPoint Point;
