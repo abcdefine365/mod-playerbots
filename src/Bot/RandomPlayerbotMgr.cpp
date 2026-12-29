@@ -1694,6 +1694,13 @@ bool RandomPlayerbotMgr::ProcessBot(Player* bot)
         return false;
     }
 
+    // A solo applicant can still have a pending outdoor update while LFG assembles the party.
+    // Keep the accepted build, location and group intact until the dungeon takes over.
+    lfg::LfgState const state = sLFGMgr->GetState(bot->GetGUID());
+    if (state == lfg::LFG_STATE_ROLECHECK || state == lfg::LFG_STATE_QUEUED || state == lfg::LFG_STATE_PROPOSAL ||
+        (bot->GetGroup() && bot->GetGroup()->isLFGGroup()))
+        return false;
+
     // leave group if leader is rndbot
     Group* group = bot->GetGroup();
     if (group && !group->isLFGGroup() && IsRandomBot(group->GetLeader()))
