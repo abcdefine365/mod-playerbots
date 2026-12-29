@@ -329,7 +329,16 @@ bool TryPath(Player* player, Position const& goal)
     if (GuidesMovement(player) && RedirectLoop(player, goal, {points.back().x, points.back().y, points.back().z}))
         return true;
 
+    uint32 const previous = player->movespline->GetId();
     player->GetMotionMaster()->MoveSplinePath(&points, FORCED_MOVEMENT_RUN);
+    // Escort can recompute a two-point path. Reject a different floor before the first update.
+    if (points.size() == 2 && player->movespline->GetId() != previous && !player->movespline->Finalized() &&
+        player->GetMotionMaster()->GetCurrentMovementGeneratorType() == ESCORT_MOTION_TYPE && !player->GetTransport() &&
+        !player->GetVehicle() && std::abs(player->movespline->FinalDestination().z - points.back().z) > 3.0f)
+    {
+        player->StopMoving();
+        return false;
+    }
     return true;
 }
 
