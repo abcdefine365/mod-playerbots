@@ -44,6 +44,19 @@ struct GroundPoint
 
 constexpr bool LeavesRoute(uint32 map, GroundPoint from, GroundPoint to)
 {
+    if (map == MAP_TRIAL_OF_THE_CHAMPION)
+    {
+        // Match ArenaStep's outer rail. A ranged retreat can otherwise cross it on this
+        // pathfinding-disabled map, leaving the party unable to regroup for the next round.
+        auto radiusSq = [](GroundPoint p)
+        {
+            float const dx = p.X - 748.309f;
+            float const dy = p.Y - 619.448f;
+            return dx * dx + dy * dy;
+        };
+        return radiusSq(to) > 45.0f * 45.0f && radiusSq(to) >= radiusSq(from);
+    }
+
     if (map == MAP_HALLS_OF_LIGHTNING)
         return from.Z < 61.0f && to.Z > 61.0f && to.X > 1066.0f && to.X < 1078.0f &&
                to.Y > -186.0f && to.Y < -165.0f;
@@ -64,6 +77,11 @@ constexpr bool LeavesRoute(uint32 map, GroundPoint from, GroundPoint to)
 constexpr GroundPoint road{864.4f, 59.2f, 518.4f};
 constexpr GroundPoint rock{859.5f, 60.4f, 518.4f};
 constexpr GroundPoint aisle{1065.0f, -184.6f, 56.6f};
+constexpr GroundPoint northRail{740.9f, 664.3f, 412.4f};
+constexpr GroundPoint stands{739.1f, 669.0f, 412.4f};
+static_assert(LeavesRoute(MAP_TRIAL_OF_THE_CHAMPION, northRail, stands));
+static_assert(!LeavesRoute(MAP_TRIAL_OF_THE_CHAMPION, stands, northRail));
+static_assert(!LeavesRoute(MAP_TRIAL_OF_THE_CHAMPION, northRail, {746.0f, 662.0f, 412.4f}));
 static_assert(LeavesRoute(MAP_PIT_OF_SARON, road, rock));
 static_assert(!LeavesRoute(MAP_PIT_OF_SARON, rock, road));
 static_assert(!LeavesRoute(MAP_PIT_OF_SARON, road, {859.2f, 57.3f, 517.2f}));
@@ -1052,13 +1070,14 @@ bool DescendGarfrostBank(Player* player, Position const& goal)
 
 bool UnsafePoint(PlayerbotAI* ai, uint32 map, float x, float y, float z)
 {
-    if (map != MAP_PIT_OF_SARON && map != MAP_HALLS_OF_LIGHTNING)
+    if (map != MAP_PIT_OF_SARON && map != MAP_HALLS_OF_LIGHTNING && map != MAP_TRIAL_OF_THE_CHAMPION)
         return false;
 
     Player* bot = ai->GetBot();
     return bot->GetMapId() == map && !bot->GetVehicle() && !bot->GetTransport() &&
            LeavesRoute(map, {bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}, {x, y, z}) &&
-           DungeonGuide::HasActiveParty(ai);
+           (map == MAP_TRIAL_OF_THE_CHAMPION ? bot->IsInCombat() && !IsSelfBot(bot) && !ai->HasGameClientMaster()
+                                             : DungeonGuide::HasActiveParty(ai));
 }
 
 static bool FinishLanding(Player* player)
