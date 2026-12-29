@@ -36,6 +36,7 @@
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
+#include "HoRData.h"
 #include "InstanceScript.h"
 #include "LFG.h"
 #include "Map.h"
@@ -1839,7 +1840,8 @@ static Player* Reviver(Party const& party, Player* member)
     bool inRange = false;
     for (Player* ally : party.Members)
     {
-        if (!ally->IsAlive() || ally->GetVehicle() || ally->GetTransport() || !ResurrectionSpell(ally))
+        if (!ally->IsAlive() || ally->IsInCombat() || ally->GetVehicle() || ally->GetTransport() ||
+            !ResurrectionSpell(ally))
             continue;
 
         bool const ready = ally->IsWithinDistInMap(member, 29.0f) && ally->IsWithinLOSInMap(member);
@@ -1901,6 +1903,31 @@ static bool RevivePartyMember(PlayerbotAI* ai, Party const& party)
         return true;
     last = now;
     return StepAroundBoulder(bot, approach) || Walk(bot, approach->GetPosition());
+}
+
+// A late attack can leave a party member linked to the invisible pursuer.
+// Do not clear combat or overlook another enemy while a free caster returns.
+static bool OnlyFinishedPursuit(Party const& party)
+{
+    InstanceScript* instance = party.Leader->GetInstanceScript();
+    if (!instance || !instance->IsBossDone(HallsOfReflection::LichKing))
+        return false;
+
+    Creature* pursuer = instance->GetCreature(HallsOfReflection::LichKing);
+    if (!pursuer || pursuer->GetEntry() != HallsOfReflection::PursuerEntry || pursuer->IsVisible())
+        return false;
+
+    for (Player* ally : party.Members)
+    {
+        if (!ally->IsInCombat())
+            continue;
+        auto const& combat = ally->GetCombatManager();
+        auto const& refs = combat.GetPvECombatRefs();
+        if (ally->GetVictim() || !ally->getAttackers().empty() || !combat.GetPvPCombatRefs().empty() ||
+            refs.size() != 1 || refs.begin()->second->GetOther(ally) != pursuer || ally->IsValidAttackTarget(pursuer))
+            return false;
+    }
+    return true;
 }
 
 static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
@@ -2241,6 +2268,12 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
 
     if (fighting)
     {
+        if (bot->GetMapId() == MAP_HALLS_OF_REFLECTION && !party.Human && state.Control == Mode::Active &&
+            std::any_of(party.Members.begin(), party.Members.end(),
+                        [](Player* member) { return !member->IsAlive(); }) &&
+            OnlyFinishedPursuit(party))
+            return RevivePartyMember(ai, party);
+
         if (bot->GetMapId() == MAP_THE_OCULUS && state.Control == Mode::Active && !party.Human &&
             DungeonMount::FinishLanding(ai, true))
             return true;

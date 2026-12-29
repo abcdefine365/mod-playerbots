@@ -15,6 +15,7 @@ namespace HallsOfReflection
 constexpr uint32 MapId = 668;
 constexpr uint32 Marwyn = 1;
 constexpr uint32 LichKing = 2;
+constexpr uint32 PursuerEntry = 36954;
 constexpr uint32 FirstLeader = 18;
 constexpr uint32 EscapeLeader = 22;
 constexpr uint32 IntroComplete = 0;

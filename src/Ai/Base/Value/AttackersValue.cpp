@@ -5,9 +5,12 @@
  */
 
 #include "AttackersValue.h"
+
 #include "CellImpl.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
+#include "HoRData.h"
+#include "InstanceScript.h"
 #include "Playerbots.h"
 #include "ReputationMgr.h"
 #include "ServerFacade.h"
@@ -148,6 +151,12 @@ bool AttackersValue::IsPossibleTarget(Unit* attacker, Player* bot, float /*range
 
     if (attacker->isDead() || attacker->HasSpiritOfRedemptionAura())
         return false;
+
+    // The escape can be complete for several seconds before the outro hides the pursuer.
+    if (attacker->GetEntry() == HallsOfReflection::PursuerEntry && bot->GetMapId() == HallsOfReflection::MapId)
+        if (InstanceScript* instance = bot->GetInstanceScript();
+            instance && instance->IsBossDone(HallsOfReflection::LichKing))
+            return false;
 
     // Flag checks
     if (attacker->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NON_ATTACKABLE_2))
