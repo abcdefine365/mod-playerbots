@@ -101,6 +101,11 @@ constexpr bool SafeRebirth(Duties caster, float health, float mana, float lowest
     return !caster.Tank && !threatened && health >= 50.0f && (!caster.Healer || (lowest >= 65.0f && mana >= 35.0f));
 }
 
+constexpr bool IdleRevivalTarget(bool creature, bool fullHealth, bool inCombat, bool attacking)
+{
+    return creature && fullHealth && !inCombat && !attacking;
+}
+
 struct Composition
 {
     unsigned Members = 0;

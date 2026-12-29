@@ -2724,12 +2724,12 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
         State& local = Progress(ai);
         Unit* victim = bot->GetVictim();
         // A follower can retain an auto-attack on an idle creature after the party has moved on.
-        // Never interrupt an active fight, a tank pull or a target still in melee reach.
-        bool const idlePrisoner = victim && bot->GetMapId() == MAP_VIOLET_HOLD && PlayerbotAI::IsHeal(bot) &&
-                                  victim->IsCreature() && victim->IsFullHealth() && !victim->IsInCombat() &&
-                                  !victim->GetVictim();
+        // Only let a healer drop a melee target to revive after checking the entire party below.
+        bool const idleTarget = victim && PlayerbotAI::IsHeal(bot) && !bot->GetVehicle() && !bot->GetTransport() &&
+                                IdleRevivalTarget(victim->IsCreature(), victim->IsFullHealth(), victim->IsInCombat(),
+                                                  victim->GetVictim() != nullptr);
         bool const engaged = victim && (PlayerbotAI::IsTank(bot) || victim->IsInCombat() ||
-                                        (!idlePrisoner && bot->IsWithinMeleeRange(victim)));
+                                        (!idleTarget && bot->IsWithinMeleeRange(victim)));
         if (!local.Return.Group || local.Request || engaged || !bot->getAttackers().empty() || !Available(bot) ||
             ai->HasGameClientMaster())
         {
@@ -2765,11 +2765,16 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
         if (victim)
         {
             PlayerbotAI* driver = GET_PLAYERBOT_AI(quiet.Leader);
-            // A healer can acquire an idle prisoner while its party is waiting at a body.
-            bool const needsRevival = idlePrisoner && bot == quiet.Healer &&
-                                      std::any_of(quiet.Members.begin(), quiet.Members.end(), [](Player* member)
-                                                  { return member->getDeathState() == DeathState::Corpse; });
-            if (idlePrisoner && !needsRevival && bot->IsWithinMeleeRange(victim))
+            // A healer close to the tank can still be the only caster able to reach a body.
+            bool const needsRevival = idleTarget && bot == quiet.Healer &&
+                                      std::any_of(quiet.Members.begin(), quiet.Members.end(),
+                                                  [](Player* member)
+                                                  {
+                                                      return member->getDeathState() == DeathState::Corpse &&
+                                                             !member->isResurrectRequested() &&
+                                                             !member->HasPreventResurectionAura();
+                                                  });
+            if (idleTarget && !needsRevival && bot->IsWithinMeleeRange(victim))
                 return false;
             // A healer can see an idle creature around the corner long after losing the tank.
             bool const separatedHealer = bot == quiet.Healer &&
