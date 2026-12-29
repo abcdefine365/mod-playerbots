@@ -257,7 +257,7 @@ GroundPoint Ground(Position const& point) { return {point.GetPositionX(), point.
 bool RedirectLoop(Player* player, Position const& goal, GroundPoint end);
 bool BodyFits(Player* bot, Position const& point);
 
-bool TryPath(Player* player, Position const& goal)
+bool TryPath(Player* player, Position const& goal, bool crossing = false)
 {
     if (player->isMoving())
         return true;
@@ -311,7 +311,8 @@ bool TryPath(Player* player, Position const& goal)
         {
             return player->GetMap()->isInLineOfSight(
                 a.x, a.y, a.z + height, b.x, b.y, b.z + height, player->GetPhaseMask(),
-                rock ? LINEOFSIGHT_ALL_CHECKS : LINEOFSIGHT_CHECK_GOBJECT_ALL, VMAP::ModelIgnoreFlags::Nothing);
+                rock || crossing ? LINEOFSIGHT_ALL_CHECKS : LINEOFSIGHT_CHECK_GOBJECT_ALL,
+                VMAP::ModelIgnoreFlags::Nothing);
         };
         if (!clear(1.5f) || (player->GetMap()->IsNonRaidDungeon() && !clear(player->GetCollisionHeight())))
         {
@@ -334,7 +335,11 @@ bool TryPath(Player* player, Position const& goal)
     auto const& end = points.back();
     bool const raised = end.z > goal.GetPositionZ() + 1.5f && end.z > player->GetPositionZ() + 1.5f &&
                         goal.GetExactDist2d(end.x, end.y) < 1.0f;
-    if ((rock || raised) && !BodyFits(player, Position(end.x, end.y, end.z)))
+    if (crossing && !SupportedLeg(Ground(player->GetPosition()), {end.x, end.y, end.z}, Ground(goal),
+                                  player->GetMapHeight(end.x, end.y, end.z + 1.5f, true, 4.0f),
+                                  path.GetPathType() == PATHFIND_INCOMPLETE))
+        return false;
+    if ((rock || raised || crossing) && !BodyFits(player, Position(end.x, end.y, end.z)))
         return false;
 
     if (GuidesMovement(player) && RedirectLoop(player, goal, {points.back().x, points.back().y, points.back().z}))
@@ -639,6 +644,7 @@ void CancelOrder(PlayerbotAI* ai, State& state)
     state.Walks = {};
     state.Trails = {};
     state.LastRetreat = 0;
+    state.Crossing = {};
     state.WaitingForBoss = 0;
     Player* tank = ai->GetBot();
     // PullRequestAction switches engines before the first shot. Never cancel an unrelated manual pull.
@@ -1161,6 +1167,24 @@ bool CheckWalk(PlayerbotAI* ai, State& state, Party const& party, Position const
     return false;
 }
 
+bool WalkCrossing(PlayerbotAI* ai, GroundPoint here, Regions::Plan const& plan, uint32 stage)
+{
+    Player* bot = ai->GetBot();
+    CrossingRetry& retry = Progress(ai).Crossing;
+    uint32 const now = getMSTime();
+    if (retry.Wait(now, bot->GetInstanceId(), stage, here, plan.Goal))
+        return true;
+
+    Position const center(plan.Goal.X, plan.Goal.Y, plan.Goal.Z);
+    if (DungeonKeys::WalkPitBend(bot, center) || TryPath(bot, center, true))
+    {
+        retry = {};
+        return true;
+    }
+    retry.Reject(now);
+    return false;
+}
+
 // The caller owns the objective and has already checked the party and its current controller.
 // A region can only split that walk into smaller legs. It cannot grant a pull or advance a script.
 bool WalkRoute(PlayerbotAI* ai, State const& state, Position const& goal)
@@ -1196,7 +1220,7 @@ bool WalkRoute(PlayerbotAI* ai, State const& state, Position const& goal)
     if (plan.Order == Regions::Action::Closed)
         return true;
     if (plan.Order == Regions::Action::Via)
-        return Walk(bot, Position(plan.Goal.X, plan.Goal.Y, plan.Goal.Z));
+        return WalkCrossing(ai, here, plan, stage);
 
     return Walk(bot, goal);
 }
@@ -2585,7 +2609,10 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
         bool const allowed = !manual && (state.Control == Mode::Active || state.Control == Mode::Blocked);
         ReviewOrder(ai, allowed, fighting);
         if (fighting || !allowed || (party.Human && state.Control == Mode::Blocked))
+        {
             Progress(ai).Projections = {};
+            Progress(ai).Crossing = {};
+        }
         if (manual)
         {
             state.Walks = {};

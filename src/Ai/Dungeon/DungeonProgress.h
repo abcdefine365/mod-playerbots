@@ -120,6 +120,46 @@ struct LandingCheck
     }
 };
 
+// A failed crossing belongs to one actor, instance and objective. Recheck a newly
+// opened lane immediately, but do not hammer an unchanged obstruction every tick.
+struct CrossingRetry
+{
+    GroundPoint Origin, Target;
+    std::uint32_t Instance = 0, Stage = 0, Last = 0;
+    unsigned Failures = 0;
+
+    constexpr bool Wait(std::uint32_t now, std::uint32_t instance, std::uint32_t stage, GroundPoint here,
+                        GroundPoint target)
+    {
+        if (!Failures || Instance != instance || Stage != stage || !Origin.Near(here, 1.0f) ||
+            !Target.Near(target, 0.5f))
+        {
+            *this = {here, target, instance, stage};
+            return false;
+        }
+        return now - Last < (Failures > 2 ? 4000u : 1000u);
+    }
+
+    constexpr void Reject(std::uint32_t now)
+    {
+        Last = now;
+        if (Failures < 3)
+            ++Failures;
+    }
+};
+
+constexpr bool SupportedLeg(GroundPoint here, GroundPoint end, GroundPoint goal, float floor, bool partial)
+{
+    if (!(end.Z >= floor - 1.5f && end.Z <= floor + 1.5f) || SteepDrop(here, end))
+        return false;
+    if (!partial)
+        return true;
+
+    float const dx = end.X - here.X, dy = end.Y - here.Y, dz = end.Z - here.Z;
+    return 2.0f * (dx * (goal.X - here.X) + dy * (goal.Y - here.Y) + dz * (goal.Z - here.Z)) >
+           dx * dx + dy * dy + dz * dz;
+}
+
 struct GroundTrail
 {
     struct Sample
