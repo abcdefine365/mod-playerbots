@@ -2048,18 +2048,21 @@ static bool AutonomousStep(PlayerbotAI* ai, Party& party)
     return driver && Current(Progress(driver), party) && Progress(driver).Control == Mode::Active;
 }
 
-static bool OnlySubmergedRaiders(Player* bot)
+static bool OnlySubmergedEnemies(Player* bot)
 {
     auto const& combat = bot->GetCombatManager();
     auto const& refs = combat.GetPvECombatRefs();
-    if (refs.empty() || !combat.GetPvPCombatRefs().empty() || bot->GetVictim())
+    if (refs.empty() || !combat.GetPvPCombatRefs().empty() ||
+        (bot->GetVictim() && bot->GetVictim()->GetEntry() != 29834))
         return false;
 
     for (auto const& reference : refs)
     {
         Unit* enemy = reference.second->GetOther(bot);
-        if (!enemy || enemy->GetEntry() != 29982 || !enemy->IsAlive() ||
-            enemy->GetPositionZ() > bot->GetPositionZ() - 10.0f || bot->IsWithinLOSInMap(enemy))
+        if (!enemy || !enemy->IsAlive() || enemy->GetPositionZ() > bot->GetPositionZ() - 10.0f)
+            return false;
+        // A Drakkari Frenzy can be visible from the deck but cannot be chased on foot.
+        if (enemy->GetEntry() != 29834 && (enemy->GetEntry() != 29982 || bot->IsWithinLOSInMap(enemy)))
             return false;
     }
     return true;
@@ -2147,7 +2150,7 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
                 return TryPath(bot, party.Leader->GetPosition());
         }
 
-        if (DungeonKeys::OnGundrakBridge(bot) && OnlySubmergedRaiders(bot))
+        if (DungeonKeys::OnGundrakBridge(bot) && OnlySubmergedEnemies(bot))
         {
             Party party;
             if (AutonomousStep(ai, party))
