@@ -289,11 +289,21 @@ bool Ready(Party const& party)
 GroundPoint Ground(Position const& point) { return {point.GetPositionX(), point.GetPositionY(), point.GetPositionZ()}; }
 bool RedirectLoop(Player* player, Position const& goal, GroundPoint end);
 bool BodyFits(Player* bot, Position const& point);
+bool VoluntaryGround(Player* bot);
 
 bool TryPath(Player* player, Position const& goal, bool crossing = false)
 {
     if (player->isMoving())
         return true;
+
+    // Assistance and resurrection can request a path without going through WalkRoute.
+    // A closed or obstructed deck must hold the request instead of trying the river bed.
+    if (DungeonKeys::OnGundrakBridge(player))
+    {
+        if (VoluntaryGround(player))
+            DungeonKeys::WalkBridgeDeck(player, goal.GetPositionX());
+        return true;
+    }
 
     if (GuidesMovement(player) && Available(player))
         if (PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
@@ -1064,7 +1074,6 @@ bool IssuePull(PlayerbotAI* ai, State& state, Unit* target, uint32 now)
 }
 
 bool GroundPartyBot(Player* bot);
-bool VoluntaryGround(Player* bot);
 
 bool CanRecover(PlayerbotAI* ai, State const& state, Party const& party)
 {

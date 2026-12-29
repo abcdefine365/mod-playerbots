@@ -184,11 +184,16 @@ constexpr auto GundrakRoute(bool north)
     return path;
 }
 
-bool OnBridge(Player* player)
+constexpr bool OnDeck(float x, float y, float z)
 {
-    return player->GetPositionX() >= BridgeEntry - 2.0f && player->GetPositionX() < BridgeExit - 0.5f &&
-           std::abs(player->GetPositionY() - BridgeY) <= 4.0f && std::abs(player->GetPositionZ() - 119.4f) <= 3.0f;
+    return x >= BridgeEntry - 2.0f && x < BridgeExit - 0.5f && y >= BridgeY - 4.0f && y <= BridgeY + 4.0f &&
+           z >= 119.4f - 3.0f && z <= 119.4f + 3.0f;
 }
+
+static_assert(OnDeck(1757.0f, 743.6f, 119.1f) && OnDeck(1779.2f, 742.7f, 119.4f));
+static_assert(!OnDeck(1782.7f, 738.9f, 112.3f) && !OnDeck(1779.2f, 742.7f, 108.6f));
+
+bool OnBridge(Player* player) { return OnDeck(player->GetPositionX(), player->GetPositionY(), player->GetPositionZ()); }
 
 bool BridgeOpen(Player* player)
 {
@@ -270,7 +275,7 @@ bool SurfaceStep(Player* player, float endX, float endY, float maxRise = 1.0f, P
     // A speed change can leave an escort with just its last segment. It then asks the static
     // mesh for another path, which can put the endpoint in the water underneath the movable deck.
     // Launch only the short, already checked deck step directly from idle ground movement.
-    if (player->GetMapId() == MAP_GUNDRAK && OnBridge(player) && endY == BridgeY && endX > x && endX - x <= 6.0f &&
+    if (player->GetMapId() == MAP_GUNDRAK && OnBridge(player) && endY == BridgeY && std::abs(endX - x) <= 6.0f &&
         player->GetMotionMaster()->GetCurrentMovementGeneratorType() == IDLE_MOTION_TYPE)
     {
         if (!player->movespline->Finalized() || player->HasUnitState(UNIT_STATE_NOT_MOVE) ||

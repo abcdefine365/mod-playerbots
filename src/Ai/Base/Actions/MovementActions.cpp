@@ -407,9 +407,10 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
     if (DungeonKeys::UnsafePoint(botAI, mapId, x, y, z))
         return false;
 
-    // Point movement to a distant enemy can route a melee bot through the water below the deck.
-    if (mapId == MAP_GUNDRAK && bot->IsInCombat() && DungeonKeys::OnGundrakBridge(bot) &&
-        !bot->GetVehicle() && !bot->GetTransport() && DungeonGuide::HasActiveParty(botAI))
+    // A healer catching up to a fighting tank can still be out of combat on the movable deck.
+    if (mapId == MAP_GUNDRAK && (bot->IsInCombat() || priority != MovementPriority::MOVEMENT_FORCED) &&
+        DungeonKeys::OnGundrakBridge(bot) && !bot->GetVehicle() && !bot->GetTransport() &&
+        DungeonGuide::HasActiveParty(botAI))
         return DungeonKeys::WalkBridgeDeck(bot, x);
 
     bool generatePath = !bot->IsFlying() && !bot->isSwimming();
