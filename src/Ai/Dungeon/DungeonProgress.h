@@ -65,6 +65,12 @@ struct GroundTrail
     {
         GroundPoint Point;
         std::uint32_t Time = 0;
+
+        constexpr bool Local(GroundPoint here, std::uint32_t now) const
+        {
+            return now - Time <= 90000 && !Point.Near(here, 2.0f) && Point.Near(here, 8.0f) &&
+                   Point.Z >= here.Z - 3.0f && Point.Z <= here.Z + 3.0f;
+        }
     };
     std::array<Sample, 8> Steps{};
     unsigned Next = 0;

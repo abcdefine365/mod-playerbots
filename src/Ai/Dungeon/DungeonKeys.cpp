@@ -175,7 +175,7 @@ static_assert(!DeckOffset(116.7f, 119.4f));
 static_assert(!DeckOffset(118.2f, 118.6f));
 
 // Use the live floor where the static mesh has a gap. Check every yard of the proposed step.
-bool SurfaceStep(Player* player, float endX, float endY, float maxRise = 1.0f)
+bool SurfaceStep(Player* player, float endX, float endY, float maxRise = 1.0f, Position const* stop = nullptr)
 {
     float const x = player->GetPositionX();
     float const y = player->GetPositionY();
@@ -210,9 +210,26 @@ bool SurfaceStep(Player* player, float endX, float endY, float maxRise = 1.0f)
                                   player->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
             return false;
 
+        if (stop)
+        {
+            auto clear = [&](float level)
+            {
+                return map->isInLineOfSight(path.back().x, path.back().y, floor + level, sampleX, sampleY,
+                                            height + level, player->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS,
+                                            VMAP::ModelIgnoreFlags::Nothing);
+            };
+            float const top = player->GetCollisionHeight();
+            if (!clear(0.6f) || !clear(top) ||
+                !map->isInLineOfSight(sampleX, sampleY, height + 0.2f, sampleX, sampleY, height + top,
+                                      player->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
+                return false;
+        }
         floor = height;
         path.emplace_back(sampleX, sampleY, floor);
     }
+
+    if (stop && std::abs(stop->GetPositionZ() - floor) > 0.3f)
+        return false;
 
     // IsWithinLOS adds the player's collision height to the destination.
     if (!player->IsWithinLOS(endX, endY, player->GetMapId() == MAP_PIT_OF_SARON ? floor : floor + 1.5f))
@@ -936,6 +953,12 @@ bool WalkRallyDetour(Player* player, Position const& goal)
 bool WalkIntoSight(Player* player, Player* anchor)
 {
     return player->IsInMap(anchor) && SearchRally(player, anchor->GetPosition(), anchor);
+}
+
+bool WalkSharedStep(Player* player, Position const& goal)
+{
+    return !player->isMoving() && player->GetExactDist2d(goal) > 1.0f &&
+           SurfaceStep(player, goal.GetPositionX(), goal.GetPositionY(), 1.0f, &goal);
 }
 
 bool WalkRecoveryStep(Player* player, Position const& goal, Player const* anchor,

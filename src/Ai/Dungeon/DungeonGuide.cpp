@@ -958,6 +958,61 @@ bool Retrace(Player* bot, GroundTrail const& trail, uint32 now, unsigned skip)
     return false;
 }
 
+// Reuse a nearby stop with sight to both roles. Consider at most eight samples and two checked walks.
+bool SharedStep(PlayerbotAI* ai, State const& state, Party const& party, Player* separated, uint32 now)
+{
+    Player* bot = ai->GetBot();
+    if (!GuidesMovement(bot) || bot->isMoving() || (party.Human && bot == party.Leader))
+        return false;
+
+    auto occupied = [&](GroundPoint point)
+    {
+        for (Player* member : party.Members)
+        {
+            if (member == bot)
+                continue;
+            float x, y, z;
+            if (point.Near(Ground(member->GetPosition()), 1.5f) ||
+                (member->isMoving() && member->GetMotionMaster()->GetDestination(x, y, z) &&
+                 point.Near({x, y, z}, 1.5f)))
+                return true;
+        }
+        return false;
+    };
+    auto visible = [&](GroundPoint point, Player* member)
+    {
+        if (member == bot)
+            return true;
+        GroundPoint const at = Ground(member->GetPosition());
+        return point.Near(at, GatherRadius) && member->IsWithinLOS(point.X, point.Y, point.Z) &&
+               bot->GetMap()->isInLineOfSight(point.X, point.Y, point.Z + bot->GetCollisionHeight(), at.X, at.Y,
+                                              at.Z + member->GetCollisionHeight(), bot->GetPhaseMask(),
+                                              LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+    };
+    unsigned checked = 0;
+    GroundPoint const here = Ground(bot->GetPosition());
+    for (size_t i = 0; i < party.Members.size(); ++i)
+    {
+        if (party.Members[i] == bot)
+            continue;
+        GroundTrail const& trail = state.Trails[i];
+        for (unsigned j = 0; j < 2 && j < trail.Count; ++j)
+        {
+            auto const& sample = trail.Recent(j);
+            GroundPoint const point = sample.Point;
+            if (!sample.Local(here, now) || Progress(ai).Projections.Rejected(point) || occupied(point) ||
+                !visible(point, party.Leader) || !visible(point, party.Healer) ||
+                (separated && !visible(point, separated)))
+                continue;
+            if (DungeonKeys::WalkSharedStep(bot, Position(point.X, point.Y, point.Z)))
+                return true;
+            if (++checked == 2)
+                return false;
+        }
+    }
+    return false;
+}
+
 bool AssistRegroup(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
 {
     Player* tank = party.Leader;
@@ -980,6 +1035,8 @@ bool AssistRegroup(PlayerbotAI* ai, State& state, Party const& party, uint32 now
             continue;
 
         state.LastRetreat = now;
+        if (SharedStep(ai, state, party, member, now))
+            return true;
         if (Retrace(tank, state.Trails[slot - party.Roster.begin()], now, 0))
             return true;
         return DungeonKeys::WalkRecoveryStep(tank, member->GetPosition(), member);
@@ -1015,6 +1072,8 @@ bool CheckWalk(PlayerbotAI* ai, State& state, Party const& party, Position const
         case WalkOrder::Hold:
             return true;
         case WalkOrder::Recover:
+            if (bot != tank && bot->IsWithinDistInMap(tank, GatherRadius) && SharedStep(ai, state, party, nullptr, now))
+                return true;
             if (walk.Attempts % 2 == 0 && Retrace(bot, trail, now, walk.Attempts / 2 - 1))
                 return true;
             if (!DungeonKeys::WalkRecoveryStep(bot, goal, bot == tank ? nullptr : tank))
