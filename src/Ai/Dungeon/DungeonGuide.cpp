@@ -2641,6 +2641,31 @@ static bool HoldCrusherLanding(PlayerbotAI* ai)
            TryPath(tank, point);
 }
 
+// Group and mount state can still change after the worldport acknowledgment.
+// A headless player cannot send the final landing packet at the LFG entrance.
+static void FinishEntranceFlight(Player* bot)
+{
+    if (!bot->GetGroup() || !bot->GetGroup()->isLFGGroup() || !bot->GetMap()->IsNonRaidDungeon() ||
+        !bot->GetSession() || !bot->GetSession()->IsHeadless() || bot->IsBeingTeleported() || bot->IsInFlight() ||
+        bot->GetTransport() || bot->GetVehicle() || bot->IsMounted() || bot->IsGravityDisabled() || bot->IsHovering() ||
+        bot->Unit::IsFalling() || bot->HasFlyAura() || bot->HasIncreaseMountedFlightSpeedAura() ||
+        !bot->movespline->Finalized() || bot->isMoving())
+        return;
+
+    AreaTriggerTeleport const* entry = sObjectMgr->GetMapEntranceTrigger(bot->GetMapId());
+    if (!entry || entry->target_mapId != bot->GetMapId() ||
+        bot->GetExactDist(entry->target_X, entry->target_Y, entry->target_Z) > 5.0f)
+        return;
+
+    float const floor = bot->GetMap()->GetHeight(bot->GetPhaseMask(), bot->GetPositionX(), bot->GetPositionY(),
+                                                 bot->GetPositionZ() + 2.0f, true, 4.0f);
+    if (std::abs(floor - bot->GetPositionZ()) < 0.75f)
+    {
+        bot->RemoveUnitMovementFlag(MOVEMENTFLAG_FLYING);
+        bot->SendMovementFlagUpdate();
+    }
+}
+
 static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
 {
     Player* bot = ai->GetBot();
@@ -2685,6 +2710,9 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
         }
         return false;
     }
+
+    if (bot->HasUnitMovementFlag(MOVEMENTFLAG_FLYING) && !bot->IsInCombat())
+        FinishEntranceFlight(bot);
 
     // A combat point order at the tunnel exit can project a short chase onto the roof.
     if (bot->GetMapId() == MAP_PIT_OF_SARON && bot->GetExactDist(1017.0f, 99.0f, 633.0f) < 35.0f &&
