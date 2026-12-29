@@ -2504,6 +2504,21 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
     // Let the existing class engines heal and resurrect. Keep the tank from initiating another pull.
     if (std::any_of(party.Members.begin(), party.Members.end(), [](Player* member) { return !member->IsAlive(); }))
     {
+        // Violet Hold locks ordinary resurrection for the entire defense, including the gaps
+        // between waves. The tank must still reach the active portal and the final landing.
+        if (!manual && !party.Human && state.Control == Mode::Active && bot == tank &&
+            bot->GetMapId() == MAP_VIOLET_HOLD && bot->GetInstanceScript() &&
+            bot->GetInstanceScript()->IsEncounterInProgress() && Available(bot) && bot->IsStandState() &&
+            VoluntaryGround(bot) && ai->CanMove() && !ai->HasStrategy("stay", BOT_STATE_NON_COMBAT))
+        {
+            uint32 const now = getMSTime();
+            if (getMSTimeDiff(state.NextCheck, now) < CheckInterval)
+                return true;
+            state.NextCheck = now;
+            Advance(ai, state, party, now);
+            return true;
+        }
+
         if (bot == tank)
             CancelOrder(ai, state);
 
