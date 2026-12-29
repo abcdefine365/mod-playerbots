@@ -3047,7 +3047,10 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
 
         bool const separated = !bot->GetVehicle() && (!bot->IsWithinDistInMap(tank, GatherRadius) ||
                                                       !tank->IsWithinLOSInMap(bot) || !bot->IsWithinLOSInMap(tank));
-        if (!bot->GetVehicle() && (bot->GetExactDist(tank) > 4.0f || separated))
+        bool const close = GuidesMovement(bot) && !tank->isMoving()
+                               ? AtFormationStop(Ground(bot->GetPosition()), Ground(tank->GetPosition()))
+                               : bot->GetExactDist(tank) <= 4.0f;
+        if (!bot->GetVehicle() && (!close || separated))
             Walk(bot, tank->GetPosition());
         else if ((bot == party.Healer && bot->GetPowerPct(POWER_MANA) < MinMana) || bot->GetHealthPct() < 65.0f)
             return false;

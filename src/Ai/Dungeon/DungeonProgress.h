@@ -23,6 +23,13 @@ struct GroundPoint
     }
 };
 
+// A visible tank can stand on the edge above the follower's projected floor.
+constexpr bool AtFormationStop(GroundPoint here, GroundPoint tank)
+{
+    float const dx = here.X - tank.X, dy = here.Y - tank.Y, dz = here.Z - tank.Z;
+    return dx * dx + dy * dy <= 16.0f && dz * dz <= 36.0f;
+}
+
 // A fight can end between route stops. Stay in the same corridor and on the same floor.
 constexpr bool OnForwardSegment(GroundPoint here, GroundPoint from, GroundPoint to, float radius)
 {
