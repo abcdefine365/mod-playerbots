@@ -1073,7 +1073,7 @@ static bool FinishLanding(Player* player)
     return true;
 }
 
-bool RecoverLanding(Player* player, DungeonGuide::LandingCheck& check)
+bool RecoverLanding(Player* player, DungeonGuide::LandingCheck& check, DungeonGuide::LaunchArea const& gravity)
 {
     if (!player || !player->IsInWorld() || !player->GetSession() || !player->GetSession()->IsHeadless() ||
         !player->GetMap()->IsNonRaidDungeon() || player->IsBeingTeleported() || !player->IsAlive() ||
@@ -1091,7 +1091,7 @@ bool RecoverLanding(Player* player, DungeonGuide::LandingCheck& check)
         !player->IsNonMeleeSpellCast(false) && !OnGundrakBridge(player))
     {
         float const x = player->GetPositionX(), y = player->GetPositionY();
-        float const support = player->GetMapHeight(x, y, z + 0.5f, true, 2.0f);
+        float const support = player->GetMap()->GetHeight(player->GetPhaseMask(), x, y, z + 0.5f, true, 2.0f);
         bool const grounded = std::abs(z - support) < 0.3f &&
                               player->GetMap()->isInLineOfSight(x, y, z + 0.2f, x, y, z + player->GetCollisionHeight(),
                                                                 player->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS,
@@ -1133,8 +1133,15 @@ bool RecoverLanding(Player* player, DungeonGuide::LandingCheck& check)
             player->GetInstanceScript()->IsBossDone(2))
             return false;
     }
-    else if (!spikes && (player->GetExactDist2d(494.73f, 89.13f) > 40.0f || !Done(player, 26731)))
-        return false;
+    else if (!spikes)
+    {
+        if (!Done(player, 26731))
+            return false;
+        if (player->GetExactDist2d(494.73f, 89.13f) > 40.0f &&
+            !gravity.Contains(getMSTime(), player->GetInstanceId(),
+                              {player->GetPositionX(), player->GetPositionY(), z}))
+            return false;
+    }
 
     float const floor = (forge || lightning)
         ? player->GetMap()->GetHeight(player->GetPhaseMask(), player->GetPositionX(), player->GetPositionY(),

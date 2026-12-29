@@ -52,6 +52,7 @@ struct State
 {
     DungeonFormation::State Formation;
     LandingCheck Landing;
+    LaunchArea GravityWell;
     VerticalLanding Launch;
     GroundOrder Order;
     ProjectedSteps Projections;

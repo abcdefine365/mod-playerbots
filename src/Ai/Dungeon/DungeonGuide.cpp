@@ -2476,6 +2476,7 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
         State& state = Progress(ai);
         state.Order = {};
         state.Formation = {};
+        state.GravityWell = {};
         state.RejoinStep = 0;
         // A second death can occur before the tank leaves the first waypoint. Never reuse
         // the previous ghost's approach index, portal attempts or time budget for this run.
@@ -2515,6 +2516,21 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
     if (bot->IsInCombat())
     {
         WarnController(ai);
+        if (bot->GetMapId() == MAP_THE_NEXUS && bot->GetInstanceScript() &&
+            bot->GetInstanceScript()->GetBossState(0) == IN_PROGRESS)
+        {
+            // Gravity Well launches from Telestra's current position, including after a long pull.
+            for (auto const& reference : bot->GetCombatManager().GetPvECombatRefs())
+            {
+                Unit* caster = reference.second->GetOther(bot);
+                if (caster && caster->GetEntry() == 26731 && caster->IsInMap(bot) && caster->IsAlive() &&
+                    (caster->FindCurrentSpellBySpellId(47756) || bot->GetPositionZ() > caster->GetPositionZ() + 3.0f))
+                {
+                    Progress(ai).GravityWell = {Ground(caster->GetPosition()), bot->GetInstanceId(), getMSTime()};
+                    break;
+                }
+            }
+        }
         if (GuidesMovement(bot))
         {
             Progress(ai).Projections = {};
@@ -2977,7 +2993,7 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
 
     if ((state.Control == Mode::Active || state.Control == Mode::Blocked) &&
         ((!manual && !party.Human && ResumeDescent(bot, Progress(ai))) ||
-         DungeonKeys::RecoverLanding(bot, Progress(ai).Landing)))
+         DungeonKeys::RecoverLanding(bot, Progress(ai).Landing, Progress(ai).GravityWell)))
         return true;
 
     if (GuidesMovement(bot) && (!VoluntaryGround(bot) || !Available(bot) || !ai->CanMove()))

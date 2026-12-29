@@ -91,6 +91,20 @@ struct VerticalLanding
     }
 };
 
+// A moving caster can carry a launch outside the normal room bounds. The last observed
+// source can authorize a local landing check, never a move to a remembered destination.
+struct LaunchArea
+{
+    GroundPoint Source;
+    std::uint32_t Instance = 0;
+    std::uint32_t Time = 0;
+
+    constexpr bool Contains(std::uint32_t now, std::uint32_t instance, GroundPoint actor) const
+    {
+        return instance && Instance == instance && now - Time <= 90000 && Source.Near(actor, 28.0f);
+    }
+};
+
 // A headless player can keep a fall flag after the landing spline has been replaced.
 // Require repeated support at the same position on the same finished spline.
 struct LandingCheck
