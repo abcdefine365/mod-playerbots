@@ -339,9 +339,12 @@ bool TryPath(Player* player, Position const& goal, bool crossing = false)
     auto const& end = points.back();
     bool const raised = end.z > goal.GetPositionZ() + 1.5f && end.z > player->GetPositionZ() + 1.5f &&
                         goal.GetExactDist2d(end.x, end.y) < 1.0f;
-    if (crossing && !SupportedLeg(Ground(player->GetPosition()), {end.x, end.y, end.z}, Ground(goal),
-                                  player->GetMapHeight(end.x, end.y, end.z + 1.5f, true, 4.0f),
-                                  path.GetPathType() == PATHFIND_INCOMPLETE))
+    // The probe already starts above the path. GetMapHeight adds the actor's full height
+    // again and can exhaust the search distance before reaching the tunnel floor.
+    if (crossing &&
+        !SupportedLeg(Ground(player->GetPosition()), {end.x, end.y, end.z}, Ground(goal),
+                      player->GetMap()->GetHeight(player->GetPhaseMask(), end.x, end.y, end.z + 1.5f, true, 4.0f),
+                      path.GetPathType() == PATHFIND_INCOMPLETE))
         return false;
     if ((rock || raised || crossing) && !BodyFits(player, Position(end.x, end.y, end.z)))
         return false;
@@ -998,7 +1001,7 @@ void Remember(GroundTrail& trail, Player* bot, uint32 now)
     GroundPoint const here = Ground(bot->GetPosition());
     if (bot->isMoving() || !trail.NeedsSample(here, now))
         return;
-    float const floor = bot->GetMapHeight(here.X, here.Y, here.Z + 0.5f, true, 2.0f);
+    float const floor = bot->GetMap()->GetHeight(bot->GetPhaseMask(), here.X, here.Y, here.Z + 0.5f, true, 2.0f);
     if (std::abs(floor - here.Z) <= 0.6f && BodyFits(bot, bot->GetPosition()))
         trail.Add(here, now);
 }
@@ -1020,7 +1023,7 @@ bool Retrace(Player* bot, GroundTrail const& trail, uint32 now, unsigned skip)
         }
         // A door, rock or bridge may have changed since this step was recorded.
         Position const goal(point.X, point.Y, point.Z);
-        float const floor = bot->GetMapHeight(point.X, point.Y, point.Z + 0.5f, true, 2.0f);
+        float const floor = bot->GetMap()->GetHeight(bot->GetPhaseMask(), point.X, point.Y, point.Z + 0.5f, true, 2.0f);
         if (std::abs(floor - point.Z) <= 0.6f && BodyFits(bot, goal))
             return DungeonKeys::WalkRecoveryStep(bot, goal, nullptr);
     }
@@ -1182,7 +1185,7 @@ bool FollowLane(Player* bot, Party const& party, GroundPoint here, GroundPoint c
         return false;
 
     GroundPoint point = Regions::Approach(here, center, lane);
-    point.Z = bot->GetMapHeight(point.X, point.Y, center.Z + 1.5f, true, 3.0f);
+    point.Z = bot->GetMap()->GetHeight(bot->GetPhaseMask(), point.X, point.Y, center.Z + 1.5f, true, 3.0f);
     if (!point.Near(center, 2.3f) || std::abs(point.Z - center.Z) > 0.8f ||
         !bot->IsWithinLOS(point.X, point.Y, point.Z + 1.5f))
         return false;

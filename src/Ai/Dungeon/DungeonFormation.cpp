@@ -38,7 +38,7 @@ Position Offset(Player* bot, Unit* center, float angle, float radius)
 {
     float const x = center->GetPositionX() + radius * std::cos(angle);
     float const y = center->GetPositionY() + radius * std::sin(angle);
-    return {x, y, bot->GetMapHeight(x, y, bot->GetPositionZ() + 2.0f, true, 6.0f)};
+    return {x, y, bot->GetMap()->GetHeight(bot->GetPhaseMask(), x, y, bot->GetPositionZ() + 2.0f, true, 6.0f)};
 }
 
 // Collect only when a move is needed. Every sample must stay clear of a fresh pull.
@@ -108,7 +108,7 @@ public:
             {
                 auto const next = start + diff * (float(j) / float(count));
                 auto const& prev = points.back();
-                float const z = Bot->GetMapHeight(next.x, next.y, next.z + 1.5f, true, 4.0f);
+                float const z = map->GetHeight(phase, next.x, next.y, next.z + 1.5f, true, 4.0f);
                 if (std::abs(next.z - z) > 1.0f || std::abs(prev.z - z) > 1.0f || !Clear({next.x, next.y, z}) ||
                     map->IsInWater(phase, next.x, next.y, z, height))
                     return false;
