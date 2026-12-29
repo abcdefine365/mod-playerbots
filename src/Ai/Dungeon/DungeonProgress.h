@@ -45,6 +45,12 @@ constexpr bool NeedsReturnProbe(float dx, float dy, float rise)
     return rise > 1.8f && horizontal <= 12.0f * 12.0f && horizontal < 4.0f * rise * rise;
 }
 
+constexpr bool SteepDrop(GroundPoint from, GroundPoint to)
+{
+    float const drop = from.Z - to.Z;
+    return drop > 3.0f && NeedsReturnProbe(to.X - from.X, to.Y - from.Y, drop);
+}
+
 // A short vertical launch can be replaced by a stun in midair. Only resume
 // descent over the original landing, on the same floor and in the same instance.
 struct VerticalLanding

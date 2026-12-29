@@ -114,11 +114,8 @@ bool UnsupportedStop(PlayerbotAI* ai, G3D::Vector3 const& goal)
            (landing.GetPathType() & PATHFIND_NOT_USING_PATH) != 0;
 }
 
-bool LacksReturnPath(Player* player, G3D::Vector3 const& goal)
+bool NoGroundReturn(Player* player, G3D::Vector3 const& goal)
 {
-    if (!SteepRetreat(player, goal))
-        return false;
-
     // Use the same ground-path requirements as the guide. A straight shortcut across a gap
     // can reach the projected ledge while leaving the bot unable to step back off it.
     PathGenerator reverse(player);
@@ -146,7 +143,7 @@ bool InvalidGuidePath(Player* player, G3D::Vector3 const& goal, Movement::Points
     }
     bool const vertical = invalid || VerticalStep(previous, goal);
     if (!vertical && !BelowForgeDeck(player, goal) && !CrossesObject(player, goal, points) &&
-        !LacksReturnPath(player, goal))
+        !(SteepRetreat(player, goal) && NoGroundReturn(player, goal)))
         return false;
 
     Player* tank = DungeonGuide::Tank(player);
@@ -426,10 +423,21 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
         !bot->IsGravityDisabled() && !bot->IsHovering() && bot->GetExactDist(x, y, z) <= 12.0f;
     auto movePoint = [&](float toZ)
     {
+        // An idle point can project through a spiral stair even after the fight ends.
+        // Test the final projection, preserving scripted drops and forced impulses.
+        if (generatePath && priority != MovementPriority::MOVEMENT_FORCED && mapId == bot->GetMapId() &&
+            bot->GetMap()->IsNonRaidDungeon() && mapId != 650 &&
+            DungeonGuide::SteepDrop({bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}, {x, y, toZ}) &&
+            !bot->GetTransport() && !bot->IsFalling() && !bot->IsInWater() && !bot->IsGravityDisabled() &&
+            !bot->IsHovering() && !DungeonKeys::OnGundrakBridge(bot) && DungeonGuide::HasActiveParty(botAI) &&
+            NoGroundReturn(bot, {x, y, toZ}))
+            return false;
+
         uint32 const previous = bot->movespline->GetId();
         DoMovePoint(bot, x, y, toZ, generatePath, backwards);
         if (priority != MovementPriority::MOVEMENT_FORCED)
             DungeonGuide::TrackCombatPoint(botAI, previous);
+        return true;
     };
     if (Vehicle* vehicle = bot->GetVehicle())
     {
@@ -481,7 +489,8 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
 
             // bot->CastStop();
 
-            movePoint(z);
+            if (!movePoint(z))
+                return false;
             float delay = IN_MILLISECONDS * MoveDelay(distance, backwards);
             if (lessDelay)
             {
@@ -514,7 +523,8 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
 
             // bot->CastStop();
 
-            movePoint(modifiedZ);
+            if (!movePoint(modifiedZ))
+                return false;
             float delay = IN_MILLISECONDS * MoveDelay(distance, backwards);
             if (lessDelay)
             {
