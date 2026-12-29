@@ -10,6 +10,8 @@
 #include <array>
 
 #include "Creature.h"
+#include "DungeonGuide.h"
+#include "DungeonKeys.h"
 #include "DungeonNav.h"
 #include "GossipDef.h"
 #include "HoRData.h"
@@ -121,8 +123,7 @@ public:
                     return true;
                 Checkpoint(returnTunnel);
             }
-            ResumeTunnel();
-            if (!Traverse(Tunnel))
+            if (!TraverseTunnel())
                 return true;
         }
         Checkpoint(stage);
@@ -153,8 +154,7 @@ public:
                     Area(TunnelTrigger);
                 break;
             case TunnelOpen:
-                ResumeTunnel();
-                if (Traverse(Tunnel))
+                if (TraverseTunnel())
                     Area(TyrannusTriggerId);
                 break;
             case TyrannusIntro:
@@ -265,6 +265,33 @@ private:
             ++progress.waypoint;
         }
         return true;
+    }
+
+    bool TraverseTunnel()
+    {
+        ResumeTunnel();
+        while (progress.waypoint < Tunnel.size() && bot->GetExactDist(Tunnel[progress.waypoint]) <= WaypointRadius)
+            ++progress.waypoint;
+        if (progress.waypoint >= Tunnel.size())
+            return true;
+
+        Position const& stop = Tunnel[progress.waypoint];
+        if (DungeonGuide::WalkStep(bot, stop) || progress.waypoint + 1 >= Tunnel.size() || bot->isMoving() ||
+            bot->IsInCombat() || bot->IsFalling() || bot->GetTransport() || bot->GetVehicle() || !botAI->CanMove() ||
+            bot->IsNonMeleeSpellCast(false) || bot->IsCrowdControlled() || bot->IsRooted() ||
+            bot->HasUnitState(UNIT_STATE_IN_FLIGHT) || !DungeonGuide::HasActiveParty(botAI))
+            return false;
+
+        // Icicles and a chase can put the tank past a stop whose return path is closed.
+        // Try only the adjacent walk, leaving both area triggers to their normal handlers.
+        auto ground = [](Position const& p) -> DungeonGuide::GroundPoint
+        { return {p.GetPositionX(), p.GetPositionY(), p.GetPositionZ()}; };
+        Position const& next = Tunnel[progress.waypoint + 1];
+        if (DungeonGuide::OnForwardSegment(ground(bot->GetPosition()), ground(stop), ground(next), WaypointRadius) &&
+            CanRequest() && (DungeonGuide::WalkStep(bot, next) || DungeonKeys::GroundedRendezvousStep(bot, next)) &&
+            bot->isMoving())
+            ++progress.waypoint;
+        return false;
     }
 
     void ResumeTunnel()

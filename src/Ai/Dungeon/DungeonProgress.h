@@ -23,6 +23,21 @@ struct GroundPoint
     }
 };
 
+// A fight can end between route stops. Stay in the same corridor and on the same floor.
+constexpr bool OnForwardSegment(GroundPoint here, GroundPoint from, GroundPoint to, float radius)
+{
+    float const dx = to.X - from.X, dy = to.Y - from.Y;
+    float const length2 = dx * dx + dy * dy;
+    if (length2 <= radius * radius)
+        return false;
+    float const t = ((here.X - from.X) * dx + (here.Y - from.Y) * dy) / length2;
+    if (t <= 0.0f || t >= 1.0f || t * t * length2 <= radius * radius)
+        return false;
+    float const x = here.X - (from.X + t * dx), y = here.Y - (from.Y + t * dy);
+    float const z = here.Z - (from.Z + t * (to.Z - from.Z));
+    return x * x + y * y <= radius * radius && z * z <= 9.0f;
+}
+
 // Short uphill combat moves can project onto a ledge without a route back to the party.
 constexpr bool NeedsReturnProbe(float dx, float dy, float rise)
 {
