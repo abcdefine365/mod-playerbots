@@ -24,6 +24,12 @@ constexpr bool WaitForClimb(unsigned entry, bool passive, bool attackingPlayer)
     return entry == 28921 && passive && !attackingPlayer;
 }
 
+constexpr bool CloseDrakeGap(float gap, float altitude, float platform, bool autonomous, bool waiting)
+{
+    return gap > 8.0f && altitude > 471.0f && altitude < 475.0f && platform < 450.0f &&
+           (gap < 40.0f || (autonomous && waiting));
+}
+
 // Drakos' eastern lip extends beyond X=1000. Only include supported ground
 // near the portal landing, never the void or the entrance ring.
 constexpr bool DrakosLip(float x, float y, float z, float floor)

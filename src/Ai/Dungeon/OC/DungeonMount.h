@@ -21,7 +21,7 @@ namespace DungeonMount
 bool Update(PlayerbotAI* ai);
 bool Riding(Player* player);
 bool CanBoard(Player* player);
-bool FinishLanding(PlayerbotAI* ai);
+bool FinishLanding(PlayerbotAI* ai, bool autonomous = false);
 Creature* EregosTarget(Player* player);
 void Approach(Unit* drake, Position const& target);
 bool ChooseStage(Player* player, Creature* announcer, uint32 menuId, uint32 option);

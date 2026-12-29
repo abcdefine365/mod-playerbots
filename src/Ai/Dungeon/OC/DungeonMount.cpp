@@ -138,12 +138,14 @@ Position NextPlatform(Player* tank, InstanceScript* instance)
 enum class Formation
 {
     Boarding,
+    Regroup,
     Landing,
     Attacking
 };
 
 bool FlightReady(PlayerbotAI* ai, Position const& destination, Formation phase)
 {
+    bool waiting = false;
     for (Player* member : ai->GetAllPlayersInGroup())
     {
         if (!member || !member->IsInWorld() || !ai->GetBot()->IsInMap(member) || !member->IsAlive())
@@ -158,12 +160,16 @@ bool FlightReady(PlayerbotAI* ai, Position const& destination, Formation phase)
         }
 
         Unit* drake = member->GetVehicleBase();
+        if (phase == Formation::Regroup && drake->GetExactDist2d(destination) <= 8.0f &&
+            std::abs(drake->GetPositionZ() - 473.0f) < 2.0f && (member->IsInCombat() || drake->IsInCombat()) &&
+            ai->GetBot()->IsWithinDistInMap(drake, ai->GetBot()->GetVisibilityRange()))
+            waiting = true;
         if (phase == Formation::Landing && drake->GetExactDist2d(destination) > 8.0f)
             return false;
         if (phase == Formation::Attacking && drake->GetExactDist(destination) > 15.0f)
             return false;
     }
-    return true;
+    return phase != Formation::Regroup || waiting;
 }
 
 bool DefendFlight(PlayerbotAI* ai)
@@ -692,7 +698,7 @@ bool DungeonMount::Update(PlayerbotAI* ai)
     return bot->GetMapId() == OCULUS_MAP_ID && GuideDrakes(ai, tank, bot->GetInstanceScript());
 }
 
-bool DungeonMount::FinishLanding(PlayerbotAI* ai)
+bool DungeonMount::FinishLanding(PlayerbotAI* ai, bool autonomous)
 {
     Player* bot = ai->GetBot();
     if (ai->HasGameClientMaster() || !DungeonMount::Riding(bot))
@@ -708,11 +714,12 @@ bool DungeonMount::FinishLanding(PlayerbotAI* ai)
     // A ground pull can start before the last drake reaches the platform.
     Position stop = NextPlatform(bot, instance);
     Unit* drake = bot->GetVehicleBase();
-    // A ground pack can put a trailing rider in combat before the group descends.
-    // Close the horizontal gap at cruise altitude, retaining the ordinary landing checks.
-    if (drake->GetExactDist2d(stop) > 8.0f && drake->GetExactDist2d(stop) < 40.0f &&
-        std::abs(drake->GetPositionZ() - 473.0f) < 2.0f && stop.GetPositionZ() < 450.0f &&
-        FlightReady(ai, stop, Formation::Boarding))
+    // A ground pack can engage the first rider while others are still crossing the gap.
+    // Extend the approach only toward a fighting ally hovering above this landing.
+    float const gap = drake->GetExactDist2d(stop);
+    bool const waiting = autonomous && gap >= 40.0f && FlightReady(ai, stop, Formation::Regroup);
+    if (DungeonGuide::CloseDrakeGap(gap, drake->GetPositionZ(), stop.GetPositionZ(), autonomous, waiting) &&
+        (waiting || FlightReady(ai, stop, Formation::Boarding)))
     {
         FlyTo(drake, stop);
         return true;
