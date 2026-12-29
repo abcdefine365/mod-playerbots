@@ -2576,6 +2576,65 @@ static bool AdjustFormation(PlayerbotAI* ai)
     return DungeonFormation::Adjust(ai, state, party.Leader, party.Healer, party.Members);
 }
 
+// The door waves keep the party in combat even after Hadronox evades.
+// Only the first crusher pack starts a new climb. Do not chase the waves
+// back to their spawn points while waiting for that pack.
+static bool HoldCrusherLanding(PlayerbotAI* ai)
+{
+    Player* tank = ai->GetBot();
+    State& state = Progress(ai);
+    if (state.Human || state.Control != Mode::Active || tank->HealthBelowPct(65) || tank->GetPositionZ() < 725.0f ||
+        tank->GetPositionZ() > 765.0f)
+        return false;
+
+    auto const route = Route(tank);
+    if (state.Step >= route.size())
+        return false;
+    uint32 const spider = state.Step + (route[state.Step].Boss == 28921 ? 0 : 1);
+    if (!spider || spider >= route.size() || route[spider].Boss != 28921)
+        return false;
+
+    uint32 const now = getMSTime();
+    if (state.LastRallyDetour && getMSTimeDiff(state.LastRallyDetour, now) < 3 * IN_MILLISECONDS)
+        return false;
+    Party party;
+    if (!AutonomousStep(ai, party) || party.Leader != tank || ai->HasStrategy("stay", BOT_STATE_COMBAT) ||
+        !party.Healer->IsAlive() || !tank->IsWithinDistInMap(party.Healer, 32.0f) ||
+        !tank->IsWithinLOSInMap(party.Healer))
+        return false;
+    InstanceScript* instance = tank->GetInstanceScript();
+    if (!instance || instance->IsBossDone(1))
+        return false;
+    state.LastRallyDetour = now;
+    Unit* victim = tank->GetVictim();
+    if (victim && !LeaveDoorWave(victim->GetEntry(), false))
+        return false;
+
+    if (instance->GetBossState(1) == IN_PROGRESS)
+    {
+        Creature* boss = instance->GetCreature(1);
+        if (boss && boss->GetEntry() == 28921 && !boss->HasReactState(REACT_PASSIVE) && Eligible(tank, boss))
+            return Engage(ai).Start(boss);
+    }
+    else if (instance->GetBossState(1) == NOT_STARTED)
+    {
+        if (std::any_of(party.Members.begin(), party.Members.end(),
+                        [](Player* member) { return !member->IsAlive() || member->HealthBelowPct(50); }))
+            return false;
+        Creature* crusher = tank->FindNearestCreature(28922, SearchRange, true);
+        if (crusher && !crusher->IsInCombat() && Eligible(tank, crusher))
+            return Engage(ai).Start(crusher);
+    }
+    else
+        return false;
+
+    Landmark const& landing = route[spider];
+    Position const point(landing.X, landing.Y, landing.Z);
+    float const distance = tank->GetExactDist(point);
+    return distance > 17.0f && distance < 80.0f && party.Healer->GetExactDist(point) < distance + 12.0f &&
+           TryPath(tank, point);
+}
+
 static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
 {
     Player* bot = ai->GetBot();
@@ -2637,6 +2696,11 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
     if (bot->IsInCombat())
     {
         WarnController(ai);
+        if (bot->GetMapId() == MAP_AZJOL_NERUB && HoldCrusherLanding(ai))
+        {
+            intent = MoveOwner::Assist;
+            return true;
+        }
         if (StageForTyrannus(ai))
         {
             intent = MoveOwner::Assist;
