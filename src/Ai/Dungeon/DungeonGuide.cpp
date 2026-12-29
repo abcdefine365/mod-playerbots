@@ -2006,9 +2006,11 @@ bool Update(PlayerbotAI* ai)
     if ((state.Control == Mode::Active || state.Control == Mode::Blocked) && DungeonKeys::RecoverLanding(bot))
         return true;
 
-    if (bot != tank && CheckWalk(ai, state, party, tank->GetPosition(),
-                                 tank->IsWithinDistInMap(bot, GatherRadius) && tank->IsWithinLOSInMap(bot) &&
-                                     bot->IsWithinLOSInMap(tank)))
+    // A cleared corridor can initially lead away from the party. Only compare with the tank
+    // here for a local sight problem. Long returns keep their own objective until the last leg.
+    bool const nearby = bot != tank && tank->IsWithinDistInMap(bot, GatherRadius);
+    if (nearby && state.Step < Route(tank).size() &&
+        CheckWalk(ai, state, party, tank->GetPosition(), tank->IsWithinLOSInMap(bot) && bot->IsWithinLOSInMap(tank)))
         return true;
 
     // A follower can reach the pool before the leader reaches the ledge.
@@ -2452,6 +2454,9 @@ bool Update(PlayerbotAI* ai)
                     TryPath(bot, roadside))
                     return true;
         }
+
+        if (!nearby && state.Step < Route(tank).size() && CheckWalk(ai, state, party, tank->GetPosition(), false))
+            return true;
 
         bool const separated = !bot->GetVehicle() && (!bot->IsWithinDistInMap(tank, GatherRadius) ||
                                                       !tank->IsWithinLOSInMap(bot) || !bot->IsWithinLOSInMap(tank));
