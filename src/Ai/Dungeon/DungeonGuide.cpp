@@ -301,6 +301,14 @@ bool Walk(Player* player, Position const& goal)
     if (TryPath(player, goal) || DungeonKeys::DescendGarfrostBank(player, goal))
         return true;
 
+    // A truncated mesh path can stop on the entrance climb below the inn.
+    // Follow the sampled slope only after the ordinary path failed.
+    if (player->GetMapId() == MAP_THE_CULLING_OF_STRATHOLME &&
+        player->GetExactDist(1474.0f, 514.6f, 39.3f) < 6.0f && goal.GetPositionX() > player->GetPositionX() &&
+        goal.GetPositionZ() > player->GetPositionZ() && !player->IsInCombat() && !player->GetVehicle() &&
+        !player->GetTransport() && DungeonKeys::GroundedRendezvousStep(player, goal))
+        return true;
+
     // A fight can end beside a pillar or on a table. Try a short step back onto the route.
     float const bearing = player->GetAngle(&goal);
     for (float offset : {0.0f, 0.7f, -0.7f, 1.2f, -1.2f})
