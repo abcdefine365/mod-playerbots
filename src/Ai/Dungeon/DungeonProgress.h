@@ -12,6 +12,23 @@
 
 namespace DungeonGuide
 {
+// One prompt per encounter, followed by at most two reminders. Never catch up in a burst.
+struct BossPrompt
+{
+    std::uint32_t Last = 0;
+    unsigned Reminders = 0;
+
+    constexpr bool Repeat(std::uint32_t now)
+    {
+        if (Reminders >= 2 || now - Last < (Reminders ? 30000u : 15000u))
+            return false;
+
+        Last = now;
+        ++Reminders;
+        return true;
+    }
+};
+
 struct GroundPoint
 {
     float X = 0, Y = 0, Z = 0;

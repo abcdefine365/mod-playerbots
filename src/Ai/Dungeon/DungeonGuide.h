@@ -78,6 +78,7 @@ struct State
     bool KnockbackActive = false;
     uint32 Attempts = 0;
     uint32 ReadyStep = 0;
+    BossPrompt Prompt;
     uint32 PatrolWait = 0;
     uint32 WaitingForBoss = 0;
     uint32 BossSeen = 0;

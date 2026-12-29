@@ -662,6 +662,14 @@ void CancelOrder(PlayerbotAI* ai, State& state)
     state.Attempts = 0;
     state.ReadyStep = 0;
     state.BossWait = false;
+    state.Prompt = {};
+}
+
+void PromptForBoss(PlayerbotAI* ai)
+{
+    if (ai->HasGameClientMaster())
+        ai->TellMasterNoFacing(PlayerbotTextMgr::instance().GetBotTextOrDefault(
+            "dungeon_guide_boss", "Ready for the boss? Use guide ready or guide pause.", {}));
 }
 
 // One landmark can contain several bosses or scripted starts. Bind the answer to the actual encounter.
@@ -678,7 +686,8 @@ bool Confirm(PlayerbotAI* ai, State& state, uint32 key)
     if (ai->GetBot()->isMoving() && !ai->GetBot()->GetVehicle())
         ai->GetBot()->StopMoving();
 
-    Notify(ai, "dungeon_guide_boss", "Ready for the boss? Use guide ready or guide pause.");
+    state.Prompt = {getMSTime()};
+    PromptForBoss(ai);
     return false;
 }
 
@@ -1772,7 +1781,10 @@ bool Command(PlayerbotAI* ai, Player* owner, std::string const& text)
     if (text == "guide ready")
     {
         if (state.BossWait && (state.Control == Mode::Active || state.Request))
+        {
             state.BossWait = false;
+            state.Prompt = {};
+        }
 
         return true;
     }
@@ -2618,6 +2630,10 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
         return bot == tank && state.Control == Mode::Active && party.Healer->IsAlive();
     }
     Progress(ai).HealGraceStart = 0;
+
+    if (bot == tank && state.Human && state.BossWait && state.ReadyStep && state.Control == Mode::Active && !manual &&
+        Available(bot) && !bot->GetVehicle() && !bot->GetTransport() && state.Prompt.Repeat(getMSTime()))
+        PromptForBoss(ai);
 
     if (state.Request && !state.LastPull)
     {
