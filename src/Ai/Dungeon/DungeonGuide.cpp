@@ -1834,7 +1834,7 @@ static void ReviveAtCorpse(Player* bot, State& state, uint32 now)
 
 // Select once per body in roster order. Prefer an immediate cast, then the healer,
 // then the nearest remaining reviver. A human is never assigned a destination.
-static Player* Reviver(Party const& party, Player* member)
+static Player* Reviver(Party const& party, Player* member, uint32 now)
 {
     Player* best = nullptr;
     bool inRange = false;
@@ -1843,6 +1843,15 @@ static Player* Reviver(Party const& party, Player* member)
         if (!ally->IsAlive() || ally->IsInCombat() || ally->GetVehicle() || ally->GetTransport() ||
             !ResurrectionSpell(ally))
             continue;
+
+        // A failed cast must not reserve a body forever when another caster can help.
+        if (PlayerbotAI* helper = GET_PLAYERBOT_AI(ally))
+        {
+            State const& state = Progress(helper);
+            if (state.FailedRevive == member->GetGUID() &&
+                getMSTimeDiff(state.ReviveFailureTime, now) < 12 * IN_MILLISECONDS)
+                continue;
+        }
 
         bool const ready = ally->IsWithinDistInMap(member, 29.0f) && ally->IsWithinLOSInMap(member);
         if (!best || (ready && !inRange) ||
@@ -1876,7 +1885,7 @@ static bool RevivePartyMember(PlayerbotAI* ai, Party const& party)
     for (Player* member : party.Members)
     {
         if (member->getDeathState() != DeathState::Corpse || member->isResurrectRequested() ||
-            member->HasPreventResurectionAura() || Reviver(party, member) != bot)
+            member->HasPreventResurectionAura() || Reviver(party, member, now) != bot)
             continue;
 
         if (bot->IsWithinDistInMap(member, 29.0f) && bot->IsWithinLOSInMap(member))
@@ -1884,8 +1893,16 @@ static bool RevivePartyMember(PlayerbotAI* ai, Party const& party)
             if (!bot->isMoving() && getMSTimeDiff(last, now) >= 2 * IN_MILLISECONDS)
             {
                 last = now;
-                if (ai->CastSpell(spell->Id, member))
+                SpellCastResult const result = bot->CastSpell(member, spell, TRIGGERED_NONE);
+                if (result == SPELL_CAST_OK)
+                {
+                    Progress(ai).FailedRevive.Clear();
                     return true;
+                }
+                Progress(ai).FailedRevive = member->GetGUID();
+                Progress(ai).ReviveFailureTime = now;
+                if (!party.Human && result == SPELL_FAILED_NOT_SHAPESHIFT)
+                    ai->RemoveShapeshift();
             }
             continue;
         }

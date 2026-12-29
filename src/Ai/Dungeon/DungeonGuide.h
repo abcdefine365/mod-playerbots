@@ -59,6 +59,7 @@ struct State
     ObjectGuid Controller;
     ObjectGuid Healer;
     ObjectGuid Request;
+    ObjectGuid FailedRevive;
     std::array<ObjectGuid, 5> Roster{};
     uint32 HumanSlots = 0;
     uint32 Instance = 0;
@@ -68,6 +69,7 @@ struct State
     uint32 RouteVariant = 0;
     uint32 RejoinStep = 0;
     uint32 NextCheck = 0;
+    uint32 ReviveFailureTime = 0;
     uint32 LastRallyDetour = 0;
     uint32 KnockbackSpline = 0;
     uint32 KnockbackInstance = 0;
