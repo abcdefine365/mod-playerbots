@@ -137,6 +137,54 @@ enum class WalkOrder
     Block
 };
 
+// Route cursors and rally targets can alternate even though the same two stops keep recurring.
+// Only a reached pair or an unchanged origin counts. A single reversal is a legal retreat.
+struct ProjectedSteps
+{
+    GroundPoint Origin, Latest, Prior, Older, Goal;
+    std::uint32_t Last = 0, Retry = 0;
+    unsigned Count = 0, Attempts = 0;
+
+    constexpr bool Rejected(GroundPoint end) const
+    {
+        return Attempts && (end.Near(Latest, 0.8f) || end.Near(Prior, 0.8f));
+    }
+
+    constexpr bool Waiting(std::uint32_t now, GroundPoint here, GroundPoint goal) const
+    {
+        return Attempts && now - Last < (Attempts > 3 ? 8000u : 4000u) && here.Near(Origin, 1.0f) &&
+               goal.Near(Goal, 0.6f);
+    }
+
+    constexpr WalkOrder Observe(std::uint32_t now, GroundPoint here, GroundPoint end)
+    {
+        if (now - Last > 12000 || (Attempts && (!Rejected(end) || !here.Near(Origin, 1.0f))))
+            *this = {};
+        Last = now;
+        if (!Attempts)
+        {
+            bool const still = Count >= 2 && end.Near(Latest, 0.6f) && end.Near(Prior, 0.6f) && here.Near(Origin, 0.6f);
+            bool const reversing = Count >= 3 && end.Near(Prior, 0.8f) && Latest.Near(Older, 0.8f) &&
+                                   here.Near(Latest, 0.8f) && Origin.Near(Prior, 0.8f);
+            Origin = here;
+            if (!still && !reversing)
+            {
+                Older = Prior;
+                Prior = Latest;
+                Latest = end;
+                if (Count < 3)
+                    ++Count;
+                return WalkOrder::Continue;
+            }
+        }
+        else if (now - Retry < 4000 || Attempts > 3)
+            return WalkOrder::Hold;
+
+        Retry = now;
+        return ++Attempts > 3 ? WalkOrder::Block : WalkOrder::Recover;
+    }
+};
+
 // Only observed movement can clear a stall. Path acceptance and spline IDs are deliberately absent.
 struct WalkProgress
 {

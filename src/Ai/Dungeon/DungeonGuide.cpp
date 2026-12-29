@@ -248,10 +248,18 @@ bool Ready(Party const& party)
     return party.Healer->GetPowerPct(POWER_MANA) >= MinMana;
 }
 
+GroundPoint Ground(Position const& point) { return {point.GetPositionX(), point.GetPositionY(), point.GetPositionZ()}; }
+bool RedirectLoop(Player* player, Position const& goal, GroundPoint end);
+
 bool TryPath(Player* player, Position const& goal)
 {
     if (player->isMoving())
         return true;
+
+    if (GuidesMovement(player) && Available(player))
+        if (PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
+            ai && Progress(ai).Projections.Waiting(getMSTime(), Ground(player->GetPosition()), Ground(goal)))
+            return true;
 
     PathGenerator path(player);
     if (!path.CalculatePath(goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ(), false) ||
@@ -314,6 +322,9 @@ bool TryPath(Player* player, Position const& goal)
 
     if (points.size() < 2 || (points.back() - points.front()).length() < 0.5f)
         return false;
+
+    if (GuidesMovement(player) && RedirectLoop(player, goal, {points.back().x, points.back().y, points.back().z}))
+        return true;
 
     player->GetMotionMaster()->MoveSplinePath(&points, FORCED_MOVEMENT_RUN);
     return true;
@@ -862,8 +873,6 @@ bool IssuePull(PlayerbotAI* ai, State& state, Unit* target, uint32 now)
     return true;
 }
 
-GroundPoint Ground(Position const& point) { return {point.GetPositionX(), point.GetPositionY(), point.GetPositionZ()}; }
-
 bool GroundPartyBot(Player* bot);
 bool BodyFits(Player* bot, Position const& point);
 
@@ -880,6 +889,39 @@ bool CanRecover(PlayerbotAI* ai, State const& state, Party const& party)
     return bot->GetMapId() != 650 && Available(bot) && Available(tank) && bot->IsStandState() && ai->CanMove() &&
            !bot->IsInWater() && !tank->IsInWater() && !tank->IsFlying() && !tank->GetVehicle() &&
            !tank->GetTransport() && !DungeonKeys::OnGundrakBridge(bot) && !DungeonKeys::OnGundrakBridge(tank);
+}
+
+bool RedirectLoop(Player* player, Position const& goal, GroundPoint end)
+{
+    PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
+    if (!ai || !GroundPartyBot(player) || !Available(player))
+        return false;
+
+    ProjectedSteps& steps = Progress(ai).Projections;
+    WalkOrder const order = steps.Observe(getMSTime(), Ground(player->GetPosition()), end);
+    if (order == WalkOrder::Continue)
+        return false;
+
+    Party party;
+    PlayerbotAI* driver = Inspect(player, party) ? GET_PLAYERBOT_AI(party.Leader) : nullptr;
+    if (!driver || !Current(Progress(driver), party) || !CanRecover(ai, Progress(driver), party) ||
+        std::any_of(party.Members.begin(), party.Members.end(),
+                    [](Player* member) { return member->IsInCombat() || !member->IsAlive(); }))
+    {
+        steps = {};
+        return false;
+    }
+
+    steps.Goal = Ground(goal);
+    if (order == WalkOrder::Recover)
+        DungeonKeys::WalkRecoveryStep(player, goal, nullptr, &steps);
+    else if (order == WalkOrder::Block && party.Human)
+    {
+        Progress(driver).Control = Mode::Blocked;
+        Notify(driver, "dungeon_guide_regroup",
+               "A party member cannot reach me. Use guide follow to regroup or guide resume to retry.");
+    }
+    return true;
 }
 
 void Remember(GroundTrail& trail, Player* bot, uint32 now)
@@ -1752,7 +1794,10 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
     if (bot->IsInCombat())
     {
         if (GuidesMovement(bot))
+        {
+            Progress(ai).Projections = {};
             ReviewOrder(ai, false, true);
+        }
         Progress(ai).QuietSince = 0;
         if (PlayerbotAI::IsTank(bot))
             Progress(ai).Request.Clear();
@@ -1998,6 +2043,8 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
                                             (ai->HasGameClientMaster() && ai->GetMaster() != driver->GetMaster()));
         bool const allowed = !manual && (state.Control == Mode::Active || state.Control == Mode::Blocked);
         ReviewOrder(ai, allowed, fighting);
+        if (fighting || !allowed || (party.Human && state.Control == Mode::Blocked))
+            Progress(ai).Projections = {};
         if (manual)
             return false;
         if (state.Control == Mode::Paused)

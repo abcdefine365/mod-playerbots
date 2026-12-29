@@ -842,7 +842,8 @@ bool GroundedRendezvousStep(Player* player, Position const& goal)
 }
 
 // Search reachable ground before testing the goal. A visible point across a wall is not a route.
-static bool SearchRally(Player* player, Position const& goal, Player const* anchor, bool recovering = false)
+static bool SearchRally(Player* player, Position const& goal, Player const* anchor, bool recovering = false,
+                        DungeonGuide::ProjectedSteps const* avoid = nullptr)
 {
     float const initial = player->GetExactDist(goal);
     if (player->isMoving() || (!recovering && initial > 24.0f))
@@ -885,6 +886,8 @@ static bool SearchRally(Player* player, Position const& goal, Player const* anch
             // Recheck the next turn from the new floor before committing to a longer detour.
             if (recovering && path.size() > 9)
                 path.resize(9);
+            if (avoid && avoid->Rejected({path.back().x, path.back().y, path.back().z}))
+                return false;
             if (path.size() < 3)
                 return SurfaceStep(player, x(from), y(from), 1.8f);
 
@@ -935,9 +938,10 @@ bool WalkIntoSight(Player* player, Player* anchor)
     return player->IsInMap(anchor) && SearchRally(player, anchor->GetPosition(), anchor);
 }
 
-bool WalkRecoveryStep(Player* player, Position const& goal, Player const* anchor)
+bool WalkRecoveryStep(Player* player, Position const& goal, Player const* anchor,
+                      DungeonGuide::ProjectedSteps const* avoid)
 {
-    return (!anchor || player->IsInMap(anchor)) && SearchRally(player, goal, anchor, true);
+    return (!anchor || player->IsInMap(anchor)) && SearchRally(player, goal, anchor, true, avoid);
 }
 
 bool WalkGundrakBank(Player* player, Position const& goal)
