@@ -174,6 +174,13 @@ constexpr bool SupportedLeg(GroundPoint here, GroundPoint end, GroundPoint goal,
            dx * dx + dy * dy + dz * dz;
 }
 
+// A nominally level approach can project a short step below a loaded platform.
+constexpr bool BelowPlatform(float start, float projected, float goal, float floor)
+{
+    return goal >= start - 0.5f && projected < start - 1.5f && floor > projected + 1.5f && floor >= start - 1.5f &&
+           floor <= start + 1.5f;
+}
+
 struct GroundTrail
 {
     struct Sample

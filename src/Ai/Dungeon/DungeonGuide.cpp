@@ -381,14 +381,32 @@ bool TryPath(Player* player, Position const& goal, bool crossing = false)
     if (GuidesMovement(player) && RedirectLoop(player, goal, {points.back().x, points.back().y, points.back().z}))
         return true;
 
+    // The Forge platform can be above the search origin of a descending projection.
+    // Probe from the current floor, then walk only as far as the live surface allows.
+    auto belowFloor = [&](G3D::Vector3 const& point)
+    {
+        float const height = player->GetPositionZ();
+        return player->GetMapId() == MAP_THE_FORGE_OF_SOULS && point.z < height - 1.5f &&
+               BelowPlatform(
+                   height, point.z, goal.GetPositionZ(),
+                   player->GetMap()->GetHeight(player->GetPhaseMask(), point.x, point.y, height + 1.5f, true, 4.0f));
+    };
+    if (belowFloor(end))
+        return DungeonKeys::GroundedRendezvousStep(player, Position(end.x, end.y, player->GetPositionZ()));
+
     uint32 const previous = player->movespline->GetId();
     player->GetMotionMaster()->MoveSplinePath(&points, FORCED_MOVEMENT_RUN);
     // Escort can recompute a two-point path. Reject a different floor before the first update.
     if (points.size() == 2 && player->movespline->GetId() != previous && !player->movespline->Finalized() &&
         player->GetMotionMaster()->GetCurrentMovementGeneratorType() == ESCORT_MOTION_TYPE && !player->GetTransport() &&
-        !player->GetVehicle() && std::abs(player->movespline->FinalDestination().z - points.back().z) > 3.0f)
+        !player->GetVehicle() &&
+        (std::abs(player->movespline->FinalDestination().z - points.back().z) > 3.0f ||
+         belowFloor(player->movespline->FinalDestination())))
     {
+        bool const useSurface = belowFloor(player->movespline->FinalDestination());
         player->StopMoving();
+        if (useSurface)
+            return DungeonKeys::GroundedRendezvousStep(player, Position(end.x, end.y, player->GetPositionZ()));
         return false;
     }
     return true;
