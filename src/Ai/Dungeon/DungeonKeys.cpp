@@ -1248,8 +1248,32 @@ bool WalkBridgeDeck(Player* player, float targetX)
     return SurfaceStep(player, std::clamp(end, x - 6.0f, x + 6.0f), BridgeY);
 }
 
-// Return to solid ground on the far bank instead of chasing a raider through the deck.
-bool LeaveBridgeDeck(Player* player) { return WalkBridgeDeck(player, BridgeExit); }
+// Combat with a submerged Frenzy can persist at the end of the movable deck.
+// Continue up the east approach, stopping short of the next patrol.
+constexpr bool EastBank(float x, float y, float z)
+{
+    return x >= BridgeExit - 10.0f && x < 1831.0f && y > BridgeY - 6.0f && y < BridgeY + 6.0f && z > 117.0f &&
+           z < 129.0f;
+}
+
+static_assert(EastBank(1796.6f, 748.1f, 119.1f));
+static_assert(EastBank(1800.0f, 743.6f, 119.2f));
+static_assert(!EastBank(1800.0f, 743.6f, 107.6f));
+static_assert(!EastBank(1840.0f, 743.6f, 133.0f));
+
+bool LeaveBridgeDeck(Player* player, Player* tank)
+{
+    float const x = player->GetPositionX();
+    if (player->GetMapId() != MAP_GUNDRAK ||
+        (!OnBridge(player) && !EastBank(x, player->GetPositionY(), player->GetPositionZ())) || !BridgeOpen(player) ||
+        player->IsRooted() || player->IsFalling())
+        return false;
+
+    float const limit = player == tank ? 1831.0f : std::min(1831.0f, tank->GetPositionX() + 3.0f);
+    if (x >= limit - 0.5f)
+        return false;
+    return SurfaceStep(player, std::min(x + 6.0f, limit), BridgeY);
+}
 
 bool FollowBridge(PlayerbotAI* ai, Player* tank)
 {

@@ -36,7 +36,7 @@ bool RejoinPinnacle(PlayerbotAI* ai, Player* tank);
 bool OnGundrakBridge(Player* player);
 bool OnGundrakStairs(Player* player);
 bool WalkBridgeDeck(Player* player, float targetX);
-bool LeaveBridgeDeck(Player* player);
+bool LeaveBridgeDeck(Player* player, Player* tank);
 bool WalkGundrakBank(Player* player, Position const& goal);
 bool WalkPitBend(Player* player, Position const& goal);
 bool WalkRallyDetour(Player* player, Position const& goal);

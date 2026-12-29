@@ -2465,6 +2465,31 @@ static bool OnlySubmergedEnemies(Player* bot)
     return true;
 }
 
+// Keep the party together when a single member still has a combat reference
+// below the bridge. Any reachable enemy immediately returns control to combat.
+static bool FinishCrossing(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    if (bot->GetMapId() != MAP_GUNDRAK || ai->HasStrategy("stay", BOT_STATE_COMBAT))
+        return false;
+    Party party;
+    if (!AutonomousStep(ai, party))
+        return false;
+    bool submerged = false;
+    for (Player* member : party.Members)
+    {
+        if (!member->IsAlive() || member->HealthBelowPct(65) ||
+            (bot == party.Leader && member->GetExactDist(party.Leader) > 18.0f))
+            return false;
+        if (!member->IsInCombat())
+            continue;
+        if (!OnlySubmergedEnemies(member))
+            return false;
+        submerged = true;
+    }
+    return submerged && DungeonKeys::LeaveBridgeDeck(bot, party.Leader);
+}
+
 // Observe the actual tank even when there is no bot guide. Combat support cannot grant a pull.
 static bool AdjustFormation(PlayerbotAI* ai)
 {
@@ -2600,12 +2625,8 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
                 return TryPath(bot, party.Leader->GetPosition());
         }
 
-        if (DungeonKeys::OnGundrakBridge(bot) && OnlySubmergedEnemies(bot))
-        {
-            Party party;
-            if (AutonomousStep(ai, party))
-                return DungeonKeys::LeaveBridgeDeck(bot);
-        }
+        if (FinishCrossing(ai))
+            return true;
 
         // A cleric can stay behind the corner after the commander dies. An idle survivor
         // must get back in range to finish that fight before anyone can revive the tank.
@@ -2905,6 +2926,8 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
     if (fighting)
     {
         Progress(ai).HealGraceStart = 0;
+        if (FinishCrossing(ai))
+            return true;
         if (bot->GetMapId() == MAP_HALLS_OF_REFLECTION && !party.Human && state.Control == Mode::Active &&
             std::any_of(party.Members.begin(), party.Members.end(),
                         [](Player* member) { return !member->IsAlive(); }) &&
