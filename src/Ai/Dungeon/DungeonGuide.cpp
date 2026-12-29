@@ -1167,7 +1167,32 @@ bool CheckWalk(PlayerbotAI* ai, State& state, Party const& party, Position const
     return false;
 }
 
-bool WalkCrossing(PlayerbotAI* ai, GroundPoint here, Regions::Plan const& plan, uint32 stage)
+bool FollowLane(Player* bot, Party const& party, GroundPoint here, GroundPoint center)
+{
+    auto const& peers = party.Members;
+    auto const slot = std::find(peers.begin(), peers.end(), bot);
+    auto const leader = std::find(peers.begin(), peers.end(), party.Leader);
+    float const lane =
+        Regions::Lane(unsigned(slot - peers.begin()), unsigned(leader - peers.begin()), unsigned(peers.size()));
+    if (lane == 0.0f || here.Near(center, 8.0f))
+        return false;
+
+    GroundPoint point = Regions::Approach(here, center, lane);
+    point.Z = bot->GetMapHeight(point.X, point.Y, center.Z + 1.5f, true, 3.0f);
+    if (!point.Near(center, 2.3f) || std::abs(point.Z - center.Z) > 0.8f ||
+        !bot->IsWithinLOS(point.X, point.Y, point.Z + 1.5f))
+        return false;
+
+    for (Player* peer : peers)
+        if (peer != bot &&
+            peer->GetExactDist(point.X, point.Y, point.Z) < (IsRealPlayer(peer) || IsSelfBot(peer) ? 2.5f : 1.0f))
+            return false;
+
+    Position const stop(point.X, point.Y, point.Z);
+    return BodyFits(bot, stop) && TryPath(bot, stop, true);
+}
+
+bool WalkCrossing(PlayerbotAI* ai, GroundPoint here, Regions::Plan const& plan, uint32 stage, Party const* party)
 {
     Player* bot = ai->GetBot();
     CrossingRetry& retry = Progress(ai).Crossing;
@@ -1176,7 +1201,8 @@ bool WalkCrossing(PlayerbotAI* ai, GroundPoint here, Regions::Plan const& plan, 
         return true;
 
     Position const center(plan.Goal.X, plan.Goal.Y, plan.Goal.Z);
-    if (DungeonKeys::WalkPitBend(bot, center) || TryPath(bot, center, true))
+    if (DungeonKeys::WalkPitBend(bot, center) || (party && FollowLane(bot, *party, here, plan.Goal)) ||
+        TryPath(bot, center, true))
     {
         retry = {};
         return true;
@@ -1187,7 +1213,7 @@ bool WalkCrossing(PlayerbotAI* ai, GroundPoint here, Regions::Plan const& plan, 
 
 // The caller owns the objective and has already checked the party and its current controller.
 // A region can only split that walk into smaller legs. It cannot grant a pull or advance a script.
-bool WalkRoute(PlayerbotAI* ai, State const& state, Position const& goal)
+bool WalkRoute(PlayerbotAI* ai, State const& state, Position const& goal, Party const* party = nullptr)
 {
     Player* bot = ai->GetBot();
     if (!GuidesMovement(bot) || !sPlayerbotAIConfig.DungeonRegionNavigation || bot->isMoving() ||
@@ -1220,7 +1246,7 @@ bool WalkRoute(PlayerbotAI* ai, State const& state, Position const& goal)
     if (plan.Order == Regions::Action::Closed)
         return true;
     if (plan.Order == Regions::Action::Via)
-        return WalkCrossing(ai, here, plan, stage);
+        return WalkCrossing(ai, here, plan, stage, party);
 
     return Walk(bot, goal);
 }
@@ -3234,7 +3260,7 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
                                ? AtFormationStop(Ground(bot->GetPosition()), Ground(tank->GetPosition()))
                                : bot->GetExactDist(tank) <= 4.0f;
         if (!bot->GetVehicle() && (!close || separated))
-            WalkRoute(ai, state, tank->GetPosition());
+            WalkRoute(ai, state, tank->GetPosition(), &party);
         else if ((bot == party.Healer && bot->GetPowerPct(POWER_MANA) < MinMana) || bot->GetHealthPct() < 65.0f)
             return false;
 

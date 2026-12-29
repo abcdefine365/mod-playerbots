@@ -29,6 +29,27 @@ struct Link
     unsigned To;
 };
 
+// Assign lanes by roster order, never by an actor's distance from a moving leader.
+// The center remains the fallback for narrow crossings and for the leader.
+constexpr float Lane(unsigned slot, unsigned leader, unsigned size)
+{
+    if (slot >= size || leader >= size || slot == leader)
+        return 0.0f;
+
+    unsigned const index = slot < leader ? slot : slot - 1;
+    float const offset = 1.25f + 0.75f * ((index / 2) % 2);
+    return index % 2 ? -offset : offset;
+}
+
+inline GroundPoint Approach(GroundPoint here, GroundPoint center, float offset)
+{
+    float const dx = center.X - here.X, dy = center.Y - here.Y;
+    float const length = std::hypot(dx, dy);
+    if (length < 8.0f)
+        return center;
+    return {center.X - offset * dy / length, center.Y + offset * dx / length, center.Z};
+}
+
 enum class Action
 {
     Outside,
