@@ -10,6 +10,7 @@
 #include <cmath>
 #include <list>
 
+#include "AiObjectContext.h"
 #include "CellImpl.h"
 #include "Creature.h"
 #include "GridNotifiers.h"
@@ -21,6 +22,8 @@
 #include "PathGenerator.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
+#include "Spell.h"
+#include "SpellMgr.h"
 #include "Timer.h"
 
 namespace DungeonFormation
@@ -212,7 +215,97 @@ bool Anchor(Player* tank, State& state, Unit* target, Player* healer, GroupView 
     }
     return false;
 }
+float Room(Player* bot, GroupView party, Position const& p)
+{
+    float result = 30.0f;
+    for (Player* ally : party)
+        if (ally != bot && ally->IsAlive())
+            result = std::min(result, ally->GetExactDist(p));
+    return result;
+}
+
+bool Stable(State& state, Unit* victim, uint32 now)
+{
+    auto const id = victim->GetGUID().GetRawValue();
+    if (victim->isMoving() || state.Focus != id || std::cos(state.Facing - victim->GetOrientation()) < 0.86f)
+    {
+        state.Focus = id;
+        state.Settled = now;
+        state.Facing = victim->GetOrientation();
+        return false;
+    }
+    return getMSTimeDiff(state.Settled, now) >= 900;
+}
+
+bool SafeQuarter(Player* bot, Unit* target, Player* tank, Position const& p)
+{
+    if (!Sight(target, p))
+        return false;
+    for (Unit* enemy : tank->getAttackers())
+        if (enemy != target && enemy->IsAlive() && enemy->GetExactDist(p) < bot->GetMeleeRange(enemy) + 1.0f &&
+            std::cos(enemy->GetAngle(&p) - enemy->GetOrientation()) > 0.0f)
+            return false;
+    return true;
+}
+
+bool Melee(Player* bot, State& state, Unit* target, Player* tank, GroupView party, bool flank)
+{
+    float const cosine = std::cos(target->GetOrientation() - target->GetAngle(bot));
+    if (!bot->IsWithinMeleeRange(target) || !RearNeeded(cosine, target->GetVictim() == bot, true, flank))
+        return false;
+    float const reach = std::clamp(bot->GetMeleeRange(target) - 1.0f, 2.0f, 4.0f);
+    float const angle = flank ? 1.92f : 2.40f;
+    Position left = Offset(bot, target, target->GetOrientation() + angle, reach);
+    Position right = Offset(bot, target, target->GetOrientation() - angle, reach);
+    auto score = [&](Position const& p) { return bot->GetExactDist(p) - std::min(3.0f, Room(bot, party, p)); };
+    if (score(right) < score(left))
+        std::swap(left, right);
+
+    LocalStep step(bot, state, party);
+    for (Position const& p : {left, right})
+        if (target->GetExactDist(p) < bot->GetMeleeRange(target) && SafeQuarter(bot, target, tank, p) &&
+            step.Move(Step::Rear, p))
+            return true;
+    return false;
+}
+
+bool Ranged(Player* bot, State& state, Player* healer, Unit* target, GroupView party)
+{
+    float const distance = target->GetExactDist(bot);
+    float const minimum = bot->getClass() == CLASS_HUNTER ? HunterFloor(bot, target) : 0.0f;
+    float const room = Room(bot, party, bot->GetPosition());
+    if (!LeaveLane(target->GetVictim() == bot, true, room, distance, minimum) || distance > 29.0f ||
+        !bot->IsWithinLOSInMap(target) || !healer->IsWithinLOSInMap(bot))
+        return false;
+
+    auto const iterator = std::find(party.begin(), party.end(), bot);
+    float const side = (iterator - party.begin()) % 2 ? -1.0f : 1.0f;
+    float const radius = std::max({7.0f, minimum + 1.5f, std::min(27.0f, target->GetExactDist2d(bot))});
+    float const bearing = target->GetAngle(bot);
+    LocalStep step(bot, state, party);
+    for (float shift : {side, -side, 1.5f * side, -1.5f * side})
+    {
+        // Prefer retaining the current attack distance. A narrow lane can be shared.
+        Position const p = Offset(bot, target, bearing + shift * 5.0f / radius, radius);
+        if (target->GetExactDist(p) <= minimum || Room(bot, party, p) < 3.5f || healer->GetExactDist(p) > 32.0f ||
+            !Sight(healer, p) || !Sight(target, p))
+            continue;
+        if (step.Move(Step::Lane, p))
+            return true;
+    }
+    return false;
+}
 }  // namespace
+
+float HunterFloor(Player* bot, Unit* target)
+{
+    constexpr uint32 autoShot = 75;
+    SpellInfo const* shot = sSpellMgr->GetSpellInfo(autoShot);
+    if (!shot || !shot->RangeEntry)
+        return bot->GetMeleeRange(target);
+    return ShotFloor(bot->GetSpellMinRangeForTarget(target, shot), shot->RangeEntry->Flags == SPELL_RANGE_RANGED,
+                     bot->GetMeleeRange(target), bot->GetCombatReach() + target->GetCombatReach());
+}
 
 void Finish(Player* bot, State& state)
 {
@@ -242,7 +335,16 @@ bool Adjust(PlayerbotAI* ai, State& state, Player* tank, Player* healer, GroupVi
         return Cover(bot, state, tank, party);
     if (bot == tank && !target->ToCreature()->IsDungeonBoss())
         return Anchor(bot, state, target, healer, party);
-    return false;
+    if (bot == tank || target->ToCreature()->IsDungeonBoss() || target->GetVictim() != tank ||
+        !bot->getAttackers().empty() || !Stable(state, target, now))
+        return false;
+    Unit* victim = bot->GetVictim();
+    if (!victim)
+        victim = ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
+    if (victim != target)
+        return false;
+    return PlayerbotAI::IsRanged(bot, true) ? Ranged(bot, state, healer, target, party)
+                                            : Melee(bot, state, target, tank, party, false);
 }
 
 }  // namespace DungeonFormation

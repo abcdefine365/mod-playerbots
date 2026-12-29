@@ -21,7 +21,9 @@ enum class Step : std::uint8_t
     Hold,
     Cover,
     Retreat,
-    Anchor
+    Anchor,
+    Rear,
+    Lane
 };
 
 struct State
@@ -30,6 +32,9 @@ struct State
     std::uint32_t Moved = 0;
     std::uint32_t Spline = 0;
     std::uint32_t Instance = 0;
+    std::uint64_t Focus = 0;
+    std::uint32_t Settled = 0;
+    float Facing = 0.0f;
     Step Last = Step::Hold;
 };
 
@@ -69,6 +74,23 @@ constexpr bool KeepAnchor(unsigned threats, unsigned facing, bool stable)
 {
     return !stable || threats == 0 || threats != facing;
 }
+
+constexpr bool RearNeeded(float cosine, bool targeted, bool stable, bool tail)
+{
+    return !targeted && stable && (cosine > 0.0f || (tail && cosine < -0.65f));
+}
+
+constexpr bool LeaveLane(bool targeted, bool stable, float nearest, float distance, float minimum)
+{
+    return !targeted && stable && (nearest < 3.0f || distance <= minimum);
+}
+
+constexpr float ShotFloor(float minimum, bool ranged, float melee, float reach)
+{
+    return ranged ? minimum + melee : minimum > 0.0f ? minimum + reach : 0.0f;
+}
+
+float HunterFloor(Player* bot, Unit* target);
 
 bool Adjust(PlayerbotAI* ai, State& state, Player* tank, Player* healer, std::span<Player* const> party);
 void Finish(Player* bot, State& state);
