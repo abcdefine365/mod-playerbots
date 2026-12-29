@@ -30,6 +30,11 @@ constexpr bool CloseDrakeGap(float gap, float altitude, float platform, bool aut
            (gap < 40.0f || (autonomous && waiting));
 }
 
+constexpr bool SupportLanding(unsigned cleared, unsigned pad, float distance, bool autonomous, bool grounded)
+{
+    return autonomous && grounded && cleared > 6 && cleared <= 10 && pad < cleared - 6 && distance <= 8.0f;
+}
+
 // Drakos' eastern lip extends beyond X=1000. Only include supported ground
 // near the portal landing, never the void or the entrance ring.
 constexpr bool DrakosLip(float x, float y, float z, float floor)

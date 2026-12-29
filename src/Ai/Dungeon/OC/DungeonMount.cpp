@@ -223,6 +223,32 @@ bool WaitForTankLanding(Player* bot, Player* tank, InstanceScript* instance)
            DungeonMount::Riding(tank) && tank->GetVehicleBase()->GetExactDist2d(ConstructLandings[killed - 6]) <= 8.0f;
 }
 
+bool SupportPreviousLanding(PlayerbotAI* ai, Unit* drake, InstanceScript* instance, bool autonomous)
+{
+    if (!autonomous || instance->GetData(Varos) == DONE || !drake->movespline->Finalized())
+        return false;
+
+    uint32 const killed = instance->GetData(Constructs);
+    for (uint32 i = 0; i < std::size(ConstructLandings); ++i)
+    {
+        float const distance = drake->GetExactDist(ConstructLandings[i]);
+        if (distance > 8.0f || !DungeonGuide::SupportLanding(killed, i, distance, autonomous, SafeToLeave(drake)))
+            continue;
+
+        for (Player* ally : ai->GetAllPlayersInGroup())
+        {
+            if (!ally || !ally->IsAlive() || !ally->IsInCombat() || ally->GetVehicle() || ally->IsFalling() ||
+                !ally->IsWithinDistInMap(drake, 45.0f) || std::abs(ally->GetPositionZ() - drake->GetPositionZ()) > 6.0f)
+                continue;
+            for (Unit* enemy : ally->getAttackers())
+                if (enemy->IsCreature() && enemy->IsAlive() && !enemy->CanFly() &&
+                    ai->GetBot()->IsValidAttackTarget(enemy) && ally->IsWithinDistInMap(enemy, 30.0f))
+                    return true;
+        }
+    }
+    return false;
+}
+
 bool ClearSpireLeg(Unit* drake, Position const& to, Position const* turn = nullptr)
 {
     // A ray between the pillars can pass through the hollow center. Stay on the outer ring.
@@ -745,6 +771,12 @@ bool DungeonMount::FinishLanding(PlayerbotAI* ai, bool autonomous)
     // A ground pull can start before the last drake reaches the platform.
     Position stop = NextPlatform(bot, instance);
     Unit* drake = bot->GetVehicleBase();
+    // The construct count can advance while other enemies still attack a rider on foot.
+    if (SupportPreviousLanding(ai, drake, instance, autonomous))
+    {
+        bot->ExitVehicle();
+        return true;
+    }
     // A ground pack can engage the first rider while others are still crossing the gap.
     // Extend the approach only toward a fighting ally hovering above this landing.
     float const gap = drake->GetExactDist2d(stop);
