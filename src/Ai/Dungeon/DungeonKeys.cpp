@@ -20,6 +20,7 @@
 #include "Map.h"
 #include "MotionMaster.h"
 #include "MoveSpline.h"
+#include "MovementTypedefs.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -1020,19 +1021,52 @@ bool UnsafePoint(PlayerbotAI* ai, uint32 map, float x, float y, float z)
            DungeonGuide::HasActiveParty(ai);
 }
 
-bool RecoverLanding(Player* player)
+static bool FinishLanding(Player* player)
 {
-    // A headless player can stop above the floor after Gravity Well or a fight on the Hadronox ramp.
-    if (!player || !player->IsInWorld() ||
-        (player->GetMapId() != MAP_THE_NEXUS && player->GetMapId() != MAP_AZJOL_NERUB &&
-         player->GetMapId() != MAP_PIT_OF_SARON && player->GetMapId() != 602) || player->IsBeingTeleported() ||
-        !player->IsAlive() || player->IsInCombat() || IsRealPlayer(player) || IsSelfBot(player) ||
-        player->GetVehicle() || player->GetTransport() || player->IsFlying() || player->IsGravityDisabled() ||
-        player->IsHovering() || player->IsInWater() || player->IsCrowdControlled() || player->IsRooted() ||
+    MovementInfo landing = player->m_movementInfo;
+    landing.pos.Relocate(player->GetPosition());
+    player->HandleFall(landing);
+    player->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_LANDING);
+    player->RemoveUnitMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR);
+    player->m_movementInfo.SetFallTime(0);
+    player->SetFallInformation(0, player->GetPositionZ());
+    return true;
+}
+
+bool RecoverLanding(Player* player, DungeonGuide::LandingCheck& check)
+{
+    if (!player || !player->IsInWorld() || !player->GetSession() || !player->GetSession()->IsHeadless() ||
+        !player->GetMap()->IsNonRaidDungeon() || player->IsBeingTeleported() || !player->IsAlive() ||
+        player->IsInCombat() || IsRealPlayer(player) || IsSelfBot(player) || player->GetVehicle() ||
+        player->GetTransport() || player->IsFlying() || player->IsGravityDisabled() || player->IsHovering() ||
+        player->IsInWater() || player->IsCrowdControlled() || player->IsRooted() ||
         player->HasUnitState(UNIT_STATE_IN_FLIGHT) || !player->movespline->Finalized())
+    {
+        check = {};
         return false;
+    }
 
     float const z = player->GetPositionZ();
+    if (player->Unit::IsFalling() && player->GetMotionMaster()->GetCurrentMovementGeneratorType() == IDLE_MOTION_TYPE &&
+        !player->IsNonMeleeSpellCast(false) && !OnGundrakBridge(player))
+    {
+        float const x = player->GetPositionX(), y = player->GetPositionY();
+        float const support = player->GetMapHeight(x, y, z + 0.5f, true, 2.0f);
+        bool const grounded = std::abs(z - support) < 0.3f &&
+                              player->GetMap()->isInLineOfSight(x, y, z + 0.2f, x, y, z + player->GetCollisionHeight(),
+                                                                player->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS,
+                                                                VMAP::ModelIgnoreFlags::Nothing);
+        if (check.Observe(getMSTime(), player->GetInstanceId(), player->movespline->GetId(), {x, y, z}, grounded))
+            return FinishLanding(player);
+    }
+    else
+        check = {};
+
+    // Only known encounter surfaces can trigger a new descent from above the ground.
+    if (player->GetMapId() != MAP_THE_NEXUS && player->GetMapId() != MAP_AZJOL_NERUB &&
+        player->GetMapId() != MAP_PIT_OF_SARON && player->GetMapId() != 602)
+        return false;
+
     bool const ramp = player->GetMapId() == MAP_AZJOL_NERUB;
     bool const forge = player->GetMapId() == MAP_PIT_OF_SARON;
     bool const lightning = player->GetMapId() == 602;
@@ -1075,16 +1109,7 @@ bool RecoverLanding(Player* player)
     // Complete only a finished falling spline on the floor. Keep the normal damage calculation.
     if (player->HasUnitMovementFlag(MOVEMENTFLAG_FALLING) && player->movespline->isFalling() &&
         std::abs(z - floor) < 0.5f)
-    {
-        MovementInfo landing = player->m_movementInfo;
-        landing.pos.Relocate(player->GetPosition());
-        player->HandleFall(landing);
-        player->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_LANDING);
-        player->RemoveUnitMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR);
-        player->m_movementInfo.SetFallTime(0);
-        player->SetFallInformation(0, z);
-        return true;
-    }
+        return FinishLanding(player);
 
     if (player->isMoving() || player->Unit::IsFalling() || player->IsNonMeleeSpellCast(false) || z - floor < 3.0f ||
         z - floor > (forge ? 45.0f : 18.0f) ||

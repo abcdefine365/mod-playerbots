@@ -47,6 +47,7 @@ struct ReturnRoute
 
 struct State
 {
+    LandingCheck Landing;
     std::array<WalkProgress, 5> Walks{};
     std::array<GroundTrail, 5> Trails{};
     uint32 LastRetreat = 0;

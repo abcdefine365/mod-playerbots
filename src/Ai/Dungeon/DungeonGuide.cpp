@@ -2014,7 +2014,8 @@ bool Update(PlayerbotAI* ai)
         return false;
     }
 
-    if ((state.Control == Mode::Active || state.Control == Mode::Blocked) && DungeonKeys::RecoverLanding(bot))
+    if ((state.Control == Mode::Active || state.Control == Mode::Blocked) &&
+        DungeonKeys::RecoverLanding(bot, Progress(ai).Landing))
         return true;
 
     // Readiness gates the next pull. A credited final boss needs no further rally, even when

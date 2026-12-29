@@ -16,6 +16,11 @@ class Player;
 struct Position;
 class PlayerbotAI;
 
+namespace DungeonGuide
+{
+struct LandingCheck;
+}
+
 namespace DungeonKeys
 {
 std::span<Landmark const> Route(Player* player);
@@ -23,7 +28,7 @@ bool Done(Player* player, uint32 bossEntry);
 
 // The guide calls Update for its ready tank and the rejoin helpers for its followers.
 bool Update(PlayerbotAI* ai);
-bool RecoverLanding(Player* player);
+bool RecoverLanding(Player* player, DungeonGuide::LandingCheck& check);
 bool UnsafePoint(PlayerbotAI* ai, uint32 map, float x, float y, float z);
 bool RejoinPinnacle(PlayerbotAI* ai, Player* tank);
 bool OnGundrakBridge(Player* player);

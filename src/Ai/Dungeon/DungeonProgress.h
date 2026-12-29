@@ -23,6 +23,35 @@ struct GroundPoint
     }
 };
 
+// A headless player can keep a fall flag after the landing spline has been replaced.
+// Require repeated support at the same position on the same finished spline.
+struct LandingCheck
+{
+    GroundPoint Point;
+    std::uint32_t Instance = 0, Spline = 0, Since = 0, Last = 0;
+    bool Tracking = false;
+
+    constexpr bool Observe(std::uint32_t now, std::uint32_t instance, std::uint32_t spline, GroundPoint point,
+                           bool supported)
+    {
+        if (!supported)
+        {
+            Tracking = false;
+            return false;
+        }
+        if (!Tracking || Instance != instance || Spline != spline || now - Last > 2000 || !point.Near(Point, 0.1f))
+        {
+            *this = {point, instance, spline, now, now, true};
+            return false;
+        }
+        Last = now;
+        if (now - Since < 3000)
+            return false;
+        Tracking = false;
+        return true;
+    }
+};
+
 struct GroundTrail
 {
     struct Sample
