@@ -445,7 +445,7 @@ Unit* Target(Player* tank, Position const& next)
 
         // Leave the streams from the three doors to Hadronox. Chasing each wave
         // pulls the party away from the crusher packs and into the next spawn.
-        if (tank->GetMapId() == 601 && tank->GetMap()->IsHeroic() && unit->EntryEquals(29062, 29063, 29064) &&
+        if (tank->GetMapId() == MAP_AZJOL_NERUB && unit->EntryEquals(29062, 29063, 29064) &&
             (!unit->GetVictim() || !unit->GetVictim()->IsControlledByPlayer()))
             continue;
 
