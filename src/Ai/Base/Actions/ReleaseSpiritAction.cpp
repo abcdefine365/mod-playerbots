@@ -5,13 +5,16 @@
  */
 
 #include "ReleaseSpiritAction.h"
+
 #include "Corpse.h"
+#include "Creature.h"
 #include "DungeonGuide.h"
 #include "Event.h"
 #include "GameGraveyard.h"
 #include "Group.h"
 #include "InstanceScript.h"
 #include "Log.h"
+#include "Map.h"
 #include "NearestNpcsValue.h"
 #include "ObjectDefines.h"
 #include "ObjectGuid.h"
@@ -35,6 +38,14 @@ bool HasSurvivorInEncounter(Player* player)
     if (!active && player->GetMapId() == MAP_THE_OCULUS)
         for (uint32 encounter = 0; encounter < 4 && !active; ++encounter)
             active = instance->GetData(encounter) == IN_PROGRESS;
+
+    // Tyrannus starts zone combat on dismount without setting the encounter to IN_PROGRESS.
+    if (!active && player->GetMapId() == MAP_PIT_OF_SARON)
+    {
+        constexpr uint32 TyrannusGuid = 15;
+        if (Creature* boss = player->GetMap()->GetCreature(instance->GetGuidData(TyrannusGuid)))
+            active = boss->GetEntry() == 36658 && boss->IsAlive() && boss->IsInCombat();
+    }
 
     if (!active)
         return false;
