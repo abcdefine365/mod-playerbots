@@ -28,6 +28,7 @@ constexpr uint32 SecondAmbush = 4;
 constexpr uint32 FallenWarrior = 36841;
 constexpr uint32 WrathboneColdwraith = 36842;
 constexpr uint32 Permafrost = 70336;
+constexpr uint32 PermafrostNormal = 68786;
 constexpr uint32 SaroniteRock = 196485;
 constexpr uint32 GarfrostGuid = 12;
 constexpr uint32 OverlordsBrand = 69172;
@@ -105,6 +106,8 @@ bool HealingGarfrost(Player* player)
 bool NeedsCover(Player* player)
 {
     Aura* frost = player->GetAura(Permafrost);
+    if (!frost)
+        frost = player->GetAura(PermafrostNormal);
     return frost && frost->GetStackAmount() >= CoverStacks && !PlayerbotAI::IsTank(player);
 }
 
@@ -188,18 +191,24 @@ bool PoSCoverAction::Execute(Event /*event*/)
         boss->GetVictim() == bot)
         return false;
 
-    if (HealingGarfrost(bot))
+    if (!botAI->CanMove() || bot->IsFalling() || bot->IsNonMeleeSpellCast(false, false, true) ||
+        botAI->HasStrategy("stay", BOT_STATE_COMBAT))
+        return false;
+    Player* tank = HealingGarfrost(bot) ? DungeonGuide::Tank(bot) : nullptr;
+    if (tank && tank->IsAlive())
     {
-        Player* tank = DungeonGuide::Tank(bot);
-        if (tank && tank->IsAlive() && tank->HealthBelowPct(80) && !bot->IsWithinLOSInMap(tank) &&
-            botAI->CanMove() && !bot->isMoving() && !bot->IsNonMeleeSpellCast(false))
+        bool const linked = bot->GetExactDist(tank) <= 35.0f && bot->IsWithinLOSInMap(tank);
+        if (linked && EmergencyHeal(tank))
+            return false;
+        if (!linked && !bot->isMoving())
         {
             float const bearing = tank->GetAngle(bot);
             for (float offset : {0.8f, -0.8f, 1.4f, -1.4f, 2.0f, -2.0f})
             {
                 float const x = tank->GetPositionX() + 12.0f * std::cos(bearing + offset);
                 float const y = tank->GetPositionY() + 12.0f * std::sin(bearing + offset);
-                float const z = bot->GetMapHeight(x, y, bot->GetPositionZ() + 2.0f, true, 6.0f);
+                float const z =
+                    bot->GetMap()->GetHeight(bot->GetPhaseMask(), x, y, bot->GetPositionZ() + 2.0f, true, 6.0f);
                 if (std::abs(z - bot->GetPositionZ()) < 3.0f && bot->GetExactDist(x, y, z) < MaxDetour &&
                     boss->GetExactDist(x, y, z) > 6.0f && tank->IsWithinLOS(x, y, z + 1.0f) &&
                     bot->IsWithinLOS(x, y, z + 1.0f) &&
@@ -234,7 +243,11 @@ bool PoSCoverAction::Execute(Event /*event*/)
             continue;
 
         float const z = bot->GetMapHeight(x, y, rock->GetPositionZ());
-        if (z == INVALID_HEIGHT)
+        if (z == INVALID_HEIGHT || std::abs(z - rock->GetPositionZ()) > 3.0f ||
+            boss->GetExactDist(x, y, z) <= boss->GetMeleeRange(bot))
+            continue;
+        // Standing behind a rock is useful only if the healer can still reach the tank.
+        if (tank && tank->IsAlive() && (tank->GetExactDist(x, y, z) > 32.0f || !tank->IsWithinLOS(x, y, z + 1.5f)))
             continue;
         bestDistance = detour;
         destination.Relocate(x, y, z);
