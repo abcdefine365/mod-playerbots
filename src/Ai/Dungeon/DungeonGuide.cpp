@@ -1832,8 +1832,10 @@ bool Update(PlayerbotAI* ai)
 
     // One owner per local recovery. Hold a checked spline through arrival and keep the tank as the anchor.
     bool const bend = tank->GetMapId() == MAP_PIT_OF_SARON && tank->GetExactDist(860.0f, 58.0f, 517.0f) < 17.0f;
-    bool const local =
-        bend || tank->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM || tank->GetMapId() == MAP_HALLS_OF_REFLECTION;
+    bool const ledge = tank->GetMapId() == MAP_DRAK_THARON_KEEP &&
+                       bot->GetExactDist(-497.4f, -584.0f, 6.4f) < 5.0f && tank->GetPositionZ() < 3.0f;
+    bool const local = bend || ledge || tank->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM ||
+                       tank->GetMapId() == MAP_HALLS_OF_REFLECTION;
     bool const authorized =
         !state.BossWait && (state.Control == Mode::Active || (!party.Human && state.Control == Mode::Blocked));
     if (local && authorized && Available(tank) && !tank->isMoving() && !tank->GetVehicle() && !tank->GetTransport() &&
