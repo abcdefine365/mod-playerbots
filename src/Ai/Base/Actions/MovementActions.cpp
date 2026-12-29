@@ -66,6 +66,32 @@ bool BelowForgeDeck(Player* player, G3D::Vector3 const& goal)
            std::hypot(goal.x - 5149.2f, goal.y - 2344.8f) < 14.0f;
 }
 
+bool CrossesObject(Player* player, G3D::Vector3 const& goal, Movement::PointsArray const& points)
+{
+    // Combat point orders use the static mesh. A forge, boulder or closed gate can cut through it.
+    if (!player->GetMap()->IsNonRaidDungeon() || player->GetMapId() == 650 || player->IsFalling() ||
+        player->IsGravityDisabled() || player->IsHovering() || player->IsInWater())
+        return false;
+
+    auto clear = [player, height = player->GetCollisionHeight()](G3D::Vector3 const& a, G3D::Vector3 const& b)
+    {
+        return player->GetMap()->isInLineOfSight(a.x, a.y, a.z + height, b.x, b.y, b.z + height, player->GetPhaseMask(),
+                                                 LINEOFSIGHT_CHECK_GOBJECT_ALL, VMAP::ModelIgnoreFlags::Nothing);
+    };
+    G3D::Vector3 previous(player->GetPositionX(), player->GetPositionY(), player->GetPositionZ());
+    if (clear(previous, goal))
+        return false;
+
+    // Keep an actual path around the obstruction even when the straight ray fails.
+    for (auto const& point : points)
+    {
+        if (!clear(previous, point))
+            return true;
+        previous = point;
+    }
+    return !clear(previous, goal);
+}
+
 bool InvalidGuidePath(Player* player, G3D::Vector3 const& goal, Movement::PointsArray const& points)
 {
     if (!player->GetGroup() || !player->GetMap()->IsDungeon() || !player->IsAlive() || player->GetTransport() ||
@@ -84,7 +110,7 @@ bool InvalidGuidePath(Player* player, G3D::Vector3 const& goal, Movement::Points
         previous = point;
     }
     bool const vertical = invalid || VerticalStep(previous, goal);
-    if (!vertical && !BelowForgeDeck(player, goal))
+    if (!vertical && !BelowForgeDeck(player, goal) && !CrossesObject(player, goal, points))
         return false;
 
     Player* tank = DungeonGuide::Tank(player);
@@ -382,6 +408,7 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
     {
         bool const pinnacle = bot->GetMapId() == MAP_UTGARDE_PINNACLE;
         if (pinnacle || BelowForgeDeck(bot, {x, y, z}) ||
+            (bot->GetGroup() && bot->GetMap()->IsNonRaidDungeon() && CrossesObject(bot, {x, y, z}, {})) ||
             (generatePath && bot->GetGroup() && bot->GetMap()->IsDungeon() &&
              VerticalStep({bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}, {x, y, z})))
         {

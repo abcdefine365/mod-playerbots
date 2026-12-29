@@ -276,8 +276,13 @@ bool TryPath(Player* player, Position const& goal)
             }
         }
 
-        if (!player->GetMap()->isInLineOfSight(a.x, a.y, a.z + 1.5f, b.x, b.y, b.z + 1.5f, player->GetPhaseMask(),
-                                               LINEOFSIGHT_CHECK_GOBJECT_ALL, VMAP::ModelIgnoreFlags::Nothing))
+        auto clear = [&](float height)
+        {
+            return player->GetMap()->isInLineOfSight(a.x, a.y, a.z + height, b.x, b.y, b.z + height,
+                                                     player->GetPhaseMask(), LINEOFSIGHT_CHECK_GOBJECT_ALL,
+                                                     VMAP::ModelIgnoreFlags::Nothing);
+        };
+        if (!clear(1.5f) || !clear(player->GetCollisionHeight()))
         {
             points.resize(i);
             break;
@@ -951,6 +956,20 @@ bool CheckWalk(PlayerbotAI* ai, State& state, Party const& party, Position const
                 TryPath(bot, goal);
             return true;
         case WalkOrder::Block:
+            // Temporary cover can outlast the fight. Stop sending paths while a live object
+            // blocks an otherwise clear sight ray. Resume as soon as the obstruction clears.
+            if (bot != tank && !party.Human && getMSTimeDiff(walk.Improved, now) < 6 * MINUTE * IN_MILLISECONDS &&
+                bot->IsWithinLOSInMap(tank, VMAP::ModelIgnoreFlags::Nothing, LINEOFSIGHT_CHECK_VMAP) &&
+                !bot->IsWithinLOSInMap(tank, VMAP::ModelIgnoreFlags::Nothing, LINEOFSIGHT_CHECK_GOBJECT_ALL))
+            {
+                walk.Obstructed = true;
+                return true;
+            }
+            if (walk.Obstructed && bot->IsWithinLOSInMap(tank))
+            {
+                walk = {};
+                return false;
+            }
             state.Control = Mode::Blocked;
             Notify(GET_PLAYERBOT_AI(tank), "dungeon_guide_regroup",
                    "A party member cannot reach me. Use guide follow to regroup or guide resume to retry.");

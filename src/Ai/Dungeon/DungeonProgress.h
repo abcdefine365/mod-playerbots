@@ -83,6 +83,7 @@ struct WalkProgress
     bool Stopped = false;
     bool Pair = false;
     bool Together = false;
+    bool Obstructed = false;
 
     constexpr WalkOrder Observe(Time now, unsigned step, GroundPoint here, GroundPoint goal, float distance,
                                 bool moving, bool joined)
@@ -115,7 +116,7 @@ struct WalkProgress
             Improved = now;
             Best = distance;
             Reversals = Attempts = 0;
-            Stopped = Pair = false;
+            Stopped = Pair = Obstructed = false;
         }
         if (!moving && (!Stopped || !here.Near(Last, 0.6f)))
         {
