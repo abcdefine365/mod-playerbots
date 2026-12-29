@@ -1780,22 +1780,40 @@ bool Update(PlayerbotAI* ai)
         if (bot == tank && (bot->isMoving() || RegroupGroundedParty(party)))
             return true;
 
+        // Keep one checked route to the road. Switching to follow at the lip reverses the last step.
+        Position const road(860.0f, 58.0f, 517.3f);
+        uint32 const now = getMSTime();
+        uint32& last = Progress(ai).LastRallyDetour;
+        constexpr float detourRadius = 12.0f;  // Half the width of the local search grid.
+        bool const recovering = bot != tank && !bot->IsWithinLOSInMap(tank) && bot->GetExactDist(road) < detourRadius;
+        if (recovering)
+        {
+            if (bot->isMoving())
+                return true;
+
+            if (!last || getMSTimeDiff(last, now) >= 10 * IN_MILLISECONDS)
+            {
+                last = now;
+                if (DungeonKeys::WalkRallyDetour(bot, road))
+                    return true;
+            }
+        }
+
         // The north face of the rock at (860, 61) cannot be crossed directly.
         // Rejoin the west lane first, then follow the visible road uphill.
-        Position const rally = bot->GetPositionY() > 60.0f && bot->GetPositionX() > 854.0f
-                                   ? Position(852.7f, 59.9f, 515.2f)
-                                   : Position(860.0f, 58.0f, 517.3f);
+        Position const rally =
+            bot->GetPositionY() > 60.0f && bot->GetPositionX() > 854.0f ? Position(852.7f, 59.9f, 515.2f) : road;
         if (bot->GetExactDist2d(rally) < 1.0f || DungeonKeys::GroundedRendezvousStep(bot, rally))
             return true;
 
-        uint32 const now = getMSTime();
-        uint32& last = Progress(ai).LastRallyDetour;
         if (!last || getMSTimeDiff(last, now) >= 10 * IN_MILLISECONDS)
         {
             last = now;
             if (DungeonKeys::WalkRallyDetour(bot, rally))
                 return true;
         }
+        if (recovering)
+            return true;
     }
 
     if (bot != tank && !party.Human && bot->GetMapId() == MAP_PIT_OF_SARON &&
