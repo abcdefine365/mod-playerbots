@@ -24,9 +24,13 @@ The guide does not change the party leader or move a human character.
 | `guide follow` | Take the lead and return the bot to normal follow behavior. |
 | `guide pull` | Select a hostile target first. Request that single pull when the party is ready. |
 | `guide ready` | Confirm a pending encounter or scripted event. |
+| `guide status` | Ask why the tank is waiting. This never starts the route or confirms an encounter. |
 
-If the tank stops, check for a dead or distant party member, low healer mana or a
-readiness request. Use `guide follow` to navigate a section yourself. The group still
+When confirmation is required, the tank asks once and sends up to two reminders.
+Only the controlling player can confirm. During guided combat the tank can warn
+that player about observed hazards such as Pursuit and Lightning Nova. If a pull
+is refused, check the target, healer mana, line of sight, and any stay order.
+Use `guide follow` to navigate a section yourself. The group still
 needs the usual quests and equipment for entry. Testing has found incomplete encounter
 credit in the Violet Hold and the Alliance version of the heroic Nexus.
 

@@ -716,6 +716,77 @@ void PromptForBoss(PlayerbotAI* ai)
             "dungeon_guide_boss", "Ready for the boss? Use guide ready or guide pause.", {}));
 }
 
+void Reply(PlayerbotAI* ai, Feedback& feedback, Signal reason, bool requested = true)
+{
+    if (!ai->HasGameClientMaster() || !ai->GetBot()->GetGroup() ||
+        ai->GetBot()->GetGroup() != ai->GetMaster()->GetGroup() || !feedback.Send(reason, getMSTime(), requested))
+        return;
+    Message const message = Describe(reason);
+    ai->TellMasterNoFacing(PlayerbotTextMgr::instance().GetBotTextOrDefault(message.Key, message.Text, {}));
+}
+
+Signal Readiness(Party const& party)
+{
+    Player* tank = party.Leader;
+    for (Player* member : party.Members)
+    {
+        if (!member->IsAlive())
+            return Signal::Revive;
+        if (member->IsInCombat())
+            return Signal::Combat;
+        if (!tank->IsWithinDistInMap(member, GatherRadius))
+            return Signal::Range;
+        if (member != tank && (!tank->IsWithinLOSInMap(member) || !member->IsWithinLOSInMap(tank)))
+            return Signal::Sight;
+    }
+    if (party.Healer->GetPowerPct(POWER_MANA) < MinMana)
+        return Signal::Mana;
+    return Ready(party) ? Signal::Ready : Signal::Recover;
+}
+
+Signal Status(PlayerbotAI* ai, State const& state, Party const& party)
+{
+    if (!Current(state, party))
+        return Signal::Offer;
+    if (state.BossWait)
+        return Signal::Confirm;
+    if (state.Request)
+        return Signal::Pending;
+    if (state.Control == Mode::Paused)
+        return Signal::Paused;
+    if (state.Control == Mode::Follow)
+        return Signal::Follow;
+    if (state.Control == Mode::Blocked)
+        return Signal::Blocked;
+    if (state.Control == Mode::Waiting)
+        return Signal::Offer;
+    if (ai->HasStrategy("stay", BOT_STATE_NON_COMBAT))
+        return Signal::Hold;
+    return Readiness(party);
+}
+
+void WarnController(PlayerbotAI* ai)
+{
+    if (!ai->HasGameClientMaster())
+        return;
+    Player* tank = ai->GetBot();
+    State& state = Progress(ai);
+    Player* owner = ai->GetMaster();
+    if (!state.Human || state.Control != Mode::Active || state.Controller != owner->GetGUID() || !owner->IsAlive() ||
+        !owner->IsInMap(tank) || !owner->IsWithinDistInMap(tank, 80.0f))
+        return;
+    Unit* focus = tank->GetVictim();
+    Spell* cast = focus && focus->IsCreature() ? focus->GetCurrentSpell(CURRENT_GENERIC_SPELL) : nullptr;
+    Signal const signal =
+        Hazard(cast ? cast->GetSpellInfo()->Id : 0, owner->HasAura(68987), owner->HasAura(50833),
+               owner->GetAuraCount(48095), std::max(owner->GetAuraCount(70336), owner->GetAuraCount(68786)));
+    if (signal == Signal::None)
+        return;
+    Party party;
+    if (Inspect(tank, party) && party.Leader == tank && Current(state, party))
+        Reply(ai, state.Warning, signal, false);
+}
+
 // One landmark can contain several bosses or scripted starts. Bind the answer to the actual encounter.
 bool Confirm(PlayerbotAI* ai, State& state, uint32 key)
 {
@@ -1907,6 +1978,22 @@ bool Command(PlayerbotAI* ai, Player* owner, std::string const& text)
         return false;
 
     State& state = Progress(ai);
+    // A status query must neither reset the guide nor acknowledge a pending encounter.
+    if (text == "guide status")
+    {
+        Party current;
+        if (!Inspect(bot, current))
+        {
+            if (!PlayerbotAI::IsTank(bot))
+                return false;
+            Reply(ai, state.Reply, Signal::Roster);
+            return true;
+        }
+        if (current.Leader != bot)
+            return false;
+        Reply(ai, state.Reply, Status(ai, state, current));
+        return true;
+    }
     // A death, transfer or temporary disconnect must not prevent the controller from stopping the route.
     if ((text == "guide pause" || text == "guide follow") && state.Group == bot->GetGroup()->GetGUID())
     {
@@ -1915,6 +2002,7 @@ bool Command(PlayerbotAI* ai, Player* owner, std::string const& text)
         bool const moving = leading || state.Request;
         CancelOrder(ai, state);
         state.Control = text == "guide pause" && leading ? Mode::Paused : Mode::Follow;
+        state.Warning = {};
         if (GuidesMovement(bot))
             ReviewOrder(ai, false, bot->IsInCombat());
         else if (moving && !bot->IsInCombat() && bot->IsAlive() && !bot->IsFalling() && !bot->GetVehicle())
@@ -1948,9 +2036,21 @@ bool Command(PlayerbotAI* ai, Player* owner, std::string const& text)
 
     if (text == "guide pull")
     {
+        if (ai->HasStrategy("stay", BOT_STATE_NON_COMBAT))
+        {
+            Reply(ai, state.Reply, Signal::Hold);
+            return true;
+        }
         Unit* selected = owner->GetSelectedUnit();
         if (ai->GetState() != BOT_STATE_NON_COMBAT || !Ready(party) || !Eligible(bot, selected))
+        {
+            Signal const reason = Readiness(party);
+            Reply(ai, state.Reply,
+                  reason != Signal::Ready                  ? reason
+                  : ai->GetState() != BOT_STATE_NON_COMBAT ? Signal::Combat
+                                                           : Signal::Target);
             return true;
+        }
 
         // This command authorizes the marked target only. Preserve the previous control mode.
         CancelOrder(ai, state);
@@ -2414,6 +2514,7 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
 
     if (bot->IsInCombat())
     {
+        WarnController(ai);
         if (GuidesMovement(bot))
         {
             Progress(ai).Projections = {};
@@ -2837,9 +2938,17 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
         if (bot != tank)
             return false;
 
+        if (manual)
+        {
+            CancelOrder(ai, state);
+            Reply(ai, state.Reply, Signal::Hold);
+            return false;
+        }
         Unit* target = ai->GetUnit(state.Request);
         if (!Ready(party) || !Eligible(tank, target) || !IssuePull(ai, state, target, getMSTime()))
         {
+            if (state.Human)
+                Reply(ai, state.Reply, Ready(party) ? Signal::Target : Readiness(party));
             CancelOrder(ai, state);
             if (state.Control == Mode::Active)
                 state.Control = Mode::Paused;

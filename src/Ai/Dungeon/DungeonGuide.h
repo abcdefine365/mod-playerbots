@@ -12,6 +12,7 @@
 
 #include "DungeonFormation.h"
 #include "DungeonProgress.h"
+#include "DungeonSignals.h"
 #include "ObjectGuid.h"
 #include "Value.h"
 
@@ -83,6 +84,8 @@ struct State
     uint32 Attempts = 0;
     uint32 ReadyStep = 0;
     BossPrompt Prompt;
+    Feedback Reply;
+    Feedback Warning;
     uint32 PatrolWait = 0;
     uint32 WaitingForBoss = 0;
     uint32 BossSeen = 0;
