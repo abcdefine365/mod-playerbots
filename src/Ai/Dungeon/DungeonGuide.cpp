@@ -3149,19 +3149,18 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
             return true;
     }
 
-    // At the tunnel wall even stacked players of different heights can lose line of sight.
-    // Move the party back to the center of the cleared passage.
+    // Recheck both directions. The shortest actor can see the tank under a lip while a taller one cannot.
+    GroundPoint rally;
     if (!party.Human && state.Control == Mode::Blocked && tank->GetMapId() == MAP_PIT_OF_SARON &&
-        tank->GetExactDist(1076.6f, -40.9f, 633.3f) < 9.0f && Available(bot) && ai->CanMove() &&
+        Regions::TunnelCenter(Ground(tank->GetPosition()), rally) && Available(bot) && ai->CanMove() &&
         !bot->GetVehicle() && !bot->GetTransport() &&
-        std::all_of(party.Members.begin(), party.Members.end(), [tank](Player* member)
-        {
-            return Available(member) && member->GetExactDist(tank) < 12.0f;
-        }) && std::any_of(party.Members.begin(), party.Members.end(),
-                         [tank](Player* member) { return !member->IsWithinLOSInMap(tank); }))
+        std::all_of(party.Members.begin(), party.Members.end(),
+                    [tank](Player* member) { return Available(member) && member->GetExactDist(tank) < 12.0f; }) &&
+        std::any_of(party.Members.begin(), party.Members.end(), [tank](Player* member)
+                    { return !member->IsWithinLOSInMap(tank) || !tank->IsWithinLOSInMap(member); }))
     {
-        Position const center(1069.47f, -39.89f, 633.69f);
-        if (DungeonKeys::GroundedRendezvousStep(bot, center) || TryPath(bot, center))
+        Position const center(rally.X, rally.Y, rally.Z);
+        if (DungeonKeys::GroundedRendezvousStep(bot, center) || TryPath(bot, center, true))
             return true;
     }
 

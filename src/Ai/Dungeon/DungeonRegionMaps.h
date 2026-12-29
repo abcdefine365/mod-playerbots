@@ -43,6 +43,26 @@ inline constexpr Corridor<23> Mine{{{
                                    }},
                                    MineLinks};
 
+// Knockbacks can leave actors of different heights under the same tunnel overhang.
+// Rejoin the surveyed center line at the current depth without advancing a stage.
+constexpr bool TunnelCenter(GroundPoint here, GroundPoint& center)
+{
+    for (std::size_t i = 1; i < Mine.Nodes.size(); ++i)
+    {
+        auto const& from = Mine.Nodes[i - 1];
+        auto const& to = Mine.Nodes[i];
+        if (from.Stage != Tunnel || to.Stage != Tunnel || from.Point.Z < 630.0f || to.Point.Z < 630.0f ||
+            to.Point.Y <= from.Point.Y || here.Y < from.Point.Y || here.Y > to.Point.Y)
+            continue;
+
+        float const t = (here.Y - from.Point.Y) / (to.Point.Y - from.Point.Y);
+        center = {from.Point.X + t * (to.Point.X - from.Point.X), here.Y,
+                  from.Point.Z + t * (to.Point.Z - from.Point.Z)};
+        return here.Near(center, 15.0f) && here.Z >= center.Z - 4.0f && here.Z <= center.Z + 4.0f;
+    }
+    return false;
+}
+
 // The west bridge and the lower forge are connected by the patrol corner. The east
 // bridge is not a return route. Reach the upper forge only via the far stair.
 inline constexpr unsigned Bridge = 0, Forge = 1, Passage = 2;
