@@ -366,7 +366,11 @@ bool Adjust(PlayerbotAI* ai, State& state, Player* tank, Player* healer, GroupVi
     {
         if (Cover(bot, state, tank, party))
             return true;
-        return shape == Shape::Shelter && !bot->IsWithinLOSInMap(tank) && RejoinForge(bot, state, tank, party);
+        // A tank standing inside a newly thrown rock can be invisible from every nearby
+        // point. In healing range, Cover already tried the visible endpoints. Do not keep
+        // closing the gap blindly and interrupting opportunities to cast.
+        return shape == Shape::Shelter && bot->GetExactDist(tank) > 32.0f && !bot->IsWithinLOSInMap(tank) &&
+               RejoinForge(bot, state, tank, party);
     }
     if (shape == Shape::Shelter && bot != tank && target->GetVictim() == tank && bot->getAttackers().empty())
     {
