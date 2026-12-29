@@ -335,7 +335,35 @@ bool SelectSpireLeg(Unit* drake, Position& goal)
         }
     }
     if (!best)
+    {
+        // A rider that climbed next to a pillar may see none of the distant ring turns.
+        // Test a short departure and its exit together. Do not drift toward the central void.
+        float const xOffset = drake->GetPositionX() - 1100.0f, yOffset = drake->GetPositionY() - 1050.0f;
+        if (std::abs(z - 473.0f) > 1.0f || std::abs(drake->GetPositionZ() - z) > 2.0f ||
+            std::hypot(xOffset, yOffset) > 75.0f || !drake->movespline->Finalized())
+            return false;
+
+        float const outward = std::atan2(yOffset, xOffset);
+        for (float offset : {0.0f, 0.6f, -0.6f, 1.2f, -1.2f})
+        {
+            Position const side(drake->GetPositionX() + 10.0f * std::cos(outward + offset),
+                                drake->GetPositionY() + 10.0f * std::sin(outward + offset), z);
+            if (!ClearSpireLeg(drake, side))
+                continue;
+            if (ClearSpireLeg(drake, goal, &side))
+            {
+                goal = side;
+                return true;
+            }
+            for (size_t i = 0; i < count; ++i)
+                if (exits[i] && ClearSpireLeg(drake, turns[i], &side))
+                {
+                    goal = side;
+                    return true;
+                }
+        }
         return false;
+    }
 
     goal = *best;
     return true;
