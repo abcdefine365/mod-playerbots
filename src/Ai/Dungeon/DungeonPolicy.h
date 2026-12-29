@@ -1,0 +1,47 @@
+/*
+ * This file is part of the mod-playerbots module for AzerothCore. See AUTHORS file for Copyright
+ * information; released under GNU GPL v2 license, redistribute/modify under version 2 of the License,
+ * or (at your option) any later version.
+ */
+
+#ifndef PLAYERBOTS_DUNGEON_POLICY_H
+#define PLAYERBOTS_DUNGEON_POLICY_H
+
+namespace DungeonGuide
+{
+struct Duties
+{
+    bool Tank;
+    bool Healer;
+};
+
+constexpr Duties ResolveDuties(bool queued, Duties assigned, Duties inferred) { return queued ? assigned : inferred; }
+
+struct Composition
+{
+    unsigned Members = 0;
+    unsigned Clients = 0;
+    unsigned Tanks = 0;
+    unsigned Healers = 0;
+    bool Ambiguous = false;
+
+    constexpr void Add(Duties duties, bool client)
+    {
+        ++Members;
+        Clients += client;
+        Tanks += duties.Tank;
+        Healers += duties.Healer;
+        Ambiguous |= duties.Tank && duties.Healer;
+    }
+
+    constexpr bool Valid() const { return Members == 5 && Tanks == 1 && Healers == 1 && !Ambiguous; }
+    constexpr bool NeedsConsent(bool controlled) const { return Clients || controlled; }
+};
+
+constexpr bool MayCommand(bool owner, bool controlled, bool sameGroup, bool supported, bool selfBot)
+{
+    return owner && controlled && sameGroup && supported && !selfBot;
+}
+}  // namespace DungeonGuide
+
+#endif

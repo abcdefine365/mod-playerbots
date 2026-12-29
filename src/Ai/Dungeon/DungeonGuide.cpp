@@ -26,6 +26,7 @@
 #include "DungeonFlight.h"
 #include "DungeonKeys.h"
 #include "DungeonMount.h"
+#include "DungeonPolicy.h"
 #include "DungeonNav.h"
 #include "DungeonQuest.h"
 #include "DungeonRoute.h"
@@ -141,6 +142,8 @@ bool Inspect(Player* player, Party& party)
     if (!group || group->isRaidGroup() || group->GetMembersCount() != party.Members.size())
         return false;
 
+    Composition composition;
+    bool const queued = group->isLFGGroup();
     size_t i = 0;
     for (auto const& slot : group->GetMemberSlots())
     {
@@ -151,26 +154,25 @@ bool Inspect(Player* player, Party& party)
 
         party.Roster[i] = slot.guid;
         party.Members[i++] = member;
-        party.Human |= IsRealPlayer(member) || IsSelfBot(member);
-        bool const tank = group->isLFGGroup() ? (slot.roles & lfg::PLAYER_ROLE_TANK) != 0 : PlayerbotAI::IsTank(member);
-        bool const heal =
-            group->isLFGGroup() ? (slot.roles & lfg::PLAYER_ROLE_HEALER) != 0 : PlayerbotAI::IsHeal(member);
-        if ((tank && heal) || (tank && party.Leader) || (heal && party.Healer))
-            return false;
-
-        if (tank)
+        Duties const assigned{(slot.roles & lfg::PLAYER_ROLE_TANK) != 0, (slot.roles & lfg::PLAYER_ROLE_HEALER) != 0};
+        Duties const inferred = queued ? Duties{} : Duties{PlayerbotAI::IsTank(member), PlayerbotAI::IsHeal(member)};
+        Duties const duties = ResolveDuties(queued, assigned, inferred);
+        composition.Add(duties, IsRealPlayer(member) || IsSelfBot(member));
+        if (duties.Tank)
             party.Leader = member;
-        if (heal)
+        if (duties.Healer)
             party.Healer = member;
     }
 
-    if (i != party.Members.size() || !party.Leader || !party.Healer)
+    if (!composition.Valid())
         return false;
 
     // Keep the controller first so a master change invalidates the previous player's consent.
-    if (PlayerbotAI* driver = GET_PLAYERBOT_AI(party.Leader); driver && driver->HasGameClientMaster())
+    PlayerbotAI* driver = GET_PLAYERBOT_AI(party.Leader);
+    bool const controlled = driver && driver->HasGameClientMaster();
+    party.Human = composition.NeedsConsent(controlled);
+    if (controlled)
     {
-        party.Human = true;
         auto owner = std::find(party.Roster.begin(), party.Roster.end(), driver->GetMaster()->GetGUID());
         if (owner == party.Roster.end())
             return false;
@@ -1169,8 +1171,8 @@ bool Command(PlayerbotAI* ai, Player* owner, std::string const& text)
         return false;
 
     Player* bot = ai->GetBot();
-    if (owner != ai->GetMaster() || !ai->HasGameClientMaster() || !bot->GetGroup() ||
-        owner->GetGroup() != bot->GetGroup() || Route(bot).empty() || IsSelfBot(bot))
+    if (!MayCommand(owner == ai->GetMaster(), ai->HasGameClientMaster(),
+                    bot->GetGroup() && owner->GetGroup() == bot->GetGroup(), !Route(bot).empty(), IsSelfBot(bot)))
         return false;
 
     State& state = Progress(ai);
