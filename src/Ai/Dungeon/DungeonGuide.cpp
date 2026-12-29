@@ -282,7 +282,7 @@ bool TryPath(Player* player, Position const& goal)
                                                      player->GetPhaseMask(), LINEOFSIGHT_CHECK_GOBJECT_ALL,
                                                      VMAP::ModelIgnoreFlags::Nothing);
         };
-        if (!clear(1.5f) || !clear(player->GetCollisionHeight()))
+        if (!clear(1.5f) || (player->GetMap()->IsNonRaidDungeon() && !clear(player->GetCollisionHeight())))
         {
             points.resize(i);
             break;
@@ -1448,11 +1448,24 @@ bool ReturnToDungeon(PlayerbotAI* ai)
         route.Started = now;
         route.Attempts = 0;
     }
+    uint32 const previous = route.Approach;
+    Position const approach = EntranceApproach(ghost, route, *at);
+    if (route.Approach > previous)
+        route.Attempts = 0;
+
     bool const passive =
         getMSTimeDiff(route.Started, now) >= 10 * MINUTE * IN_MILLISECONDS || route.Attempts >= MaxAttempts;
-    Position const approach = EntranceApproach(ghost, route, *at);
     if (!FlyToFrozenHalls(ghost, route.Portal, approach) && !Walk(ghost, approach) && route.Attempts < MaxAttempts)
+    {
         ++route.Attempts;
+        // The next bend can be reachable on foot despite a failed mesh projection. Stay on the
+        // current leg, away from the entrance and its separate gate and entry budgets.
+        if (!passive && route.Attempts >= 2 && ghost->GetExactDist(at->x, at->y, at->z) > 35.0f &&
+            ghost->GetExactDist(approach) <= GatherRadius && !ghost->IsFlying() && !ghost->IsGravityDisabled() &&
+            !ghost->IsInWater() && !ghost->GetVehicle() && !ghost->GetTransport() && !ghost->IsRooted() &&
+            !ghost->IsCrowdControlled() && ghost->movespline->Finalized())
+            DungeonKeys::WalkRecoveryStep(ghost, approach, nullptr);
+    }
     if (passive || route.Attempts >= MaxAttempts)
         route.ProbeDelay = passivePoll;
 
