@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <limits>
 
 #include "DungeonGuide.h"
 #include "DungeonNav.h"
@@ -284,7 +285,9 @@ bool SelectSpireLeg(Unit* drake, Position& goal)
     bool reachable[count] = {};
     bool exits[count] = {};
     Position const* best = nullptr;
-    float shortest = 360.0f;
+    // A crossing from the west lift to the east ring already spans 340 yards
+    // before the mandatory detour around the spire.
+    float shortest = std::numeric_limits<float>::max();
     for (size_t i = 0; i < count; ++i)
     {
         Position const& turn = turns[i];
