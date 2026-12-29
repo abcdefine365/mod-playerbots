@@ -253,6 +253,7 @@ bool Ready(Party const& party)
 
 GroundPoint Ground(Position const& point) { return {point.GetPositionX(), point.GetPositionY(), point.GetPositionZ()}; }
 bool RedirectLoop(Player* player, Position const& goal, GroundPoint end);
+bool BodyFits(Player* bot, Position const& point);
 
 bool TryPath(Player* player, Position const& goal)
 {
@@ -324,6 +325,12 @@ bool TryPath(Player* player, Position const& goal)
     }
 
     if (points.size() < 2 || (points.back() - points.front()).length() < 0.5f)
+        return false;
+
+    // A short approach can project above the requested stop into the model over the street.
+    auto const& end = points.back();
+    if (end.z > goal.GetPositionZ() + 1.5f && end.z > player->GetPositionZ() + 1.5f &&
+        goal.GetExactDist2d(end.x, end.y) < 1.0f && !BodyFits(player, Position(end.x, end.y, end.z)))
         return false;
 
     if (GuidesMovement(player) && RedirectLoop(player, goal, {points.back().x, points.back().y, points.back().z}))
@@ -903,7 +910,6 @@ bool IssuePull(PlayerbotAI* ai, State& state, Unit* target, uint32 now)
 }
 
 bool GroundPartyBot(Player* bot);
-bool BodyFits(Player* bot, Position const& point);
 
 bool CanRecover(PlayerbotAI* ai, State const& state, Party const& party)
 {
