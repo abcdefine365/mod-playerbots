@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 
 #include "AiObjectContext.h"
 #include "AreaDefines.h"
@@ -175,7 +176,8 @@ static_assert(!DeckOffset(116.7f, 119.4f));
 static_assert(!DeckOffset(118.2f, 118.6f));
 
 // Use the live floor where the static mesh has a gap. Check every yard of the proposed step.
-bool SurfaceStep(Player* player, float endX, float endY, float maxRise = 1.0f, Position const* stop = nullptr)
+bool SurfaceStep(Player* player, float endX, float endY, float maxRise = 1.0f, Position const* stop = nullptr,
+                 float ceiling = std::numeric_limits<float>::max())
 {
     float const x = player->GetPositionX();
     float const y = player->GetPositionY();
@@ -205,7 +207,7 @@ bool SurfaceStep(Player* player, float endX, float endY, float maxRise = 1.0f, P
         float const sampleX = x + fraction * (endX - x);
         float const sampleY = y + fraction * (endY - y);
         float const height = map->GetHeight(player->GetPhaseMask(), sampleX, sampleY, floor + 2.0f, true, 4.0f);
-        if (!std::isfinite(height) || std::abs(height - floor) > maxRise ||
+        if (!std::isfinite(height) || height > ceiling || std::abs(height - floor) > maxRise ||
             !map->isInLineOfSight(path.back().x, path.back().y, floor + 1.5f, sampleX, sampleY, height + 1.5f,
                                   player->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
             return false;
@@ -967,6 +969,15 @@ bool WalkRecoveryStep(Player* player, Position const& goal, Player const* anchor
     return (!anchor || player->IsInMap(anchor)) && SearchRally(player, goal, anchor, true, avoid);
 }
 
+// Several individually valid rises can climb the rock above the intended shore.
+// Allow one step above the goal, or a level traverse when already higher.
+static constexpr float BankCeiling(float start, float goal, float rise) { return std::max(start, goal + rise); }
+
+static_assert(BankCeiling(125.1f, 126.4f, 1.8f) < 131.8f);
+static_assert(BankCeiling(125.1f, 126.4f, 1.8f) >= 127.7f);
+static_assert(BankCeiling(131.8f, 126.4f, 1.8f) == 131.8f);
+static_assert(BankCeiling(125.1f, 142.9f, 1.8f) >= 131.8f);
+
 bool WalkGundrakBank(Player* player, Position const& goal)
 {
     if (player->GetMapId() != MAP_GUNDRAK || player->GetPositionX() < 1600.0f ||
@@ -977,6 +988,8 @@ bool WalkGundrakBank(Player* player, Position const& goal)
         return false;
 
     // The reverse mesh path crosses the edge of the bank. Check each step against the visible floor.
+    constexpr float rise = 1.8f;
+    float const ceiling = BankCeiling(player->GetPositionZ(), goal.GetPositionZ(), rise);
     float const bearing = player->GetAngle(&goal);
     float const distance = std::min(4.0f, player->GetExactDist2d(goal));
     if (distance < 0.5f)
@@ -984,7 +997,7 @@ bool WalkGundrakBank(Player* player, Position const& goal)
 
     for (float offset : {0.0f, 0.5f, -0.5f, 1.0f, -1.0f, 1.4f, -1.4f})
         if (SurfaceStep(player, player->GetPositionX() + distance * std::cos(bearing + offset),
-                        player->GetPositionY() + distance * std::sin(bearing + offset), 1.8f))
+                        player->GetPositionY() + distance * std::sin(bearing + offset), rise, nullptr, ceiling))
             return true;
 
     // Allow the normal checked path when every surface probe fails at the bank.
