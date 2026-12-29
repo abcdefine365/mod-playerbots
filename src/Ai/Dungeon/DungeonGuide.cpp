@@ -1043,7 +1043,7 @@ bool IssuePull(PlayerbotAI* ai, State& state, Unit* target, uint32 now)
     if (boss && !retry && !Confirm(ai, state, target->GetEntry()))
         return true;
 
-    if (state.LastPull && getMSTimeDiff(state.LastPull, now) < 5000)
+    if (state.LastPull && getMSTimeDiff(state.LastPull, now) < PullRetryMs)
         return true;
 
     ObjectGuid const guid = target->GetGUID();
@@ -1472,6 +1472,16 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
     Unit* target = Target(tank, next, !party.Human);
     if (target && IssuePull(ai, state, target, now))
         return;
+
+    // Another member can finish a pull before the tank gets a combat update. A stale
+    // request would then keep every encounter walk on hold. Keep consent and pacing.
+    if (!target && state.Request && state.Control == Mode::Active && state.LastPull)
+    {
+        Unit* prior = ai->GetUnit(state.Request);
+        if (FinishedPull(state.LastPull, now, state.BossWait, tank->IsInCombat() || tank->GetVictim(),
+                         prior && prior->IsAlive()))
+            state.Request.Clear();
+    }
 
     if (!target && state.Human && !Confirm(ai, state, EventKey(tank)))
         return;

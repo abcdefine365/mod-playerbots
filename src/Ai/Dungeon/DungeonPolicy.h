@@ -106,6 +106,13 @@ constexpr bool IdleRevivalTarget(bool creature, bool fullHealth, bool inCombat, 
     return creature && fullHealth && !inCombat && !attacking;
 }
 
+inline constexpr unsigned PullRetryMs = 5000;
+
+constexpr bool FinishedPull(unsigned issued, unsigned now, bool confirming, bool engaged, bool targetAlive)
+{
+    return issued && now - issued >= PullRetryMs && !confirming && !engaged && !targetAlive;
+}
+
 struct Composition
 {
     unsigned Members = 0;
