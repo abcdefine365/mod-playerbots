@@ -14,7 +14,7 @@ namespace DungeonGuide::Regions
 // The guide still owns the encounter stops. These crossings only shape the walk between them.
 // The rock, switchback and tunnel mouth stay mandatory even when the arena is visible.
 inline constexpr unsigned Road = 2, FirstAmbush = 3, SecondAmbush = 4, Tunnel = 5;
-inline constexpr Link MineLinks[] = {{0, 2}, {5, 7}, {8, 10}, {17, 19}, {19, 21}};
+inline constexpr Link MineLinks[] = {{0, 2}, {5, 7}, {9, 11}, {17, 19}, {19, 21}};
 inline constexpr Corridor<23> Mine{{{
                                        {{810.0f, 111.0f, 509.0f}, Road},
                                        {{831.5f, 86.4f, 510.2f}, Road},
@@ -24,7 +24,8 @@ inline constexpr Corridor<23> Mine{{{
                                        {{880.0f, 55.0f, 528.0f}, FirstAmbush},
                                        {{904.3f, 68.1f, 544.8f}, FirstAmbush},
                                        {{914.0f, 75.0f, 553.0f}, FirstAmbush},
-                                       {{929.8f, 75.3f, 562.5f}, SecondAmbush},
+                                       // Reach the crest to trigger the second ambush before leaving the ramp.
+                                       {{929.8f, 75.3f, 562.5f}, FirstAmbush},
                                        {{934.3f, 54.8f, 569.2f}, SecondAmbush},
                                        {{937.8f, 21.2f, 574.6f}, SecondAmbush},
                                        {{932.2f, -11.3f, 583.5f}, SecondAmbush},
