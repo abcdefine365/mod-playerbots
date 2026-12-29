@@ -2420,6 +2420,12 @@ static bool RevivePartyMember(PlayerbotAI* ai, Party const& party)
         return false;
     if (bot->isMoving())
         return true;
+    // A healer back at the entrance cannot reach a body in the gauntlet through the locked exit.
+    // Use the cleared approach until the caster reaches the harpoon corridor.
+    if (bot->GetMapId() == MAP_UTGARDE_PINNACLE && instance && instance->GetData(1) == DONE &&
+        instance->GetData(2) != DONE && approach->GetPositionY() < -495.0f && bot->GetPositionY() > -488.0f &&
+        DungeonKeys::RejoinPinnacle(ai, approach))
+        return true;
     // A released healer can return at the entrance while the tank stayed with the corpse.
     // Cross the cleared stairs before asking for the final short path to the body.
     if (bot->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM && bot != party.Leader && party.Leader->IsAlive() &&

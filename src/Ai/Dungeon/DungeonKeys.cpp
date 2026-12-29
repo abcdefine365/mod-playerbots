@@ -1304,7 +1304,18 @@ bool RejoinPinnacle(PlayerbotAI* ai, Player* tank)
         return false;
     }
 
-    return PinnacleDetour(bot, *instance);
+    if (PinnacleDetour(bot, *instance))
+        return true;
+    if (!tank->IsAlive() && instance->GetData(1) == DONE && instance->GetData(2) != DONE &&
+        tank->GetPositionY() < -495.0f && bot->GetPositionY() > -488.0f && bot->GetPositionX() < 345.0f)
+    {
+        if (bot->GetPositionY() > -340.0f)
+            return DungeonGuide::WalkStep(bot, {Svala.X, Svala.Y, Svala.Z});
+        if (bot->GetPositionY() > -440.0f)
+            return DungeonGuide::WalkStep(bot, {254.0f, -448.0f, 104.6f});
+        return DungeonGuide::WalkStep(bot, {Skadi.X, Skadi.Y, Skadi.Z});
+    }
+    return false;
 }
 
 bool OnGundrakStairs(Player* player)
