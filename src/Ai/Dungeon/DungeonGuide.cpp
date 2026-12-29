@@ -2040,14 +2040,20 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
     Progress(ai).QuietSince = 0;
     Progress(ai).RegroupSince = 0;
     Player* tank = party.Leader;
-    if (GuidesMovement(bot) && (IsRealPlayer(tank) || IsSelfBot(tank)))
-        ReviewOrder(ai, false, false);
     if (bot != tank && Progress(ai).Group)
+    {
+        if (GuidesMovement(bot))
+            ReviewOrder(ai, false, false);
         Progress(ai) = {};
+    }
 
     PlayerbotAI* driver = GET_PLAYERBOT_AI(tank);
     if (!driver || IsSelfBot(tank) || !PlayerbotAI::IsTank(tank) || !PlayerbotAI::IsHeal(party.Healer))
+    {
+        if (GuidesMovement(bot))
+            ReviewOrder(ai, false, false);
         return false;
+    }
 
     State& state = Progress(driver);
     if (!Current(state, party))
@@ -2073,6 +2079,8 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
 
     if (state.Human && !driver->HasGameClientMaster())
     {
+        if (GuidesMovement(bot))
+            ReviewOrder(ai, false, false);
         if (bot == tank)
             Reset(state, party);
 
@@ -2095,18 +2103,22 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
 
     bool const fighting =
         std::any_of(party.Members.begin(), party.Members.end(), [](Player* member) { return member->IsInCombat(); });
+    bool const manual = party.Human && (ai->HasStrategy("stay", BOT_STATE_NON_COMBAT) ||
+                                        driver->HasStrategy("stay", BOT_STATE_NON_COMBAT) ||
+                                        (ai->HasGameClientMaster() && ai->GetMaster() != driver->GetMaster()));
     if (GuidesMovement(bot))
     {
-        bool const manual = party.Human && (ai->HasStrategy("stay", BOT_STATE_NON_COMBAT) ||
-                                            driver->HasStrategy("stay", BOT_STATE_NON_COMBAT) ||
-                                            (ai->HasGameClientMaster() && ai->GetMaster() != driver->GetMaster()));
         bool const allowed = !manual && (state.Control == Mode::Active || state.Control == Mode::Blocked);
         ReviewOrder(ai, allowed, fighting);
         if (fighting || !allowed || (party.Human && state.Control == Mode::Blocked))
             Progress(ai).Projections = {};
         if (manual)
+        {
+            state.Walks = {};
+            state.Trails = {};
             return false;
-        if (state.Control == Mode::Paused)
+        }
+        if (state.Control == Mode::Paused && !state.Request)
             return !fighting && bot == tank;
         if (allowed)
             intent = fighting ? MoveOwner::Assist : MoveOwner::Travel;
@@ -2238,9 +2250,7 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
         return false;
 
     // An explicit stay or a separate owner takes priority over every automatic regroup path.
-    if (party.Human &&
-        (ai->HasStrategy("stay", BOT_STATE_NON_COMBAT) || driver->HasStrategy("stay", BOT_STATE_NON_COMBAT) ||
-         (ai->HasGameClientMaster() && ai->GetMaster() != driver->GetMaster())))
+    if (manual)
     {
         state.Walks = {};
         state.Trails = {};
@@ -2250,6 +2260,9 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
     if ((state.Control == Mode::Active || state.Control == Mode::Blocked) &&
         DungeonKeys::RecoverLanding(bot, Progress(ai).Landing))
         return true;
+
+    if (GuidesMovement(bot) && (!VoluntaryGround(bot) || !Available(bot) || !ai->CanMove()))
+        return false;
 
     // Readiness gates the next pull. A credited final boss needs no further rally, even when
     // the group finished spread out in an arena without ordinary pathfinding.
