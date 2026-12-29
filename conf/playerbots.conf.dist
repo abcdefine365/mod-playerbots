@@ -2554,6 +2554,11 @@ Playerbots.RandomClassSpecIndex.11.6 = 6
 # Default: 1 (enabled)
 Playerbots.EnableICCBuffs = 1
 
+# Use intermediate crossings on guided walks in Pit of Saron and Halls of Lightning.
+# Disable to use the original guide paths. This does not enable automatic pulls.
+# Default: 1 (enabled)
+Playerbots.DungeonRegionNavigation = 1
+
 #
 #
 ####################################################################################################

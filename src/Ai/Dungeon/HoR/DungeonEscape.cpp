@@ -241,7 +241,7 @@ private:
     void WalkToward(Position const& point)
     {
         if (bot->GetMapId() == PitOfSaron)
-            DungeonGuide::WalkStep(bot, point);
+            DungeonGuide::WalkEncounterStep(botAI, point);
         else
             MoveTo(bot->GetMapId(), point.GetPositionX(), point.GetPositionY(), point.GetPositionZ(), false, false,
                    true);
@@ -276,7 +276,7 @@ private:
             return true;
 
         Position const& stop = Tunnel[progress.waypoint];
-        if (DungeonGuide::WalkStep(bot, stop) || progress.waypoint + 1 >= Tunnel.size() || bot->isMoving() ||
+        if (DungeonGuide::WalkEncounterStep(botAI, stop) || progress.waypoint + 1 >= Tunnel.size() || bot->isMoving() ||
             bot->IsInCombat() || bot->IsFalling() || bot->GetTransport() || bot->GetVehicle() || !botAI->CanMove() ||
             bot->IsNonMeleeSpellCast(false) || bot->IsCrowdControlled() || bot->IsRooted() ||
             bot->HasUnitState(UNIT_STATE_IN_FLIGHT) || !DungeonGuide::HasActiveParty(botAI))
@@ -288,7 +288,8 @@ private:
         { return {p.GetPositionX(), p.GetPositionY(), p.GetPositionZ()}; };
         Position const& next = Tunnel[progress.waypoint + 1];
         if (DungeonGuide::OnForwardSegment(ground(bot->GetPosition()), ground(stop), ground(next), WaypointRadius) &&
-            CanRequest() && (DungeonGuide::WalkStep(bot, next) || DungeonKeys::GroundedRendezvousStep(bot, next)) &&
+            CanRequest() &&
+            (DungeonGuide::WalkEncounterStep(botAI, next) || DungeonKeys::GroundedRendezvousStep(bot, next)) &&
             bot->isMoving())
             ++progress.waypoint;
         return false;

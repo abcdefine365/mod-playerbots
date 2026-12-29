@@ -16,6 +16,7 @@
 
 class Player;
 class PlayerbotAI;
+struct Position;
 
 namespace DungeonGuide
 {
@@ -103,6 +104,7 @@ bool PartyRebirth(Player* bot);
 Player* RebirthTarget(PlayerbotAI* ai);
 bool HasActiveParty(PlayerbotAI* ai);
 bool KeepGuideMove(PlayerbotAI* ai);
+bool WalkEncounterStep(PlayerbotAI* ai, Position const& goal);
 void TrackCombatPoint(PlayerbotAI* ai, uint32 previous);
 float KnockbackSpeed(Player* bot, float dirX, float dirY, float speed, float vertical);
 void TrackKnockback(PlayerbotAI* ai);

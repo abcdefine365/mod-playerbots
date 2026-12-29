@@ -307,6 +307,7 @@ bool PlayerbotAIConfig::Initialize()
     //////////////////////////// ICC
 
     EnableICCBuffs = sConfigMgr->GetOption<bool>("Playerbots.EnableICCBuffs", true);
+    DungeonRegionNavigation = sConfigMgr->GetOption<bool>("Playerbots.DungeonRegionNavigation", true);
 
     //////////////////////////// Professions
     ClassMatchingProfessionChance =

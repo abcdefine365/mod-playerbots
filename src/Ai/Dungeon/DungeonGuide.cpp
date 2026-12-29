@@ -29,6 +29,7 @@
 #include "DungeonNav.h"
 #include "DungeonPolicy.h"
 #include "DungeonQuest.h"
+#include "DungeonRegionMaps.h"
 #include "DungeonRoute.h"
 #include "Event.h"
 #include "FoSActions.h"
@@ -51,6 +52,7 @@
 #include "PathGenerator.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
+#include "PlayerbotAIConfig.h"
 #include "PlayerbotTextMgr.h"
 #include "Playerbots.h"
 #include "PullActions.h"
@@ -931,6 +933,7 @@ bool IssuePull(PlayerbotAI* ai, State& state, Unit* target, uint32 now)
 }
 
 bool GroundPartyBot(Player* bot);
+bool VoluntaryGround(Player* bot);
 
 bool CanRecover(PlayerbotAI* ai, State const& state, Party const& party)
 {
@@ -1158,6 +1161,46 @@ bool CheckWalk(PlayerbotAI* ai, State& state, Party const& party, Position const
     return false;
 }
 
+// The caller owns the objective and has already checked the party and its current controller.
+// A region can only split that walk into smaller legs. It cannot grant a pull or advance a script.
+bool WalkRoute(PlayerbotAI* ai, State const& state, Position const& goal)
+{
+    Player* bot = ai->GetBot();
+    if (!GuidesMovement(bot) || !sPlayerbotAIConfig.DungeonRegionNavigation || bot->isMoving() ||
+        bot->GetExactDist(goal) <= StepSize || !bot->GetInstanceScript())
+        return Walk(bot, goal);
+
+    bool const controlled = ai->HasGameClientMaster();
+    if (!MayRecover(state.Control == Mode::Active, state.BossWait || state.Request, VoluntaryGround(bot), state.Human,
+                    !state.Controller.IsEmpty(), !controlled || ai->GetMaster()->GetGUID() == state.Controller) ||
+        !Available(bot) || !ai->CanMove() || !bot->movespline->Finalized())
+        return false;
+
+    InstanceScript* instance = bot->GetInstanceScript();
+    bool const pit = bot->GetMapId() == MAP_PIT_OF_SARON;
+    constexpr uint32 garfrost = 0, ick = 1, progress = 4;
+    constexpr uint32 bjarngrim = 0, volkhan = 3;
+    if (pit && (instance->GetData(garfrost) != DONE || instance->GetData(ick) != DONE))
+        return Walk(bot, goal);
+
+    uint32 stage = Regions::Bridge;
+    if (pit)
+        stage = instance->GetData(progress);
+    else if (instance->GetBossState(bjarngrim) == DONE)
+        stage = instance->GetBossState(volkhan) == DONE ? Regions::Passage : Regions::Forge;
+
+    GroundPoint const here = Ground(bot->GetPosition()), end = Ground(goal);
+    bool const clear = here.Near(end, 45.0f) && bot->IsWithinLOS(end.X, end.Y, end.Z + 1.5f);
+    Regions::Plan const plan =
+        pit ? Regions::Mine.Route(here, end, stage, clear) : Regions::Foundry.Route(here, end, stage, clear);
+    if (plan.Order == Regions::Action::Closed)
+        return true;
+    if (plan.Order == Regions::Action::Via)
+        return Walk(bot, Position(plan.Goal.X, plan.Goal.Y, plan.Goal.Z));
+
+    return Walk(bot, goal);
+}
+
 void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
 {
     Player* tank = party.Leader;
@@ -1255,7 +1298,8 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
         return;
     }
 
-    if (!target && tank->GetExactDist(next) > Arrival && (CheckWalk(ai, state, party, next, false) || Walk(tank, next)))
+    if (!target && tank->GetExactDist(next) > Arrival &&
+        (CheckWalk(ai, state, party, next, false) || WalkRoute(ai, state, next)))
     {
         state.Attempts = 0;
         return;
@@ -1295,6 +1339,14 @@ bool WalkStep(Player* player, Position const& goal)
 {
     return player && player->IsInWorld() && !player->IsBeingTeleported() && !player->IsInCombat() &&
            !player->GetVehicle() && Available(player) && Walk(player, goal);
+}
+
+bool WalkEncounterStep(PlayerbotAI* ai, Position const& goal)
+{
+    Player* bot = ai->GetBot();
+    State const& state = Progress(ai);
+    return state.Control == Mode::Active && !state.Request && !state.BossWait && Available(bot) &&
+           VoluntaryGround(bot) && WalkRoute(ai, state, goal);
 }
 
 bool WalkGhostStep(Player* ghost, Position const& goal)
@@ -3155,7 +3207,7 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
                                ? AtFormationStop(Ground(bot->GetPosition()), Ground(tank->GetPosition()))
                                : bot->GetExactDist(tank) <= 4.0f;
         if (!bot->GetVehicle() && (!close || separated))
-            Walk(bot, tank->GetPosition());
+            WalkRoute(ai, state, tank->GetPosition());
         else if ((bot == party.Healer && bot->GetPowerPct(POWER_MANA) < MinMana) || bot->GetHealthPct() < 65.0f)
             return false;
 
