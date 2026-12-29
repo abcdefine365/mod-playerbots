@@ -2408,6 +2408,43 @@ static bool AutonomousStep(PlayerbotAI* ai, Party& party)
     return driver && Current(Progress(driver), party) && Progress(driver).Control == Mode::Active;
 }
 
+// The general puts the party in combat while Tyrannus is still riding Rimefang.
+// Carry the approved approach through the speech, away from the tunnel reinforcements.
+static bool StageForTyrannus(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    if (bot->GetMapId() != MAP_PIT_OF_SARON || !bot->GetInstanceScript() || bot->GetInstanceScript()->GetData(4) != 6 ||
+        bot->GetVictim() || bot->GetExactDist(1009.3f, 163.2f, 628.2f) > 90.0f ||
+        std::abs(bot->GetPositionZ() - 628.2f) > 3.0f || ai->HasStrategy("stay", BOT_STATE_COMBAT))
+        return false;
+
+    auto const& threats = bot->GetCombatManager().GetPvECombatRefs();
+    if (threats.size() != 1)
+        return false;
+    Unit* rider = threats.begin()->second->GetOther(bot);
+    Unit* mount = rider ? rider->GetVehicleBase() : nullptr;
+    if (!mount || !rider->IsAlive() ||
+        !StagingRider(rider->GetEntry(), mount->GetEntry(), bot->IsValidAttackTarget(rider)))
+        return false;
+
+    Party party;
+    if (!AutonomousStep(ai, party) || !party.Healer->IsAlive() ||
+        std::any_of(party.Members.begin(), party.Members.end(),
+                    [](Player* member) { return !member->IsAlive() || member->HealthBelowPct(65); }))
+        return false;
+
+    // Keep the tank adjacent to the landing and the healer in range on the far side.
+    Position goal(1017.0f, 164.0f, 628.2f);
+    if (bot == party.Healer)
+        goal.Relocate(998.0f, 157.0f, 628.2f);
+    else if (bot != party.Leader)
+    {
+        float const lane = static_cast<float>(ai->GetGroupSlotIndex(bot) - 2);
+        goal.Relocate(PlayerbotAI::IsRanged(bot) ? 1002.0f : 1011.0f, 165.0f + lane * 4.0f, 628.2f);
+    }
+    return bot->GetExactDist(goal) <= 3.0f || TryPath(bot, goal, true);
+}
+
 static bool OnlySubmergedEnemies(Player* bot)
 {
     auto const& combat = bot->GetCombatManager();
@@ -2516,6 +2553,11 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
     if (bot->IsInCombat())
     {
         WarnController(ai);
+        if (StageForTyrannus(ai))
+        {
+            intent = MoveOwner::Assist;
+            return true;
+        }
         if (bot->GetMapId() == MAP_THE_NEXUS && bot->GetInstanceScript() &&
             bot->GetInstanceScript()->GetBossState(0) == IN_PROGRESS)
         {

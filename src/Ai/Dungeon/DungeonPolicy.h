@@ -9,6 +9,16 @@
 
 namespace DungeonGuide
 {
+constexpr bool StagingRider(unsigned entry, unsigned vehicle, bool attackable)
+{
+    return entry == 36658 && vehicle == 36661 && !attackable;
+}
+
+static_assert(StagingRider(36658, 36661, false));
+static_assert(!StagingRider(36658, 0, false));
+static_assert(!StagingRider(36658, 36661, true));
+static_assert(!StagingRider(36841, 0, true));
+
 constexpr bool LeaveDoorWave(unsigned entry, bool attackingPlayer)
 {
     return !attackingPlayer && ((entry >= 29062 && entry <= 29064) || (entry >= 29096 && entry <= 29098));
