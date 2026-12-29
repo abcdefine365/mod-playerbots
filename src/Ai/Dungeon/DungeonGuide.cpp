@@ -2687,6 +2687,27 @@ static void FinishEntranceFlight(Player* bot)
     }
 }
 
+// A periodic release trigger can miss the interval between a wipe and the first return.
+// Ask the normal action to check the corpse while no member in the instance can recover.
+static bool CheckWipeReturn(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    if (bot->getDeathState() != DeathState::Corpse || bot->HasPlayerFlag(PLAYER_FLAGS_GHOST) ||
+        bot->IsBeingTeleported() || !HasActiveParty(ai))
+        return false;
+
+    for (auto const& slot : bot->GetGroup()->GetMemberSlots())
+    {
+        Player* member = ObjectAccessor::GetPlayer(*bot, slot.guid);
+        if (!member || !member->IsInWorld() || !member->IsInMap(bot))
+            continue;
+        if (member->IsAlive() || IsRealPlayer(member) || IsSelfBot(member) || member->isResurrectRequested() ||
+            member->GetUInt32Value(PLAYER_SELF_RES_SPELL))
+            return false;
+    }
+    return ai->DoSpecificAction("auto release", Event(), true);
+}
+
 static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
 {
     Player* bot = ai->GetBot();
@@ -2729,7 +2750,7 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
                 state.Offered = false;
             }
         }
-        return false;
+        return CheckWipeReturn(ai);
     }
 
     if (bot->HasUnitMovementFlag(MOVEMENTFLAG_FLYING) && !bot->IsInCombat())
