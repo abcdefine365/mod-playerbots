@@ -10,6 +10,7 @@
 #include <array>
 #include <string>
 
+#include "DungeonFormation.h"
 #include "DungeonProgress.h"
 #include "ObjectGuid.h"
 #include "Value.h"
@@ -48,6 +49,7 @@ struct ReturnRoute
 
 struct State
 {
+    DungeonFormation::State Formation;
     LandingCheck Landing;
     VerticalLanding Launch;
     GroundOrder Order;

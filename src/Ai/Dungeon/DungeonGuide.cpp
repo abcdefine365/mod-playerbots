@@ -250,7 +250,11 @@ bool Ready(Party const& party)
             return false;
     }
 
-    return party.Healer->GetPowerPct(POWER_MANA) >= MinMana;
+    Player* healer = party.Healer;
+    return healer->GetPowerPct(POWER_MANA) >= MinMana &&
+           DungeonFormation::SafePull(tank->GetExactDist(healer),
+                                      healer->IsWithinLOSInMap(tank) && tank->IsWithinLOSInMap(healer),
+                                      healer->IsNonMeleeSpellCast(false), healer->IsStandState());
 }
 
 GroundPoint Ground(Position const& point) { return {point.GetPositionX(), point.GetPositionY(), point.GetPositionZ()}; }
@@ -2292,6 +2296,33 @@ static bool OnlySubmergedEnemies(Player* bot)
     return true;
 }
 
+// Observe the actual tank even when there is no bot guide. Combat support cannot grant a pull.
+static bool AdjustFormation(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    auto& state = Progress(ai).Formation;
+    uint32 const now = getMSTime();
+    if (state.Checked && getMSTimeDiff(state.Checked, now) < 650)
+        return false;
+    state.Checked = now;
+    if (!DungeonFormation::MayAdjust(
+            !IsRealPlayer(bot) && !IsSelfBot(bot), VoluntaryGround(bot) && ai->CanMove(),
+            ai->HasStrategy("stay", BOT_STATE_COMBAT) || ai->HasStrategy("stay", BOT_STATE_NON_COMBAT),
+            bot->isMoving() || !bot->movespline->Finalized(), bot->IsNonMeleeSpellCast(false)))
+        return false;
+
+    Party party;
+    if (!Inspect(bot, party))
+        return false;
+    if (PlayerbotAI* driver = GET_PLAYERBOT_AI(party.Leader); driver && Current(Progress(driver), party))
+    {
+        Mode const mode = Progress(driver).Control;
+        if (party.Human && (mode == Mode::Paused || mode == Mode::Follow || mode == Mode::Blocked))
+            return false;
+    }
+    return DungeonFormation::Adjust(ai, state, party.Leader, party.Healer, party.Members);
+}
+
 static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
 {
     Player* bot = ai->GetBot();
@@ -2305,10 +2336,14 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
         return false;
     }
 
+    if (!bot->IsInCombat() && Progress(ai).Formation.Checked)
+        DungeonFormation::Finish(bot, Progress(ai).Formation);
+
     if (!bot->IsAlive())
     {
         State& state = Progress(ai);
         state.Order = {};
+        state.Formation = {};
         state.RejoinStep = 0;
         // A second death can occur before the tank leaves the first waypoint. Never reuse
         // the previous ghost's approach index, portal attempts or time budget for this run.
@@ -2447,7 +2482,7 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
                     pilot && Current(Progress(pilot), landing) && Progress(pilot).Control == Mode::Active)
                     return DungeonMount::FinishLanding(ai, true);
         }
-        return false;
+        return AdjustFormation(ai);
     }
 
     if (ai->GetState() == BOT_STATE_COMBAT)
