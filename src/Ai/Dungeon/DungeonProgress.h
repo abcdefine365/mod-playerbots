@@ -106,10 +106,10 @@ struct LaunchArea
 };
 
 // Match both the short probe below the actor and the floor that MoveFall will use.
-constexpr bool AbovePlatform(float z, float platform, float support, float landing)
+constexpr bool AbovePlatform(float z, float platform, float support, float landing, float maxGap = 4.0f)
 {
     float const gap = z - support;
-    return gap >= 1.75f && gap <= 4.0f && support >= platform - 0.5f && support <= platform + 0.5f &&
+    return gap >= 1.75f && gap <= maxGap && support >= platform - 0.5f && support <= platform + 0.5f &&
            landing >= support - 0.1f && landing <= support + 0.1f;
 }
 

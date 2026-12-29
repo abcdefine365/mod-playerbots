@@ -1140,28 +1140,37 @@ static bool FinishLanding(Player* player)
     return true;
 }
 
-static bool AbovePrisonPlatform(Player* player)
+static bool AboveKnownFloor(Player* player, float platform, float maxGap)
 {
-    // A control effect can interrupt the descent a few yards above either prison platform.
-    // The sphere itself is suspended above the walkable surface.
     float const x = player->GetPositionX(), y = player->GetPositionY(), z = player->GetPositionZ();
+    if (z < platform + 1.25f || z > platform + maxGap + 0.5f)
+        return false;
+
+    float const support = player->GetMap()->GetHeight(player->GetPhaseMask(), x, y, z + 0.5f, true, maxGap + 1.0f);
+    float const landing = player->GetMapHeight(x, y, z, true, MAX_FALL_DISTANCE);
+    return DungeonGuide::AbovePlatform(z, platform, support, landing, maxGap) &&
+           player->GetMap()->isInLineOfSight(x, y, landing + 0.2f, x, y, z + player->GetCollisionHeight(),
+                                             player->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS,
+                                             VMAP::ModelIgnoreFlags::Nothing);
+}
+
+constexpr uint32 UtgardeKeep = 574;
+
+static bool AboveEncounterFloor(Player* player)
+{
     if (player->isMoving() || player->IsNonMeleeSpellCast(false) ||
         player->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
         return false;
 
-    for (Device const* sphere : {&FirstPrisonSphere, &SecondPrisonSphere})
-    {
-        float const platform = sphere->Location.GetPositionZ();
-        if (z < platform + 1.25f || z > platform + 4.5f || player->GetExactDist2d(sphere->Location) > 7.0f)
-            continue;
+    // A second launch in the dragon pens can interrupt the descent above the lower floor.
+    if (player->GetMapId() == UtgardeKeep)
+        return player->GetExactDist2d(349.6f, 175.3f) < 16.0f && AboveKnownFloor(player, 30.8f, 10.0f);
 
-        float const support = player->GetMap()->GetHeight(player->GetPhaseMask(), x, y, z + 0.5f, true, 5.0f);
-        float const landing = player->GetMapHeight(x, y, z, true, MAX_FALL_DISTANCE);
-        return DungeonGuide::AbovePlatform(z, platform, support, landing) &&
-               player->GetMap()->isInLineOfSight(x, y, landing + 0.2f, x, y, z + player->GetCollisionHeight(),
-                                                 player->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS,
-                                                 VMAP::ModelIgnoreFlags::Nothing);
-    }
+    // The sphere itself is suspended above the walkable surface.
+    for (Device const* sphere : {&FirstPrisonSphere, &SecondPrisonSphere})
+        if (player->GetExactDist2d(sphere->Location) <= 7.0f &&
+            AboveKnownFloor(player, sphere->Location.GetPositionZ(), 4.0f))
+            return true;
     return false;
 }
 
@@ -1179,10 +1188,11 @@ bool RecoverLanding(Player* player, DungeonGuide::LandingCheck& check, DungeonGu
     }
 
     float const z = player->GetPositionZ();
-    if (player->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM && !player->Unit::IsFalling())
+    if ((player->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM || player->GetMapId() == UtgardeKeep) &&
+        !player->Unit::IsFalling())
     {
         if (!check.Observe(getMSTime(), player->GetInstanceId(), player->movespline->GetId(),
-                           {player->GetPositionX(), player->GetPositionY(), z}, AbovePrisonPlatform(player)))
+                           {player->GetPositionX(), player->GetPositionY(), z}, AboveEncounterFloor(player)))
             return false;
 
         player->GetMotionMaster()->MoveFall();
