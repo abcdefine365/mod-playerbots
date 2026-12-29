@@ -70,7 +70,7 @@ enum class WalkOrder
 struct WalkProgress
 {
     using Time = std::uint32_t;
-    GroundPoint Goal, Last, Previous;
+    GroundPoint Goal, Last, Previous, Low, High;
     Time Improved = 0;
     Time Observed = 0;
     Time Retry = 0;
@@ -84,6 +84,27 @@ struct WalkProgress
     bool Pair = false;
     bool Together = false;
     bool Obstructed = false;
+
+    // A ramp can carry a player away from the goal before turning back on a different floor.
+    // Only previously unvisited extents count. Crossing the same two ends again buys no time.
+    constexpr bool Extend(GroundPoint here)
+    {
+        auto extend = [](float value, float& low, float& high)
+        {
+            constexpr float stride = 3.0f;
+            if (value < low - stride)
+                low = value;
+            else if (value > high + stride)
+                high = value;
+            else
+                return false;
+            return true;
+        };
+        bool const x = extend(here.X, Low.X, High.X);
+        bool const y = extend(here.Y, Low.Y, High.Y);
+        bool const z = extend(here.Z, Low.Z, High.Z);
+        return x || y || z;
+    }
 
     constexpr WalkOrder Observe(Time now, unsigned step, GroundPoint here, GroundPoint goal, float distance,
                                 bool moving, bool joined)
@@ -108,13 +129,20 @@ struct WalkProgress
         }
 
         Together = false;
-        if (!Tracking || distance + 1.0f < Best)
+        if (!Tracking)
+            Low = High = here;
+        bool const newGround = distance > 24.0f && Extend(here);
+        bool const closer = !Tracking || distance + 1.0f < Best;
+        if (closer || newGround)
         {
             Tracking = true;
-            Goal = goal;
+            if (closer)
+            {
+                Goal = goal;
+                Best = distance;
+            }
             Step = step;
             Improved = now;
-            Best = distance;
             Reversals = Attempts = 0;
             Stopped = Pair = Obstructed = false;
         }
