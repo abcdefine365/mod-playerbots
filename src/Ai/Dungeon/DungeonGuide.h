@@ -48,6 +48,7 @@ struct ReturnRoute
 struct State
 {
     LandingCheck Landing;
+    VerticalLanding Launch;
     GroundOrder Order;
     ProjectedSteps Projections;
     std::array<WalkProgress, 5> Walks{};

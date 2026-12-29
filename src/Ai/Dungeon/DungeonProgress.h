@@ -45,6 +45,22 @@ constexpr bool NeedsReturnProbe(float dx, float dy, float rise)
     return rise > 1.8f && horizontal <= 12.0f * 12.0f && horizontal < 4.0f * rise * rise;
 }
 
+// A short vertical launch can be replaced by a stun in midair. Only resume
+// descent over the original landing, on the same floor and in the same instance.
+struct VerticalLanding
+{
+    GroundPoint End;
+    std::uint32_t Started = 0;
+    bool Pending = false;
+
+    constexpr bool Suspended(std::uint32_t now, GroundPoint here) const
+    {
+        float const height = here.Z - End.Z;
+        return Pending && now - Started <= 300000 && height >= 3.0f && height <= 18.0f &&
+               End.Near({here.X, here.Y, End.Z}, 1.0f);
+    }
+};
+
 // A headless player can keep a fall flag after the landing spline has been replaced.
 // Require repeated support at the same position on the same finished spline.
 struct LandingCheck

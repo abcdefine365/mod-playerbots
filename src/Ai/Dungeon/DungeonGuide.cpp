@@ -35,6 +35,7 @@
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
+#include "GridTerrainData.h"
 #include "Group.h"
 #include "HoRData.h"
 #include "InstanceScript.h"
@@ -1445,6 +1446,32 @@ void TrackKnockback(PlayerbotAI* ai)
     state.KnockbackInstance = bot->GetInstanceId();
     state.KnockbackSpline = bot->movespline->GetId();
     state.KnockbackActive = !bot->movespline->Finalized();
+    auto const end = bot->movespline->FinalDestination();
+    state.Launch = {
+        {end.x, end.y, end.z}, getMSTime(), state.KnockbackActive && bot->GetExactDist(end.x, end.y, end.z) <= 1.0f};
+}
+
+static bool ResumeDescent(Player* bot, State& state)
+{
+    if (!state.Launch.Pending || bot->isMoving() || !bot->movespline->Finalized() ||
+        bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE || !VoluntaryGround(bot) ||
+        !Available(bot))
+        return false;
+
+    VerticalLanding const launch = state.Launch;
+    state.Launch.Pending = false;
+    GroundPoint const here = Ground(bot->GetPosition());
+    if (state.KnockbackInstance != bot->GetInstanceId() || state.KnockbackSpline == bot->movespline->GetId() ||
+        !launch.Suspended(getMSTime(), here) || DungeonKeys::OnGundrakBridge(bot))
+        return false;
+
+    float const floor = bot->GetMapHeight(here.X, here.Y, here.Z, true, MAX_FALL_DISTANCE);
+    if (!std::isfinite(floor) || std::abs(floor - launch.End.Z) > 0.5f || !BodyFits(bot, {here.X, here.Y, floor}) ||
+        !bot->IsWithinLOS(here.X, here.Y, floor + 1.0f))
+        return false;
+
+    bot->GetMotionMaster()->MoveFall();
+    return !bot->movespline->Finalized();
 }
 
 bool MovingFromKnockback(PlayerbotAI* ai)
@@ -2454,7 +2481,8 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
     }
 
     if ((state.Control == Mode::Active || state.Control == Mode::Blocked) &&
-        DungeonKeys::RecoverLanding(bot, Progress(ai).Landing))
+        ((!manual && !party.Human && ResumeDescent(bot, Progress(ai))) ||
+         DungeonKeys::RecoverLanding(bot, Progress(ai).Landing)))
         return true;
 
     if (GuidesMovement(bot) && (!VoluntaryGround(bot) || !Available(bot) || !ai->CanMove()))
