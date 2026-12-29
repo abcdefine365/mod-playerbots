@@ -43,6 +43,7 @@ private:
     time_t m_bgGossipTime = 0;
     uint32 _instanceDeath = 0;
     uint32 _waitStart = 0;
+    uint32 _lastEncounter = 0;
 };
 
 class RepopAction : public SpiritHealerAction

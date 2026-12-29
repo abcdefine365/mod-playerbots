@@ -29,7 +29,7 @@ bool CanReviveParty(Player* player)
     return player->HasSpell(2006) || player->HasSpell(7328) || player->HasSpell(2008) || player->HasSpell(50769);
 }
 
-bool WaitForParty(Player* player)
+bool WaitForParty(Player* player, uint32* lastEncounter = nullptr)
 {
     if (!player->IsInWorld() || !player->GetGroup() || !player->GetMap()->IsNonRaidDungeon())
         return false;
@@ -62,6 +62,15 @@ bool WaitForParty(Player* player)
         Player* member = ref->GetSource();
         if (!member || member == player || !member->IsInWorld() || !member->IsInMap(player) || !member->IsAlive())
             continue;
+        // A kill can clear combat before the next group update. Keep the body through credit if someone survived.
+        if (partyBot && lastEncounter)
+        {
+            uint32 const now = getMSTime();
+            if (active)
+                *lastEncounter = now;
+            else if (*lastEncounter && getMSTimeDiff(*lastEncounter, now) < 10 * IN_MILLISECONDS)
+                return true;
+        }
         if (active || (partyBot && !member->GetVehicle() && CanReviveParty(member)))
             return true;
     }
@@ -153,9 +162,10 @@ bool FrozenHallsRecovery(PlayerbotAI* ai)
 // AutoReleaseSpiritAction implementation
 bool AutoReleaseSpiritAction::Execute(Event /*event*/)
 {
-    if (WaitForParty(bot))
+    if (WaitForParty(bot, &_lastEncounter))
         return false;
 
+    _lastEncounter = 0;
     IncrementDeathCount();
     bot->DurabilityRepairAll(false, 1.0f, false);
     LogRelease("auto released");
@@ -186,7 +196,7 @@ bool AutoReleaseSpiritAction::isUseful()
     if (bot->HasPlayerFlag(PLAYER_FLAGS_GHOST))
         return false;
 
-    if (WaitForParty(bot))
+    if (WaitForParty(bot, &_lastEncounter))
     {
         // Start the fallback grace only if the encounter ends without a living reviver.
         _waitStart = 0;
