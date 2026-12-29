@@ -1831,6 +1831,78 @@ static void ReviveAtCorpse(Player* bot, State& state, uint32 now)
         TryPath(bot, approach->GetPosition());
 }
 
+// Select once per body in roster order. Prefer an immediate cast, then the healer,
+// then the nearest remaining reviver. A human is never assigned a destination.
+static Player* Reviver(Party const& party, Player* member)
+{
+    Player* best = nullptr;
+    bool inRange = false;
+    for (Player* ally : party.Members)
+    {
+        if (!ally->IsAlive() || ally->GetVehicle() || ally->GetTransport() || !ResurrectionSpell(ally))
+            continue;
+
+        bool const ready = ally->IsWithinDistInMap(member, 29.0f) && ally->IsWithinLOSInMap(member);
+        if (!best || (ready && !inRange) ||
+            (ready == inRange && best != party.Healer &&
+             (ally == party.Healer || ally->GetExactDist(member) < best->GetExactDist(member))))
+        {
+            best = ally;
+            inRange = ready;
+        }
+    }
+    return best;
+}
+
+static bool RevivePartyMember(PlayerbotAI* ai, Party const& party)
+{
+    Player* bot = ai->GetBot();
+    if (!Available(bot) || !bot->IsStandState() || !VoluntaryGround(bot) ||
+        ai->HasStrategy("stay", BOT_STATE_NON_COMBAT) ||
+        std::any_of(party.Members.begin(), party.Members.end(),
+                    [](Player* ally) { return ally->IsAlive() && ally->HealthBelowPct(65); }))
+        return false;
+
+    SpellInfo const* spell = ResurrectionSpell(bot);
+    if (!spell || (bot->GetMapId() == MAP_HALLS_OF_REFLECTION && bot->GetInstanceScript() &&
+                   bot->GetInstanceScript()->GetBossState(2) == IN_PROGRESS))
+        return false;
+
+    Player* approach = nullptr;
+    uint32 const now = getMSTime();
+    uint32& last = Progress(ai).NextCheck;
+    for (Player* member : party.Members)
+    {
+        if (member->getDeathState() != DeathState::Corpse || member->isResurrectRequested() ||
+            member->HasPreventResurectionAura() || Reviver(party, member) != bot)
+            continue;
+
+        if (bot->IsWithinDistInMap(member, 29.0f) && bot->IsWithinLOSInMap(member))
+        {
+            if (!bot->isMoving() && getMSTimeDiff(last, now) >= 2 * IN_MILLISECONDS)
+            {
+                last = now;
+                if (ai->CastSpell(spell->Id, member))
+                    return true;
+            }
+            continue;
+        }
+
+        if (!approach || member == party.Healer ||
+            (approach != party.Healer && bot->GetExactDist(member) < bot->GetExactDist(approach)))
+            approach = member;
+    }
+
+    // Stay with a client-led group. Use ordinary checked steps in an autonomous party,
+    // stopping as soon as a real cast is possible instead of standing on the body.
+    if (!approach || party.Human || !ai->CanMove() || getMSTimeDiff(last, now) < 2 * IN_MILLISECONDS)
+        return false;
+    if (bot->isMoving())
+        return true;
+    last = now;
+    return StepAroundBoulder(bot, approach) || Walk(bot, approach->GetPosition());
+}
+
 static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
 {
     Player* bot = ai->GetBot();
@@ -2223,66 +2295,8 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
         if (bot == tank)
             CancelOrder(ai, state);
 
-        // Let a nearby paladin cover a body if the healer moved out of range during the last fight.
-        bool const prison = bot->GetMapId() == MAP_VIOLET_HOLD;
-        if (bot == tank && !party.Human && state.Control == Mode::Active &&
-            (bot->GetMapId() == MAP_PIT_OF_SARON || prison) && bot->HasSpell(7328) && Available(bot) &&
-            !bot->isMoving() && party.Healer->IsAlive() &&
-            getMSTimeDiff(state.NextCheck, getMSTime()) >= 2 * IN_MILLISECONDS)
-        {
-            state.NextCheck = getMSTime();
-            for (Player* member : party.Members)
-                if (member->getDeathState() == DeathState::Corpse && !member->isResurrectRequested() &&
-                    !party.Healer->IsWithinDistInMap(member, 55.0f) && bot->IsWithinDistInMap(member, 29.0f) &&
-                    bot->IsWithinLOSInMap(member) && ai->CastSpell("redemption", member))
-                    return true;
-        }
-
-        // Garfrost's boulders and the prison stairs can hide a body from the class AI.
-        // Let a paladin tank take over when the healer is the one waiting for a resurrection.
-        bool const rescued = bot->GetMapId() == MAP_HALLS_OF_REFLECTION && bot->GetInstanceScript() &&
-                             bot->GetInstanceScript()->GetBossState(2) == DONE;
-        bool const canAssist =
-            bot == party.Healer || ((prison || rescued) && bot == tank &&
-                                    !party.Healer->IsAlive() && bot->HasSpell(7328));
-        if (!party.Human && state.Control == Mode::Active && canAssist && Available(bot) &&
-            (prison || rescued || bot->GetMapId() == MAP_PIT_OF_SARON) && bot->IsStandState() && ai->CanMove() &&
-            std::none_of(party.Members.begin(), party.Members.end(),
-                         [](Player* member) { return member->IsAlive() && member->HealthBelowPct(65); }))
-        {
-            for (Player* member : party.Members)
-            {
-                if (member->getDeathState() != DeathState::Corpse || member->isResurrectRequested())
-                    continue;
-                if (prison && bot == party.Healer && VoluntaryGround(bot))
-                {
-                    if (!bot->IsWithinDistInMap(member, 24.0f))
-                        return Walk(bot, member->GetPosition());
-                    if (bot->IsWithinLOSInMap(member) && !bot->isMoving())
-                    {
-                        uint32 const now = getMSTime();
-                        uint32& last = Progress(ai).NextCheck;
-                        if (getMSTimeDiff(last, now) >= 2 * IN_MILLISECONDS)
-                        {
-                            last = now;
-                            SpellInfo const* spell = ResurrectionSpell(bot);
-                            if (spell && ai->CastSpell(spell->Id, member))
-                                return true;
-                        }
-                    }
-                }
-                if (bot->GetExactDist(member) > (rescued ? 600.0f : 24.0f) || bot->GetExactDist(member) < 2.0f ||
-                    std::abs(bot->GetPositionZ() - member->GetPositionZ()) > (rescued  ? 80.0f
-                                                                              : prison ? 6.0f
-                                                                                       : 3.0f) ||
-                    ((!rescued || bot->GetExactDist(member) < 24.0f) &&
-                     bot->IsWithinLOS(member->GetPositionX(), member->GetPositionY(), member->GetPositionZ())))
-                    continue;
-                if ((rescued && Walk(bot, member->GetPosition())) || StepAroundBoulder(bot, member) ||
-                    TryPath(bot, member->GetPosition()))
-                    return true;
-            }
-        }
+        if (!manual && state.Control == Mode::Active && RevivePartyMember(ai, party))
+            return true;
 
         return bot == tank && state.Control == Mode::Active && party.Healer->IsAlive();
     }
