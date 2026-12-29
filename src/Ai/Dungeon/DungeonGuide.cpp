@@ -1437,6 +1437,20 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
         }
     }
 
+    // A portal return can reset the local cursor while Brann completes the Tribunal.
+    // Only the instance can confirm that both side wings and the final door are clear.
+    if (tank->GetMapId() == MAP_HALLS_OF_STONE && state.Step + 1 < route.size() && route.back().Boss == 27978)
+    {
+        constexpr uint32 krystallus = 0, maiden = 1, tribunal = 2, door = 5;
+        InstanceScript* instance = tank->GetInstanceScript();
+        if (instance && instance->GetData(krystallus) == DONE && instance->GetData(maiden) == DONE &&
+            instance->IsBossDone(tribunal) && instance->IsBossDone(door))
+        {
+            state.Step = uint32(route.size() - 1);
+            state.Attempts = 0;
+        }
+    }
+
     while (state.Step < route.size())
     {
         Landmark const& point = route[state.Step];

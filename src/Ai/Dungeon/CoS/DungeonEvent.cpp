@@ -40,6 +40,14 @@ constexpr uint32 ChromieEntrance = 26527;
 constexpr uint32 ChromieBridge = 27915;
 constexpr uint32 Arthas = 26499;
 
+// The corridor at Sjonnir's door dips south of the last bend on the Tribunal
+// approach. Crossing the same latitude on the east side must not turn the tank back.
+constexpr bool BeforeTribunalExit(float x, float y) { return x < 1100.0f && y < 640.0f; }
+
+static_assert(BeforeTribunalExit(1050.0f, 617.0f));
+static_assert(!BeforeTribunalExit(1126.4f, 643.2f));
+static_assert(!BeforeTribunalExit(1135.8f, 638.5f));
+
 // The instance scripts track these checkpoints separately from boss deaths.
 enum CullingStage : uint32
 {
@@ -173,7 +181,7 @@ public:
                 Approach({1014.6f, 457.3f, 207.8f});
             else if (bot->GetPositionY() < 575.0f)
                 Approach({1040.8f, 585.5f, 207.2f});
-            else if (bot->GetPositionY() < 640.0f)
+            else if (BeforeTribunalExit(bot->GetPositionX(), bot->GetPositionY()))
                 Approach({1060.1f, 659.2f, 202.4f});
             else if (brann && brann->IsAlive() && brann->GetEntry() == Brann)
                 Escort(*brann);
