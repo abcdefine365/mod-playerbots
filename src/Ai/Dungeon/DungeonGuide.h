@@ -59,6 +59,7 @@ struct State
     uint32 NextCheck = 0;
     uint32 LastRallyDetour = 0;
     uint32 KnockbackSpline = 0;
+    uint32 KnockbackInstance = 0;
     bool KnockbackActive = false;
     uint32 Attempts = 0;
     uint32 ReadyStep = 0;
@@ -80,6 +81,7 @@ public:
 
 Player* Tank(Player* member);
 bool HasActiveParty(PlayerbotAI* ai);
+float KnockbackSpeed(Player* bot, float dirX, float dirY, float speed, float vertical);
 void TrackKnockback(PlayerbotAI* ai);
 bool MovingFromKnockback(PlayerbotAI* ai);
 bool Update(PlayerbotAI* ai);

@@ -26,8 +26,8 @@
 #include "DungeonFlight.h"
 #include "DungeonKeys.h"
 #include "DungeonMount.h"
-#include "DungeonPolicy.h"
 #include "DungeonNav.h"
+#include "DungeonPolicy.h"
 #include "DungeonQuest.h"
 #include "DungeonRoute.h"
 #include "Event.h"
@@ -41,6 +41,7 @@
 #include "Map.h"
 #include "MotionMaster.h"
 #include "MoveSpline.h"
+#include "MovementTypedefs.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -210,6 +211,10 @@ bool Current(State const& state, Party const& party)
 
 bool Available(Player* player)
 {
+    if (!player->movespline->Finalized() &&
+        player->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE)
+        return false;
+
     return player->IsAlive() && !player->IsInCombat() && !player->IsCrowdControlled() && !player->IsFalling() &&
            !player->IsNonMeleeSpellCast(false) && !player->HasUnitState(UNIT_STATE_IN_FLIGHT) && !player->IsRooted();
 }
@@ -1017,6 +1022,22 @@ static Position EntranceApproach(Player* ghost, ReturnRoute& route, AreaTrigger 
 
 namespace
 {
+bool GroundPartyBot(Player* bot)
+{
+    return bot->IsAlive() && bot->GetMap()->IsNonRaidDungeon() && bot->GetGroup() && !bot->GetGroup()->isRaidGroup() &&
+           bot->GetSession() && bot->GetSession()->IsHeadless() && !IsSelfBot(bot) && !bot->GetVehicle() &&
+           !bot->GetTransport() && !bot->IsFlying() && !bot->IsGravityDisabled() && !bot->IsHovering();
+}
+
+bool BodyFits(Player* bot, Position const& point)
+{
+    float const x = point.GetPositionX();
+    float const y = point.GetPositionY();
+    float const z = point.GetPositionZ();
+    return bot->GetMap()->isInLineOfSight(x, y, z + 0.2f, x, y, z + bot->GetCollisionHeight(), bot->GetPhaseMask(),
+                                          LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+}
+
 constexpr bool OwnsMotion(uint32 recorded, uint32 current, bool finalized, bool effect)
 {
     return recorded == current && !finalized && effect;
@@ -1028,16 +1049,53 @@ static_assert(!OwnsMotion(42, 42, true, true));
 static_assert(!OwnsMotion(42, 42, false, false));
 }  // namespace
 
+float KnockbackSpeed(Player* bot, float dirX, float dirY, float speed, float vertical)
+{
+    if (vertical <= 0.0f || !GroundPartyBot(bot) || bot->GetMapId() == 650 || bot->IsFalling() || bot->IsInWater())
+        return speed;
+
+    // A ground ray can finish below a second surface that intersects the player's body.
+    // Preserve the impulse unless the actual collision projection overlaps solid geometry.
+    float const time = 2.0f * vertical / Movement::gravity;
+    float const distance = time * speed;
+    constexpr float stride = 0.5f;
+    if (distance < stride)
+        return speed;
+
+    float const angle = bot->GetRelativeAngle(bot->GetPositionX() - dirX, bot->GetPositionY() - dirY) + float(M_PI);
+    Position landing = bot->GetPosition();
+    bot->MovePositionToFirstCollision(landing, distance, angle);
+    if (BodyFits(bot, landing) || !BodyFits(bot, bot->GetPosition()))
+        return speed;
+
+    float const actual = std::min(distance, bot->GetExactDist2d(landing));
+    for (unsigned i = 1; i <= 6; ++i)
+    {
+        float const shorter = actual - stride * i;
+        if (shorter < stride || shorter / time <= 0.1f)
+            break;
+
+        Position candidate = bot->GetPosition();
+        bot->MovePositionToFirstCollision(candidate, shorter, angle);
+        if (bot->GetExactDist2d(candidate) >= stride && BodyFits(bot, candidate) &&
+            std::abs(bot->GetMapHeight(candidate.GetPositionX(), candidate.GetPositionY(),
+                                       candidate.GetPositionZ() + 0.5f, true, 2.0f) -
+                     candidate.GetPositionZ()) < 0.75f)
+            return shorter / time;
+    }
+    return speed;
+}
+
 void TrackKnockback(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
-    if (!bot->GetMap()->IsNonRaidDungeon() || bot->GetVehicle() || bot->GetTransport() ||
-        !HasActiveParty(ai))
+    if (!GroundPartyBot(bot))
         return;
 
     State& state = Progress(ai);
+    state.KnockbackInstance = bot->GetInstanceId();
     state.KnockbackSpline = bot->movespline->GetId();
-    state.KnockbackActive = true;
+    state.KnockbackActive = !bot->movespline->Finalized();
 }
 
 bool MovingFromKnockback(PlayerbotAI* ai)
@@ -1050,9 +1108,12 @@ bool MovingFromKnockback(PlayerbotAI* ai)
     if (!state.KnockbackActive)
         return false;
 
-    state.KnockbackActive = state.Return.Instance == bot->GetInstanceId() &&
-        OwnsMotion(state.KnockbackSpline, bot->movespline->GetId(), bot->movespline->Finalized(),
-                   bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE);
+    // MotionMaster can launch the same spline without replacing fear or confusion.
+    auto const owner = bot->GetMotionMaster()->GetCurrentMovementGeneratorType();
+    bool const effect = owner == EFFECT_MOTION_TYPE || owner == FLEEING_MOTION_TYPE || owner == CONFUSED_MOTION_TYPE;
+    state.KnockbackActive =
+        state.KnockbackInstance == bot->GetInstanceId() && GroundPartyBot(bot) &&
+        OwnsMotion(state.KnockbackSpline, bot->movespline->GetId(), bot->movespline->Finalized(), effect);
     return state.KnockbackActive;
 }
 

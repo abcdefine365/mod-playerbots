@@ -1536,6 +1536,7 @@ void PlayerbotAI::HandleBotOutgoingPacket(WorldPacket const& packet)
 
             // Unit* currentTarget = GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
             // Bots are client-controlled players, so opt past the guard that protects real clients.
+            horizontalSpeed = DungeonGuide::KnockbackSpeed(bot, vcos, vsin, horizontalSpeed, verticalSpeed);
             bot->GetMotionMaster()->MoveKnockbackFrom(bot->GetPositionX() - vcos, bot->GetPositionY() - vsin,
                                                       horizontalSpeed, verticalSpeed, true);
             DungeonGuide::TrackKnockback(this);
