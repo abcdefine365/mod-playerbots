@@ -332,6 +332,20 @@ bool RegroupGroundedParty(Party const& party)
                      [tank](Player* member) { return !tank->IsWithinLOSInMap(member); }))
         return false;
 
+    // A stacked healer cannot acquire sight while the tank stands inside the rock lip.
+    // Retrace a visible party member's approach instead of walking towards the stacked healer.
+    if (tank->GetMapId() == MAP_PIT_OF_SARON && tank->GetExactDist(860.0f, 58.0f, 517.0f) < 17.0f &&
+        std::any_of(party.Members.begin(), party.Members.end(), [tank](Player* member)
+        {
+            return member != tank && tank->GetExactDist(member) < 2.0f && !tank->IsWithinLOSInMap(member);
+        }))
+    {
+        for (Player* member : party.Members)
+            if (!member->isMoving() && tank->GetExactDist(member) > 4.0f && tank->IsWithinLOSInMap(member) &&
+                member->IsWithinLOSInMap(tank) && Walk(tank, member->GetPosition()))
+                return true;
+    }
+
     // Close followers can be separated by a pillar or a rocky lip.
     // Reassemble on checked ground with the same sight rays used by player-to-player checks.
     // The Trial has disabled pathfinding and keeps its own arena movement controller.
