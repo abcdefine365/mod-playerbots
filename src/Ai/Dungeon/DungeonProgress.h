@@ -105,8 +105,16 @@ struct LaunchArea
     }
 };
 
-// A headless player can keep a fall flag after the landing spline has been replaced.
-// Require repeated support at the same position on the same finished spline.
+// Match both the short probe below the actor and the floor that MoveFall will use.
+constexpr bool AbovePlatform(float z, float platform, float support, float landing)
+{
+    float const gap = z - support;
+    return gap >= 1.75f && gap <= 4.0f && support >= platform - 0.5f && support <= platform + 0.5f &&
+           landing >= support - 0.1f && landing <= support + 0.1f;
+}
+
+// A headless player can retain a fall flag or hang above a platform after a spline is replaced.
+// Require repeated observations at the same position on the same finished spline.
 struct LandingCheck
 {
     GroundPoint Point;

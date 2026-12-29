@@ -501,6 +501,9 @@ struct Device
     Position Location;
 };
 
+Device const FirstPrisonSphere{193094, {692.47f, -783.91f, 18.03f}};
+Device const SecondPrisonSphere{193093, {655.73f, -719.05f, 18.03f}};
+
 bool InReach(Player* player, GameObject* object)
 {
     if (!object->IsWithinDistInMap(player, object->GetInteractionDistance()))
@@ -598,10 +601,10 @@ public:
 
         // The devices are saved separately from the prince. Read the saved flags after a wipe or handover.
         if (instance.GetPersistentData(1) != DONE)
-            return Activate({193094, {692.47f, -783.91f, 18.03f}});
+            return Activate(FirstPrisonSphere);
 
         if (instance.GetPersistentData(0) != DONE)
-            return Activate({193093, {655.73f, -719.05f, 18.03f}});
+            return Activate(SecondPrisonSphere);
 
         return false;
     }
@@ -1131,6 +1134,31 @@ static bool FinishLanding(Player* player)
     return true;
 }
 
+static bool AbovePrisonPlatform(Player* player)
+{
+    // A control effect can interrupt the descent a few yards above either prison platform.
+    // The sphere itself is suspended above the walkable surface.
+    float const x = player->GetPositionX(), y = player->GetPositionY(), z = player->GetPositionZ();
+    if (player->isMoving() || player->IsNonMeleeSpellCast(false) ||
+        player->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
+        return false;
+
+    for (Device const* sphere : {&FirstPrisonSphere, &SecondPrisonSphere})
+    {
+        float const platform = sphere->Location.GetPositionZ();
+        if (z < platform + 1.25f || z > platform + 4.5f || player->GetExactDist2d(sphere->Location) > 7.0f)
+            continue;
+
+        float const support = player->GetMap()->GetHeight(player->GetPhaseMask(), x, y, z + 0.5f, true, 5.0f);
+        float const landing = player->GetMapHeight(x, y, z, true, MAX_FALL_DISTANCE);
+        return DungeonGuide::AbovePlatform(z, platform, support, landing) &&
+               player->GetMap()->isInLineOfSight(x, y, landing + 0.2f, x, y, z + player->GetCollisionHeight(),
+                                                 player->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS,
+                                                 VMAP::ModelIgnoreFlags::Nothing);
+    }
+    return false;
+}
+
 bool RecoverLanding(Player* player, DungeonGuide::LandingCheck& check, DungeonGuide::LaunchArea const& gravity)
 {
     if (!player || !player->IsInWorld() || !player->GetSession() || !player->GetSession()->IsHeadless() ||
@@ -1145,6 +1173,16 @@ bool RecoverLanding(Player* player, DungeonGuide::LandingCheck& check, DungeonGu
     }
 
     float const z = player->GetPositionZ();
+    if (player->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM && !player->Unit::IsFalling())
+    {
+        if (!check.Observe(getMSTime(), player->GetInstanceId(), player->movespline->GetId(),
+                           {player->GetPositionX(), player->GetPositionY(), z}, AbovePrisonPlatform(player)))
+            return false;
+
+        player->GetMotionMaster()->MoveFall();
+        return !player->movespline->Finalized();
+    }
+
     if (player->Unit::IsFalling() && player->GetMotionMaster()->GetCurrentMovementGeneratorType() == IDLE_MOTION_TYPE &&
         !player->IsNonMeleeSpellCast(false) && !OnGundrakBridge(player))
     {
