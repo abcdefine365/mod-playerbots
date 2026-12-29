@@ -225,10 +225,8 @@ bool LfgAcceptAction::Execute(Event event)
     if (IsSelfBot(bot))
         return false;
 
-    uint32 id = AI_VALUE(uint32, "lfg proposal");
-    if (id)
-        botAI->GetAiObjectContext()->GetValue<uint32>("lfg proposal")->Set(0);
-
+    auto* pending = botAI->GetAiObjectContext()->GetValue<uint32>("lfg proposal");
+    uint32 id = pending->Get();
     if (!event.getPacket().empty())
     {
         WorldPacket packet(event.getPacket());
@@ -238,16 +236,33 @@ bool LfgAcceptAction::Execute(Event event)
         uint8 state;
         packet >> dungeon >> state >> id;
         if (state != LFG_PROPOSAL_INITIATING)
+        {
+            if (pending->Get() == id)
+                pending->Set(0);
             return false;
+        }
     }
 
     // The server broadcasts the same proposal to the entire group after each answer.
     // A later update must not refresh the same applicant or retract an earlier acceptance.
     if (!id || id == lastAnswered || sLFGMgr->GetState(bot->GetGUID()) != LFG_STATE_PROPOSAL)
+    {
+        if (pending->Get() == id)
+            pending->Set(0);
         return false;
+    }
 
+    // A short outdoor fight can end before the proposal expires. Declining here removes
+    // the whole premade, while accepting in combat prevents the normal LFG teleport.
+    if (bot->IsAlive() && bot->IsInCombat())
+    {
+        pending->Set(id);
+        return false;
+    }
+
+    pending->Set(0);
     lastAnswered = id;
-    bool const accept = !bot->IsInCombat() && bot->IsAlive();
+    bool const accept = bot->IsAlive();
     if (accept)
         bot->ClearUnitState(UNIT_STATE_ALL_STATE);
     WorldPacket* reply = new WorldPacket(CMSG_LFG_PROPOSAL_RESULT);
