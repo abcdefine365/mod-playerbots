@@ -47,6 +47,19 @@ constexpr unsigned ResumeStep(unsigned step, unsigned cursor)
 {
     return cursor && cursor - 1 > step ? cursor - 1 : step;
 }
+enum class RallyOrder
+{
+    Yield,
+    Hold,
+    Search
+};
+
+constexpr RallyOrder ChooseRally(bool authorized, bool safe, bool visible, bool moving, bool due)
+{
+    if (!authorized || !safe || visible)
+        return RallyOrder::Yield;
+    return moving || !due ? RallyOrder::Hold : RallyOrder::Search;
+}
 }  // namespace DungeonGuide
 
 #endif

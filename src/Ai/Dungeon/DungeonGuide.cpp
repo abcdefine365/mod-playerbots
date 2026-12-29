@@ -1801,59 +1801,35 @@ bool Update(PlayerbotAI* ai)
             return true;
     }
 
-    // At the first Pit bend, chasing each other across the lip can keep both players out of sight.
-    // Use a fixed point on the cleared road until the party can see the tank again.
-    if (!party.Human && tank->GetMapId() == MAP_PIT_OF_SARON &&
-        (state.Control == Mode::Blocked || state.Control == Mode::Active) &&
-        tank->GetExactDist(860.0f, 58.0f, 517.0f) < 17.0f && bot->IsStandState() &&
-        Available(bot) && !bot->GetVehicle() && !bot->GetTransport() && ai->CanMove() &&
-        std::all_of(party.Members.begin(), party.Members.end(), [tank](Player* member)
-        {
-            return Available(member) && member->GetExactDist(tank) < GatherRadius;
-        }) && std::any_of(party.Members.begin(), party.Members.end(),
-                         [tank](Player* member) { return !member->IsWithinLOSInMap(tank); }))
+    // One owner per local recovery. Hold a checked spline through arrival and keep the tank as the anchor.
+    bool const bend = tank->GetMapId() == MAP_PIT_OF_SARON && tank->GetExactDist(860.0f, 58.0f, 517.0f) < 17.0f;
+    bool const local =
+        bend || tank->GetMapId() == MAP_AHN_KAHET_THE_OLD_KINGDOM || tank->GetMapId() == MAP_HALLS_OF_REFLECTION;
+    bool const authorized =
+        !state.BossWait && (state.Control == Mode::Active || (!party.Human && state.Control == Mode::Blocked));
+    if (local && authorized && Available(tank) && !tank->isMoving() && !tank->GetVehicle() && !tank->GetTransport() &&
+        !tank->IsInWater() && bot != tank && bot->GetExactDist(tank) < GatherRadius)
     {
-        // The tank can already be at the rally while a caster is behind the rock.
-        // Look for a position visible to all five before waiting at the fixed point.
-        if (bot == tank && (bot->isMoving() || RegroupGroundedParty(party)))
-            return true;
-
-        // Keep one checked route to the road. Switching to follow at the lip reverses the last step.
-        Position const road(860.0f, 58.0f, 517.3f);
+        State& follower = Progress(ai);
         uint32 const now = getMSTime();
-        uint32& last = Progress(ai).LastRallyDetour;
-        constexpr float detourRadius = 12.0f;  // Half the width of the local search grid.
-        bool const recovering = bot != tank && !bot->IsWithinLOSInMap(tank) && bot->GetExactDist(road) < detourRadius;
-        if (recovering)
+        bool const due =
+            !follower.LastRallyDetour || getMSTimeDiff(follower.LastRallyDetour, now) >= 5 * IN_MILLISECONDS;
+        bool const safe = Available(bot) && bot->IsStandState() && ai->CanMove() && !bot->GetVehicle() &&
+                          !bot->GetTransport() && !bot->IsFlying() && !bot->IsInWater() && !bot->IsGravityDisabled() &&
+                          !bot->IsHovering();
+        bool const permitted = !IsSelfBot(bot) && !IsRealPlayer(bot) && (!party.Human || !state.Request);
+        switch (ChooseRally(permitted, safe, bot->IsWithinLOSInMap(tank), bot->isMoving(), due))
         {
-            if (bot->isMoving())
-                return true;
-
-            if (!last || getMSTimeDiff(last, now) >= 10 * IN_MILLISECONDS)
-            {
-                last = now;
-                if (DungeonKeys::WalkRallyDetour(bot, road))
+            case RallyOrder::Search:
+                follower.LastRallyDetour = now;
+                if (DungeonKeys::WalkIntoSight(bot, tank))
                     return true;
-            }
-        }
-
-        // The north face of the rock at (860, 61) cannot be crossed directly.
-        // Rejoin the west lane first, then follow the visible road uphill.
-        Position const rally =
-            bot->GetPositionY() > 60.0f && bot->GetPositionX() > 854.0f ? Position(852.7f, 59.9f, 515.2f) : road;
-        if (bot->GetExactDist2d(rally) < 1.0f || DungeonKeys::GroundedRendezvousStep(bot, rally))
-            return true;
-
-        if (!last || getMSTimeDiff(last, now) >= 10 * IN_MILLISECONDS)
-        {
-            last = now;
-            if (DungeonKeys::WalkRallyDetour(bot, rally))
+                break;
+            case RallyOrder::Hold:
                 return true;
+            case RallyOrder::Yield:
+                break;
         }
-        // A failed direct step can leave the follower at the edge of the search grid.
-        // Keep the same goal for lateral steps. Do not issue another westward order in this update.
-        if (recovering)
-            return DungeonKeys::WalkPitBend(bot, rally);
     }
 
     // Casters finish the ambush north of the rock. Stay on the approach side until

@@ -840,11 +840,10 @@ bool GroundedRendezvousStep(Player* player, Position const& goal)
                        player->GetPositionY() + distance * std::sin(bearing), 1.8f);
 }
 
-// Search a small area near the ambush bend or Sentinel aisle when a direct step fails.
-bool WalkRallyDetour(Player* player, Position const& goal)
+// Search reachable ground before testing the goal. A visible point across a wall is not a route.
+static bool SearchRally(Player* player, Position const& goal, Player const* anchor)
 {
-    if ((player->GetMapId() != MAP_PIT_OF_SARON && player->GetMapId() != 602) ||
-        player->isMoving() || player->GetExactDist(goal) > 24.0f)
+    if (player->isMoving() || player->GetExactDist(goal) > 24.0f)
         return false;
 
     constexpr int width = 25;
@@ -863,12 +862,15 @@ bool WalkRallyDetour(Player* player, Position const& goal)
     float const height = player->GetCollisionHeight();
     auto x = [player](int index) { return player->GetPositionX() + (index % width - width / 2); };
     auto y = [player](int index) { return player->GetPositionY() + (index / width - width / 2); };
+    float const range = anchor ? 18.0f : 2.0f;
+    float const sightHeight = anchor ? anchor->GetCollisionHeight() : height;
     for (int head = 0; head < size; ++head)
     {
         int const from = queue[head];
-        if (from != start && goal.GetExactDist(x(from), y(from), floor[from]) < 2.0f &&
+        if (from != start && goal.GetExactDist(x(from), y(from), floor[from]) < range &&
+            (!anchor || std::abs(floor[from] - goal.GetPositionZ()) < 4.0f) &&
             map->isInLineOfSight(x(from), y(from), floor[from] + height, goal.GetPositionX(), goal.GetPositionY(),
-                                 goal.GetPositionZ() + height, phase, LINEOFSIGHT_ALL_CHECKS,
+                                 goal.GetPositionZ() + sightHeight, phase, LINEOFSIGHT_ALL_CHECKS,
                                  VMAP::ModelIgnoreFlags::Nothing))
         {
             Movement::PointsArray path;
@@ -896,8 +898,8 @@ bool WalkRallyDetour(Player* player, Position const& goal)
 
             auto clear = [&](float lift)
             {
-                return map->isInLineOfSight(x(from), y(from), floor[from] + lift, x(next), y(next), z + lift,
-                                            phase, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+                return map->isInLineOfSight(x(from), y(from), floor[from] + lift, x(next), y(next), z + lift, phase,
+                                            LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
             };
             if (!clear(1.5f) || !clear(height))
                 continue;
@@ -908,6 +910,17 @@ bool WalkRallyDetour(Player* player, Position const& goal)
         }
     }
     return false;
+}
+
+bool WalkRallyDetour(Player* player, Position const& goal)
+{
+    return (player->GetMapId() == MAP_PIT_OF_SARON || player->GetMapId() == MAP_HALLS_OF_LIGHTNING) &&
+           SearchRally(player, goal, nullptr);
+}
+
+bool WalkIntoSight(Player* player, Player* anchor)
+{
+    return player->IsInMap(anchor) && SearchRally(player, anchor->GetPosition(), anchor);
 }
 
 bool WalkGundrakBank(Player* player, Position const& goal)
