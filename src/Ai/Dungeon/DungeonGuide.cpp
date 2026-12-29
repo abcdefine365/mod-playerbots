@@ -650,6 +650,20 @@ bool FollowClearedRoute(Player* bot, Player* tank, uint32 leaderStep, uint32& cu
     return false;
 }
 
+uint32 ClearedPrefix(Player* tank, std::span<Landmark const> route)
+{
+    uint32 limit = 0;
+    for (uint32 i = 0; i < route.size(); ++i)
+    {
+        if (!route[i].Boss)
+            continue;
+        if (!Done(tank, route[i]))
+            break;
+        limit = i + 1;
+    }
+    return limit;
+}
+
 bool RejoinClearedRoute(Party const& party, State& state)
 {
     Player* tank = party.Leader;
@@ -683,14 +697,7 @@ bool RejoinClearedRoute(Party const& party, State& state)
         return false;
 
     auto const route = Route(tank);
-    size_t limit = 0;
-    for (size_t i = 0; i < route.size(); ++i)
-        if (route[i].Boss)
-        {
-            if (!Done(tank, route[i]))
-                break;
-            limit = i + 1;
-        }
+    uint32 const limit = ClearedPrefix(tank, route);
     if (!limit)
         return false;
 
@@ -985,16 +992,7 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
     if (!state.Step && !state.Return.Started)
     {
         // On re-entry skip only the contiguous set of encounters the instance still reports as done.
-        for (size_t i = 0; i < route.size(); ++i)
-        {
-            if (!route[i].Boss)
-                continue;
-
-            if (!Done(tank, route[i]))
-                break;
-
-            state.Step = uint32(i + 1);
-        }
+        state.Step = ClearedPrefix(tank, route);
 
         // A tank resurrected on the Forge road has lost its local step, but never returned to the portal.
         // Rejoin a visible landmark on this floor without passing the first unfinished encounter.
@@ -2218,7 +2216,14 @@ bool Update(PlayerbotAI* ai)
             if (!step)
                 step = 1;
             auto const route = Route(bot);
-            while (step <= std::min(state.Step, uint32(route.size())))
+            // Death clears the leader's cursor. A tank revived at the summit cannot gather
+            // the party until the runner uses the cleared road from the portal.
+            uint32 const limit = !state.Step && tank->GetPositionZ() > 580.0f
+                                     ? ClearedPrefix(tank, route)
+                                     : std::min(state.Step, uint32(route.size()));
+            if (limit == route.size())
+                return false;
+            while (step <= limit)
             {
                 Landmark const& point = route[step - 1];
                 Position const next(point.X, point.Y, point.Z);
@@ -2226,7 +2231,7 @@ bool Update(PlayerbotAI* ai)
                     return Walk(bot, next) || state.Control == Mode::Blocked;
                 ++step;
             }
-            if (state.Step >= 6 && tank->GetPositionZ() > 580.0f)
+            if (limit >= 6 && tank->GetPositionZ() > 580.0f)
             {
                 static Position const cleared[] = {
                     {831.5f, 86.4f, 510.2f}, {843.1f, 68.8f, 514.5f}, {862.0f, 58.0f, 517.9f},
