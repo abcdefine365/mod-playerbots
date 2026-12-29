@@ -1483,6 +1483,21 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
             return;
         }
     }
+    // Let the rhino finish its scripted run and unload before anyone pulls it.
+    // Intercepting the mounted group on the deck can strand a rider in the water.
+    if (!party.Human && point.Boss == 29306 && DungeonKeys::OnGundrakBridge(tank) && tank->GetPositionX() < 1759.0f &&
+        !state.Request)
+    {
+        if (!state.PatrolWait)
+            state.PatrolWait = now;
+        if (getMSTimeDiff(state.PatrolWait, now) < 30 * IN_MILLISECONDS)
+        {
+            Creature* rider = tank->FindNearestCreature(29982, 125.0f, true);
+            Unit* rhino = rider ? rider->GetVehicleBase() : nullptr;
+            if (rhino && rhino->GetEntry() == 29931 && !rhino->IsInCombat() && !rider->IsInCombat())
+                return;
+        }
+    }
     bool const waiting = state.PatrolWait != 0;
     bool const hold = DungeonDepths::WaitForPatrol(tank, point, state.PatrolWait);
     if (state.Human && !waiting && state.PatrolWait)
