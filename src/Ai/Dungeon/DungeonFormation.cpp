@@ -12,6 +12,7 @@
 
 #include "AiObjectContext.h"
 #include "CellImpl.h"
+#include "CombatManager.h"
 #include "Creature.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
@@ -168,6 +169,37 @@ bool Cover(Player* bot, State& state, Player* tank, GroupView party)
             if (step.Move(order, point))
                 return true;
         }
+    }
+    return false;
+}
+
+// Garfrost warns the selected player before the projectile lands. Draw the
+// six-yard impact away from allies without moving an unmarked party member.
+bool PlaceBoulder(Player* bot, State& state, Unit* boss, Player* tank, Player* healer, GroupView party)
+{
+    Spell* cast = boss->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    if (!cast || cast->GetSpellInfo()->Id != 68788 || cast->m_targets.GetUnitTarget() != bot ||
+        (bot == healer && tank->HealthBelowPct(65)) || bot->GetExactDist(boss) > 45.0f)
+        return false;
+
+    LocalStep step(bot, state, party);
+    float const angle = boss->GetAngle(bot);
+    for (float turn : {1.5f, -1.5f, 0.8f, -0.8f, 0.0f, 2.1f, -2.1f})
+    {
+        Position const p = Offset(bot, bot, angle + turn, 8.5f);
+        Player* other = bot == healer ? tank : healer;
+        if (other->GetExactDist(p) > 32.0f || !Sight(other, p) || !Sight(boss, p) ||
+            (bot == tank && boss->GetExactDist(p) > 11.0f))
+            continue;
+        if (std::any_of(party.begin(), party.end(),
+                        [&](Player* ally)
+                        {
+                            return ally != bot && ally->IsAlive() &&
+                                   !ClearLanding(ally->GetExactDist2d(bot), ally->GetExactDist2d(p));
+                        }))
+            continue;
+        if (step.Move(Step::Boulder, p))
+            return true;
     }
     return false;
 }
@@ -351,7 +383,19 @@ bool Adjust(PlayerbotAI* ai, State& state, Player* tank, Player* healer, GroupVi
         bot->GetMapId() == 650 || tank->GetVehicle() || tank->GetTransport())
         return false;
     uint32 const now = getMSTime();
-    if (state.Moved && getMSTimeDiff(state.Moved, now) < (bot == healer || state.Last == Step::Rejoin ? 1800u : 6500u))
+    if (bot->GetMapId() == 658 && (state.Last != Step::Boulder || getMSTimeDiff(state.Moved, now) >= 3000u))
+    {
+        // The tank may still be clearing the pack when the first throw starts.
+        for (auto const& ref : bot->GetCombatManager().GetPvECombatRefs())
+        {
+            Unit* enemy = ref.second->GetOther(bot);
+            if (enemy && enemy->GetEntry() == 36494 && enemy->IsAlive() && enemy->IsInMap(bot) &&
+                PlaceBoulder(bot, state, enemy, tank, healer, party))
+                return true;
+        }
+    }
+    bool const recovery = bot == healer || state.Last == Step::Rejoin || state.Last == Step::Boulder;
+    if (state.Moved && getMSTimeDiff(state.Moved, now) < (recovery ? 1800u : 6500u))
         return false;
     Unit* target = tank->GetVictim();
     if (!target || !target->IsCreature() || !target->IsAlive() || !target->IsInCombat() ||
