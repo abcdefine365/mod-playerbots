@@ -1855,6 +1855,17 @@ bool Update(PlayerbotAI* ai)
                 follower.LastRallyDetour = now;
                 if (DungeonKeys::WalkIntoSight(bot, tank))
                     return true;
+                // The bend can split the party across the rock. Prefer a mesh path
+                // to a stationary peer on the tank side over another blind surface step.
+                if (bend && !party.Human && state.Control == Mode::Blocked)
+                {
+                    for (Player* peer : party.Members)
+                        if (peer != tank && peer != bot && Available(peer) && !peer->isMoving() &&
+                            !peer->GetVehicle() && !peer->GetTransport() && !peer->IsInWater() &&
+                            peer->GetExactDist(tank) < GatherRadius && tank->IsWithinLOSInMap(peer) &&
+                            peer->IsWithinLOSInMap(tank) && TryPath(bot, peer->GetPosition()))
+                            return true;
+                }
                 break;
             case RallyOrder::Hold:
                 return true;
