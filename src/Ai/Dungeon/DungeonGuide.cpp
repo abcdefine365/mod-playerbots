@@ -656,15 +656,18 @@ bool Confirm(PlayerbotAI* ai, State& state, uint32 key)
 // The lower bridge and the upper aisle can be close in plan view but disconnected by a long path.
 bool FollowClearedRoute(Player* bot, Player* tank, uint32 leaderStep, uint32& cursor)
 {
-    if (bot->GetExactDist(tank) < 50.0f || !leaderStep || bot->IsWithinLOSInMap(tank))
+    auto const route = Route(bot);
+    uint32 const limit = std::min(leaderStep, uint32(route.size()));
+    float const distanceToTank = bot->GetExactDist(tank);
+    bool const direct = distanceToTank < 50.0f || bot->IsWithinLOSInMap(tank);
+    ReturnOrder const order = ChooseReturn(cursor, limit, distanceToTank < GatherRadius, direct, false);
+    if (order == ReturnOrder::Reset)
     {
         cursor = 0;
         return false;
     }
 
-    auto const route = Route(bot);
-    uint32 const limit = std::min(leaderStep, uint32(route.size()));
-    if (!cursor)
+    if (!cursor && order == ReturnOrder::Walk)
     {
         float nearest = GatherRadius;
         for (uint32 i = 0; i < limit; ++i)
@@ -683,12 +686,13 @@ bool FollowClearedRoute(Player* bot, Player* tank, uint32 leaderStep, uint32& cu
     while (cursor && cursor <= limit)
     {
         Landmark const& point = route[cursor - 1];
-        if (bot->GetExactDist(point.X, point.Y, point.Z) > Arrival)
-            return Walk(bot, Position(point.X, point.Y, point.Z));
+        bool const arrived = bot->GetExactDist(point.X, point.Y, point.Z) <= Arrival;
+        ReturnOrder const next = ChooseReturn(cursor, limit, false, direct, arrived);
+        if (next != ReturnOrder::Advance)
+            return next == ReturnOrder::Walk && Walk(bot, Position(point.X, point.Y, point.Z));
         ++cursor;
     }
-    // Keep limit + 1 until the tank is near or visible. Reacquiring the last
-    // landmark after every forward spline sends the follower back to the forge.
+    // Keep limit + 1 through temporary sight changes until the group has reunited.
     return false;
 }
 

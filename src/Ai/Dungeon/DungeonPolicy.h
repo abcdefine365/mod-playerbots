@@ -78,6 +78,25 @@ constexpr unsigned ResumeStep(unsigned step, unsigned cursor)
 {
     return cursor && cursor - 1 > step ? cursor - 1 : step;
 }
+
+// A momentary sight line on a bend does not undo a completed waypoint.
+enum class ReturnOrder
+{
+    Reset,
+    Advance,
+    Direct,
+    Walk
+};
+
+constexpr ReturnOrder ChooseReturn(unsigned cursor, unsigned limit, bool gathered, bool visible, bool arrived)
+{
+    if (gathered || !limit || cursor > limit + 1)
+        return ReturnOrder::Reset;
+    if (cursor && cursor <= limit && arrived)
+        return ReturnOrder::Advance;
+    return visible || cursor > limit ? ReturnOrder::Direct : ReturnOrder::Walk;
+}
+
 enum class RallyOrder
 {
     Yield,
