@@ -34,6 +34,7 @@ bool UnsafePoint(PlayerbotAI* ai, uint32 map, float x, float y, float z);
 bool RejoinPinnacle(PlayerbotAI* ai, Player* tank);
 bool OnGundrakBridge(Player* player);
 bool WalkBridgeDeck(Player* player, float targetX);
+bool LeaveBridgeDeck(Player* player);
 bool WalkGundrakBank(Player* player, Position const& goal);
 bool WalkPitBend(Player* player, Position const& goal);
 bool WalkRallyDetour(Player* player, Position const& goal);

@@ -1942,6 +1942,23 @@ static bool AutonomousStep(PlayerbotAI* ai, Party& party)
     return driver && Current(Progress(driver), party) && Progress(driver).Control == Mode::Active;
 }
 
+static bool OnlySubmergedRaiders(Player* bot)
+{
+    auto const& combat = bot->GetCombatManager();
+    auto const& refs = combat.GetPvECombatRefs();
+    if (refs.empty() || !combat.GetPvPCombatRefs().empty() || bot->GetVictim())
+        return false;
+
+    for (auto const& reference : refs)
+    {
+        Unit* enemy = reference.second->GetOther(bot);
+        if (!enemy || enemy->GetEntry() != 29982 || !enemy->IsAlive() ||
+            enemy->GetPositionZ() > bot->GetPositionZ() - 10.0f || bot->IsWithinLOSInMap(enemy))
+            return false;
+    }
+    return true;
+}
+
 static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
 {
     Player* bot = ai->GetBot();
@@ -2015,6 +2032,13 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
             if (AutonomousStep(ai, party) && party.Healer == bot && party.Leader->IsInCombat() &&
                 (!bot->IsWithinDistInMap(party.Leader, 32.0f) || !bot->IsWithinLOSInMap(party.Leader)))
                 return TryPath(bot, party.Leader->GetPosition());
+        }
+
+        if (DungeonKeys::OnGundrakBridge(bot) && OnlySubmergedRaiders(bot))
+        {
+            Party party;
+            if (AutonomousStep(ai, party))
+                return DungeonKeys::LeaveBridgeDeck(bot);
         }
 
         // A passive caster or raider can retain real combat references without

@@ -1200,6 +1200,9 @@ bool WalkBridgeDeck(Player* player, float targetX)
     return SurfaceStep(player, std::clamp(end, x - 6.0f, x + 6.0f), BridgeY);
 }
 
+// Return to solid ground on the far bank instead of chasing a raider through the deck.
+bool LeaveBridgeDeck(Player* player) { return WalkBridgeDeck(player, BridgeExit); }
+
 bool FollowBridge(PlayerbotAI* ai, Player* tank)
 {
     Player* bot = ai ? ai->GetBot() : nullptr;
