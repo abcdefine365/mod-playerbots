@@ -3282,7 +3282,27 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
                                ? AtFormationStop(Ground(bot->GetPosition()), Ground(tank->GetPosition()))
                                : bot->GetExactDist(tank) <= 4.0f;
         if (!bot->GetVehicle() && (!close || separated))
-            WalkRoute(ai, state, tank->GetPosition(), &party);
+        {
+            if (WalkRoute(ai, state, tank->GetPosition(), &party))
+                return true;
+
+            // The descending web overlaps the next turn. A visible tank can still be on a
+            // different mesh. Trace supported ground after a rejected path, never across the shaft.
+            if (bot->GetMapId() == MAP_AZJOL_NERUB && !party.Human && state.Control == Mode::Active &&
+                bot->GetPositionZ() > tank->GetPositionZ() + 5.0f && bot->GetPositionZ() < 685.0f &&
+                tank->GetPositionZ() > 645.0f && bot->GetExactDist(tank) < 40.0f && VoluntaryGround(bot) &&
+                !bot->isMoving() && ai->CanMove() && bot->GetInstanceScript() &&
+                bot->GetInstanceScript()->IsBossDone(1))
+            {
+                uint32& last = Progress(ai).LastRallyDetour;
+                uint32 const now = getMSTime();
+                if (!last || getMSTimeDiff(last, now) >= 5 * IN_MILLISECONDS)
+                {
+                    last = now;
+                    DungeonKeys::WalkRecoveryStep(bot, tank->GetPosition(), tank);
+                }
+            }
+        }
         else if ((bot == party.Healer && bot->GetPowerPct(POWER_MANA) < MinMana) || bot->GetHealthPct() < 65.0f)
             return false;
 
