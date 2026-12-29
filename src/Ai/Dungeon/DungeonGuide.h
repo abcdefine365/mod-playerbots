@@ -10,6 +10,7 @@
 #include <array>
 #include <string>
 
+#include "DungeonProgress.h"
 #include "ObjectGuid.h"
 #include "Value.h"
 
@@ -46,6 +47,7 @@ struct ReturnRoute
 
 struct State
 {
+    std::array<WalkProgress, 5> Walks{};
     ReturnRoute Return;
     ObjectGuid Group;
     ObjectGuid Request;

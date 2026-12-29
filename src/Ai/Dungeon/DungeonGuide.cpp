@@ -558,6 +558,7 @@ void Notify(PlayerbotAI* ai, char const* key, char const* fallback)
 
 void CancelOrder(PlayerbotAI* ai, State& state)
 {
+    state.Walks = {};
     Player* tank = ai->GetBot();
     // PullRequestAction switches engines before the first shot. Never cancel an unrelated manual pull.
     if (!tank->IsInCombat() && state.Request && state.LastPull)
@@ -830,6 +831,48 @@ bool IssuePull(PlayerbotAI* ai, State& state, Unit* target, uint32 now)
     return true;
 }
 
+GroundPoint Ground(Position const& point) { return {point.GetPositionX(), point.GetPositionY(), point.GetPositionZ()}; }
+
+bool CheckWalk(PlayerbotAI* ai, State& state, Party const& party, Position const& goal, bool joined)
+{
+    Player* bot = ai->GetBot();
+    Player* tank = party.Leader;
+    auto const slot = std::find(party.Roster.begin(), party.Roster.end(), bot->GetGUID());
+    if (slot == party.Roster.end())
+        return false;
+
+    WalkProgress& walk = state.Walks[slot - party.Roster.begin()];
+    PlayerbotAI* driver = GET_PLAYERBOT_AI(tank);
+    if (state.Control != Mode::Active || state.BossWait || state.Request || bot->GetMapId() == 650 || !Available(bot) ||
+        !Available(tank) || !bot->IsStandState() || !ai->CanMove() || bot->IsInWater() || bot->IsFlying() ||
+        bot->IsGravityDisabled() || bot->IsHovering() || bot->GetTransport() || bot->GetVehicle() ||
+        tank->GetVehicle() || tank->GetTransport() || DungeonKeys::OnGundrakBridge(bot) || !driver ||
+        IsRealPlayer(bot) || IsSelfBot(bot) || (ai->HasGameClientMaster() && ai->GetMaster() != driver->GetMaster()))
+    {
+        walk = {};
+        return false;
+    }
+
+    switch (walk.Observe(getMSTime(), state.Step, Ground(bot->GetPosition()), Ground(goal), bot->GetExactDist(goal),
+                         bot->isMoving(), joined))
+    {
+        case WalkOrder::Continue:
+            return false;
+        case WalkOrder::Hold:
+            return true;
+        case WalkOrder::Recover:
+            if (bot == tank || !DungeonKeys::WalkIntoSight(bot, tank))
+                TryPath(bot, goal);
+            return true;
+        case WalkOrder::Block:
+            state.Control = Mode::Blocked;
+            Notify(driver, "dungeon_guide_regroup",
+                   "A party member cannot reach me. Use guide follow to regroup or guide resume to retry.");
+            return true;
+    }
+    return false;
+}
+
 void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
 {
     Player* tank = party.Leader;
@@ -923,7 +966,7 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
         return;
     }
 
-    if (!target && tank->GetExactDist(next) > Arrival && Walk(tank, next))
+    if (!target && tank->GetExactDist(next) > Arrival && (CheckWalk(ai, state, party, next, false) || Walk(tank, next)))
     {
         state.Attempts = 0;
         return;
@@ -1828,6 +1871,11 @@ bool Update(PlayerbotAI* ai)
     if ((state.Control == Mode::Active || state.Control == Mode::Blocked) && DungeonKeys::RecoverLanding(bot))
         return true;
 
+    if (bot != tank && CheckWalk(ai, state, party, tank->GetPosition(),
+                                 tank->IsWithinDistInMap(bot, GatherRadius) && tank->IsWithinLOSInMap(bot) &&
+                                     bot->IsWithinLOSInMap(tank)))
+        return true;
+
     // A follower can reach the pool before the leader reaches the ledge.
     // Finish the one-way descent instead of waiting for that follower to climb back.
     if (!party.Human && bot->GetMapId() == MAP_AZJOL_NERUB &&
@@ -2270,36 +2318,10 @@ bool Update(PlayerbotAI* ai)
                     return true;
         }
 
-        State& follower = Progress(ai);
         bool const separated = !bot->GetVehicle() && (!bot->IsWithinDistInMap(tank, GatherRadius) ||
                                                       !tank->IsWithinLOSInMap(bot) || !bot->IsWithinLOSInMap(tank));
-        if (!separated)
-            follower.Attempts = 0;
         if (!bot->GetVehicle() && (bot->GetExactDist(tank) > 4.0f || separated))
-        {
-            // Several failed path probes against the same ledge must not keep an entire party waiting forever.
-            // Count only consecutive failures while the tank is stationary and the party is out of combat.
-            uint32 const now = getMSTime();
-            if (separated && follower.Attempts && getMSTimeDiff(follower.NextCheck, now) < 4 * IN_MILLISECONDS)
-                return true;
-
-            if (Walk(bot, tank->GetPosition()) || !separated || tank->isMoving() || state.Control != Mode::Active ||
-                state.Request)
-                follower.Attempts = 0;
-            else
-            {
-                if (getMSTimeDiff(follower.NextCheck, now) > 8 * IN_MILLISECONDS)
-                    follower.Attempts = 0;
-                follower.NextCheck = now;
-                if (++follower.Attempts >= MaxAttempts)
-                {
-                    follower.Attempts = 0;
-                    state.Control = Mode::Blocked;
-                    Notify(driver, "dungeon_guide_regroup",
-                           "A party member cannot reach me. Use guide follow to regroup or guide resume to retry.");
-                }
-            }
-        }
+            Walk(bot, tank->GetPosition());
         else if ((bot == party.Healer && bot->GetPowerPct(POWER_MANA) < MinMana) || bot->GetHealthPct() < 65.0f)
             return false;
 
