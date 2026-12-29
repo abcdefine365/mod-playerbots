@@ -12,6 +12,7 @@
 #include <limits>
 
 #include "DungeonGuide.h"
+#include "DungeonKeys.h"
 #include "DungeonNav.h"
 #include "DungeonPolicy.h"
 #include "GameObject.h"
@@ -874,7 +875,19 @@ bool OccFlyDrakeAction::CollectEssence()
         return false;
 
     if (!giver->IsWithinDistInMap(bot, INTERACTION_DISTANCE) || !bot->IsWithinLOSInMap(giver))
+    {
+        // A knockback can leave the last passenger against the south rim, outside the path to Eternos.
+        if (drake.giver == NPC_ETERNOS_OC && bot->GetExactDist(950.0f, 1022.8f, 360.0f) < 8.0f &&
+            bot->GetPositionY() < 1028.0f && !bot->isMoving() && bot->movespline->Finalized() && botAI->CanMove() &&
+            !bot->IsFalling() && !bot->GetTransport() && !botAI->HasStrategy("stay", BOT_STATE_NON_COMBAT) &&
+            DungeonGuide::HasActiveParty(botAI))
+            if (Player* tank = DungeonGuide::Tank(bot);
+                tank && tank->IsInMap(bot) && DungeonMount::Riding(tank) &&
+                DungeonKeys::GroundedRendezvousStep(bot, Position(961.0f, 1040.0f, 360.0f)))
+                return true;
+
         return MoveTo(giver, 1.5f);
+    }
 
     bot->StopMoving();
     ObjectGuid guid = giver->GetGUID();
