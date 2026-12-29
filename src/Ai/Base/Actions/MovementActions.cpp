@@ -26,6 +26,7 @@
 #include "LootObjectStack.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "MoveSplineInitArgs.h"
 #include "MovementGenerator.h"
 #include "ObjectDefines.h"
@@ -330,6 +331,9 @@ bool MovementAction::MoveToLOS(WorldObject* target, bool ranged)
 bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle*/, bool /*react*/, bool normal_only,
                             bool exact_waypoint, MovementPriority priority, bool lessDelay, bool backwards)
 {
+    if (priority < MovementPriority::MOVEMENT_COMBAT && DungeonGuide::KeepGuideMove(botAI))
+        return false;
+
     // After Bronjahm, surviving damage dealers can start the next pull while allies are
     // still being revived. Allow short adjustments and movement towards any party member.
     if (mapId == MAP_THE_FORGE_OF_SOULS && bot->GetMapId() == mapId && !bot->IsInCombat() &&
@@ -403,6 +407,13 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
     bool disableMoveSplinePath =
         sPlayerbotAIConfig.DisableMoveSplinePath >= 2 ||
         (sPlayerbotAIConfig.DisableMoveSplinePath == 1 && bot->InBattleground());
+    auto movePoint = [&](float toZ)
+    {
+        uint32 const previous = bot->movespline->GetId();
+        DoMovePoint(bot, x, y, toZ, generatePath, backwards);
+        if (priority != MovementPriority::MOVEMENT_FORCED)
+            DungeonGuide::TrackCombatPoint(botAI, previous);
+    };
     if (Vehicle* vehicle = bot->GetVehicle())
     {
         VehicleSeatEntry const* seat = vehicle->GetSeatForPassenger(bot);
@@ -452,7 +463,7 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
 
             // bot->CastStop();
 
-            DoMovePoint(bot, x, y, z, generatePath, backwards);
+            movePoint(z);
             float delay = IN_MILLISECONDS * MoveDelay(distance, backwards);
             if (lessDelay)
             {
@@ -484,7 +495,7 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
 
             // bot->CastStop();
 
-            DoMovePoint(bot, x, y, modifiedZ, generatePath, backwards);
+            movePoint(modifiedZ);
             float delay = IN_MILLISECONDS * MoveDelay(distance, backwards);
             if (lessDelay)
             {
@@ -1321,6 +1332,9 @@ void MovementAction::UpdateMovementState()
 
 bool MovementAction::Follow(Unit* target, float distance, float angle)
 {
+    if (DungeonGuide::KeepGuideMove(botAI))
+        return false;
+
     UpdateMovementState();
 
     if (!target)

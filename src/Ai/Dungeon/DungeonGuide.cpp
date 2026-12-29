@@ -228,13 +228,20 @@ bool Available(Player* player)
            !player->IsNonMeleeSpellCast(false) && !player->HasUnitState(UNIT_STATE_IN_FLIGHT) && !player->IsRooted();
 }
 
+bool GuidesMovement(Player const* bot)
+{
+    return bot->GetMapId() == MAP_PIT_OF_SARON || bot->GetMapId() == MAP_HALLS_OF_LIGHTNING;
+}
+
 bool Ready(Party const& party)
 {
     Player* tank = party.Leader;
     for (Player* member : party.Members)
     {
         if (!Available(member) || member->GetHealthPct() < 65.0f || !member->IsStandState() ||
-            !tank->IsWithinDistInMap(member, GatherRadius) || (member != tank && !tank->IsWithinLOSInMap(member)))
+            !tank->IsWithinDistInMap(member, GatherRadius) ||
+            (member != tank &&
+             (!tank->IsWithinLOSInMap(member) || (GuidesMovement(tank) && !member->IsWithinLOSInMap(tank)))))
             return false;
     }
 
@@ -1204,6 +1211,45 @@ bool GroundPartyBot(Player* bot)
            !bot->GetTransport() && !bot->IsFlying() && !bot->IsGravityDisabled() && !bot->IsHovering();
 }
 
+bool VoluntaryGround(Player* bot)
+{
+    return GroundPartyBot(bot) && !bot->IsFalling() && !bot->IsInWater() && !bot->IsRooted() &&
+           !bot->IsCrowdControlled() && !bot->IsNonMeleeSpellCast(false) && !bot->HasUnitState(UNIT_STATE_IN_FLIGHT);
+}
+
+bool LiveOrder(Player* bot, MoveOwner owner)
+{
+    auto const expected = owner == MoveOwner::Combat ? POINT_MOTION_TYPE : ESCORT_MOTION_TYPE;
+    return !bot->movespline->Finalized() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == expected &&
+           VoluntaryGround(bot);
+}
+
+void ReviewOrder(PlayerbotAI* ai, bool allowed, bool fighting)
+{
+    Player* bot = ai->GetBot();
+    GroundOrder& order = Progress(ai).Order;
+    if (order.Owner == MoveOwner::None)
+        return;
+
+    Handoff const action = order.Review(bot->GetInstanceId(), bot->movespline->GetId(), LiveOrder(bot, order.Owner),
+                                        allowed, bot->IsInCombat(), fighting);
+    if (action == Handoff::Keep)
+        return;
+    order = {};
+    if (action == Handoff::Stop)
+        bot->StopMoving();
+}
+
+void ClaimOrder(PlayerbotAI* ai, MoveOwner owner, uint32 previous)
+{
+    Player* bot = ai->GetBot();
+    uint32 const spline = bot->movespline->GetId();
+    if (spline == previous || !LiveOrder(bot, owner))
+        return;
+
+    Progress(ai).Order = {owner, bot->GetInstanceId(), spline};
+}
+
 bool BodyFits(Player* bot, Position const& point)
 {
     float const x = point.GetPositionX();
@@ -1290,6 +1336,24 @@ bool MovingFromKnockback(PlayerbotAI* ai)
         state.KnockbackInstance == bot->GetInstanceId() && GroundPartyBot(bot) &&
         OwnsMotion(state.KnockbackSpline, bot->movespline->GetId(), bot->movespline->Finalized(), effect);
     return state.KnockbackActive;
+}
+
+bool KeepGuideMove(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    if (!GuidesMovement(bot) || bot->IsInCombat() || ai->HasGameClientMaster())
+        return false;
+
+    GroundOrder const& order = Progress(ai).Order;
+    return order.Owner == MoveOwner::Travel && order.Instance == bot->GetInstanceId() &&
+           order.Spline == bot->movespline->GetId() && LiveOrder(bot, order.Owner);
+}
+
+void TrackCombatPoint(PlayerbotAI* ai, uint32 previous)
+{
+    Player* bot = ai->GetBot();
+    if (GuidesMovement(bot) && bot->IsInCombat() && HasActiveParty(ai))
+        ClaimOrder(ai, MoveOwner::Combat, previous);
 }
 
 bool HasActiveParty(PlayerbotAI* ai)
@@ -1498,7 +1562,9 @@ bool Command(PlayerbotAI* ai, Player* owner, std::string const& text)
         bool const moving = leading || state.Request;
         CancelOrder(ai, state);
         state.Control = text == "guide pause" && leading ? Mode::Paused : Mode::Follow;
-        if (moving && !bot->IsInCombat() && bot->IsAlive() && !bot->IsFalling() && !bot->GetVehicle())
+        if (GuidesMovement(bot))
+            ReviewOrder(ai, false, bot->IsInCombat());
+        else if (moving && !bot->IsInCombat() && bot->IsAlive() && !bot->IsFalling() && !bot->GetVehicle())
             bot->StopMoving();
 
         return true;
@@ -1510,6 +1576,8 @@ bool Command(PlayerbotAI* ai, Player* owner, std::string const& text)
 
     if (!Current(state, party))
     {
+        if (GuidesMovement(bot))
+            ReviewOrder(ai, false, bot->IsInCombat());
         CancelOrder(ai, state);
         Reset(state, party);
     }
@@ -1628,7 +1696,7 @@ static void ReviveAtCorpse(Player* bot, State& state, uint32 now)
         TryPath(bot, approach->GetPosition());
 }
 
-bool Update(PlayerbotAI* ai)
+static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
 {
     Player* bot = ai->GetBot();
     if (Route(bot).empty())
@@ -1644,6 +1712,7 @@ bool Update(PlayerbotAI* ai)
     if (!bot->IsAlive())
     {
         State& state = Progress(ai);
+        state.Order = {};
         state.RejoinStep = 0;
         // A second death can occur before the tank leaves the first waypoint. Never reuse
         // the previous ghost's approach index, portal attempts or time budget for this run.
@@ -1682,6 +1751,8 @@ bool Update(PlayerbotAI* ai)
 
     if (bot->IsInCombat())
     {
+        if (GuidesMovement(bot))
+            ReviewOrder(ai, false, true);
         Progress(ai).QuietSince = 0;
         if (PlayerbotAI::IsTank(bot))
             Progress(ai).Request.Clear();
@@ -1754,6 +1825,17 @@ bool Update(PlayerbotAI* ai)
         uint32 const now = getMSTime();
         if (!local.QuietSince)
             local.QuietSince = now;
+        // A combat engine can lag the server's combat flags. Check the party before retiring its last point.
+        if (GuidesMovement(bot) && local.Order.Owner == MoveOwner::Combat)
+        {
+            Party allies;
+            if (Inspect(bot, allies) && !allies.Human)
+            {
+                bool const fighting = std::any_of(allies.Members.begin(), allies.Members.end(),
+                                                  [](Player* member) { return member->IsInCombat(); });
+                ReviewOrder(ai, true, fighting);
+            }
+        }
         if (getMSTimeDiff(local.QuietSince, now) < 8 * IN_MILLISECONDS)
             return false;
 
@@ -1819,6 +1901,8 @@ bool Update(PlayerbotAI* ai)
     if (!Inspect(bot, party))
     {
         State& state = Progress(ai);
+        if (GuidesMovement(bot))
+            ReviewOrder(ai, false, false);
         if (state.Group && state.Human)
         {
             CancelOrder(ai, state);
@@ -1852,6 +1936,8 @@ bool Update(PlayerbotAI* ai)
     Progress(ai).QuietSince = 0;
     Progress(ai).RegroupSince = 0;
     Player* tank = party.Leader;
+    if (GuidesMovement(bot) && (IsRealPlayer(tank) || IsSelfBot(tank)))
+        ReviewOrder(ai, false, false);
     if (bot != tank && Progress(ai).Group)
         Progress(ai) = {};
 
@@ -1862,6 +1948,8 @@ bool Update(PlayerbotAI* ai)
     State& state = Progress(driver);
     if (!Current(state, party))
     {
+        if (GuidesMovement(tank))
+            ReviewOrder(driver, false, tank->IsInCombat());
         CancelOrder(driver, state);
         Reset(state, party);
     }
@@ -1901,7 +1989,24 @@ bool Update(PlayerbotAI* ai)
         !bot->IsWithinLOSInMap(party.Healer) && DungeonKeys::FollowBridge(ai, tank))
         return true;
 
-    if (std::any_of(party.Members.begin(), party.Members.end(), [](Player* member) { return member->IsInCombat(); }))
+    bool const fighting =
+        std::any_of(party.Members.begin(), party.Members.end(), [](Player* member) { return member->IsInCombat(); });
+    if (GuidesMovement(bot))
+    {
+        bool const manual = party.Human && (ai->HasStrategy("stay", BOT_STATE_NON_COMBAT) ||
+                                            driver->HasStrategy("stay", BOT_STATE_NON_COMBAT) ||
+                                            (ai->HasGameClientMaster() && ai->GetMaster() != driver->GetMaster()));
+        bool const allowed = !manual && (state.Control == Mode::Active || state.Control == Mode::Blocked);
+        ReviewOrder(ai, allowed, fighting);
+        if (manual)
+            return false;
+        if (state.Control == Mode::Paused)
+            return !fighting && bot == tank;
+        if (allowed)
+            intent = fighting ? MoveOwner::Assist : MoveOwner::Travel;
+    }
+
+    if (fighting)
     {
         if (bot->GetMapId() == MAP_THE_OCULUS && state.Control == Mode::Active && !party.Human &&
             DungeonMount::FinishLanding(ai))
@@ -2548,5 +2653,16 @@ bool Update(PlayerbotAI* ai)
         }
     }
     return true;
+}
+
+bool Update(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    MoveOwner intent = MoveOwner::None;
+    uint32 const previous = GuidesMovement(bot) ? bot->movespline->GetId() : 0;
+    bool const handled = UpdateGuide(ai, intent);
+    if (intent != MoveOwner::None)
+        ClaimOrder(ai, intent, previous);
+    return handled;
 }
 }  // namespace DungeonGuide

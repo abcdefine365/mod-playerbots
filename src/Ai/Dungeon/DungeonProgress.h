@@ -94,6 +94,41 @@ constexpr bool MayRecover(bool active, bool pending, bool bot, bool mixed, bool 
     return active && !pending && bot && sameOwner && (!mixed || driverControlled);
 }
 
+enum class MoveOwner : std::uint8_t
+{
+    None,
+    Travel,
+    Assist,
+    Combat
+};
+
+enum class Handoff
+{
+    Keep,
+    Forget,
+    Stop
+};
+
+// Only the author of an uninterrupted voluntary order can revoke it.
+struct GroundOrder
+{
+    MoveOwner Owner = MoveOwner::None;
+    std::uint32_t Instance = 0;
+    std::uint32_t Spline = 0;
+
+    constexpr Handoff Review(std::uint32_t instance, std::uint32_t spline, bool live, bool allowed, bool engaged,
+                             bool fighting) const
+    {
+        if (Owner == MoveOwner::None || !live || instance != Instance || spline != Spline)
+            return Handoff::Forget;
+        if (Owner == MoveOwner::Combat)
+            return fighting ? Handoff::Keep : (allowed ? Handoff::Stop : Handoff::Forget);
+        if (!allowed || engaged || fighting != (Owner == MoveOwner::Assist))
+            return Handoff::Stop;
+        return Handoff::Keep;
+    }
+};
+
 enum class WalkOrder
 {
     Continue,

@@ -48,6 +48,7 @@ struct ReturnRoute
 struct State
 {
     LandingCheck Landing;
+    GroundOrder Order;
     std::array<WalkProgress, 5> Walks{};
     std::array<GroundTrail, 5> Trails{};
     uint32 LastRetreat = 0;
@@ -92,6 +93,8 @@ public:
 
 Player* Tank(Player* member);
 bool HasActiveParty(PlayerbotAI* ai);
+bool KeepGuideMove(PlayerbotAI* ai);
+void TrackCombatPoint(PlayerbotAI* ai, uint32 previous);
 float KnockbackSpeed(Player* bot, float dirX, float dirY, float speed, float vertical);
 void TrackKnockback(PlayerbotAI* ai);
 bool MovingFromKnockback(PlayerbotAI* ai);
