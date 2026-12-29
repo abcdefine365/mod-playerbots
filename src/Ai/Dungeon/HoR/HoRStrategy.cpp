@@ -55,6 +55,27 @@ constexpr float EscortRadius = 12.0f;
 constexpr float DefenseRadius = 24.0f;
 constexpr float FocusRange = 32.0f;
 
+// Each new wave attacks the nearest player first. Leave the tank between the pursuer and the casters.
+bool BehindEscort(PlayerbotAI* ai, Creature* escort, Creature* pursuer)
+{
+    constexpr float rearGap = 7.0f;
+    Player* bot = ai->GetBot();
+    if (!pursuer || !pursuer->IsVisible() || bot->GetExactDist(escort) < rearGap ||
+        bot->GetExactDist(pursuer) + rearGap >= escort->GetExactDist(pursuer) || PlayerbotAI::IsTank(bot) ||
+        !PlayerbotAI::IsRanged(bot, true) || bot->isMoving() || bot->IsNonMeleeSpellCast(false) || bot->IsFalling() ||
+        bot->GetTransport() || bot->GetVehicle() || !ai->CanMove() || ai->HasStrategy("stay", BOT_STATE_COMBAT) ||
+        !DungeonGuide::HasActiveParty(ai))
+        return false;
+
+    // A healer must be able to finish a rescue before the next move.
+    if (PlayerbotAI::IsHeal(bot))
+        for (Player* member : ai->GetAllPlayersInGroup())
+            if (member && member->IsAlive() && member->IsInMap(bot) && member->HealthBelowPct(65))
+                return false;
+
+    return bot->IsWithinLOSInMap(escort);
+}
+
 // Two waves can overlap while a priest keeps the first pack alive.
 char const* WaveDefense(Player* tank)
 {
@@ -317,7 +338,8 @@ bool HoRDefendAction::Execute(Event /*event*/)
     if (escape)
     {
         // The pursuer resets his own health. Only the summoned adds open each ice wall.
-        if (Creature* pursuer = instance->GetCreature(HallsOfReflection::LichKing))
+        Creature* pursuer = instance->GetCreature(HallsOfReflection::LichKing);
+        if (pursuer)
         {
             if (bot->GetVictim() == pursuer)
                 bot->AttackStop();
@@ -336,7 +358,7 @@ bool HoRDefendAction::Execute(Event /*event*/)
         // While the wall holds, let melee close on the same targets the group can select.
         // Otherwise they turn back at twelve yards before reaching a caster at twenty.
         float const leash = leader->isMoving() ? EscortRadius : DefenseRadius;
-        if (bot->GetExactDist(leader) > leash)
+        if (bot->GetExactDist(leader) > leash || BehindEscort(botAI, leader, pursuer))
             return MoveTo(bot->GetMapId(), leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ(),
                           false, false, true, false, MovementPriority::MOVEMENT_COMBAT);
 

@@ -2553,6 +2553,12 @@ static bool FinishCrossing(PlayerbotAI* ai)
 static bool AdjustFormation(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
+    // The escort sets the front line at each ice wall. A pack formation can put casters behind the tank.
+    if (bot->GetMapId() == HallsOfReflection::MapId)
+        if (InstanceScript* halls = bot->GetInstanceScript();
+            halls && halls->GetBossState(HallsOfReflection::LichKing) == IN_PROGRESS)
+            return false;
+
     auto& state = Progress(ai).Formation;
     uint32 const now = getMSTime();
     if (state.Checked && getMSTimeDiff(state.Checked, now) < 650)
