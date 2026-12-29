@@ -1202,7 +1202,8 @@ bool WalkCrossing(PlayerbotAI* ai, GroundPoint here, Regions::Plan const& plan, 
 
     Position const center(plan.Goal.X, plan.Goal.Y, plan.Goal.Z);
     if (DungeonKeys::WalkPitBend(bot, center) || (party && FollowLane(bot, *party, here, plan.Goal)) ||
-        TryPath(bot, center, true))
+        TryPath(bot, center, true) ||
+        (retry.Failures && DungeonKeys::WalkRecoveryStep(bot, center, nullptr, &Progress(ai).Projections)))
     {
         retry = {};
         return true;
@@ -1367,7 +1368,9 @@ void Advance(PlayerbotAI* ai, State& state, Party const& party, uint32 now)
     if (!target && tank->GetExactDist(next) > Arrival &&
         (CheckWalk(ai, state, party, next, false) || WalkRoute(ai, state, next)))
     {
-        state.Attempts = 0;
+        // Backoff consumes a tick without making progress. Keep the ordinary blocked-route budget.
+        if (!state.Crossing.Failures)
+            state.Attempts = 0;
         return;
     }
 
