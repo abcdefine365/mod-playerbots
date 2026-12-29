@@ -271,6 +271,7 @@ bool TryPath(Player* player, Position const& goal)
         return false;
 
     Movement::PointsArray points = path.GetPath();
+    bool const rock = player->GetMapId() == MAP_PIT_OF_SARON && player->GetExactDist(860.0f, 58.0f, 517.0f) < 24.0f;
     float length = 0.0f;
     for (size_t i = 1; i < points.size(); ++i)
     {
@@ -306,9 +307,9 @@ bool TryPath(Player* player, Position const& goal)
 
         auto clear = [&](float height)
         {
-            return player->GetMap()->isInLineOfSight(a.x, a.y, a.z + height, b.x, b.y, b.z + height,
-                                                     player->GetPhaseMask(), LINEOFSIGHT_CHECK_GOBJECT_ALL,
-                                                     VMAP::ModelIgnoreFlags::Nothing);
+            return player->GetMap()->isInLineOfSight(
+                a.x, a.y, a.z + height, b.x, b.y, b.z + height, player->GetPhaseMask(),
+                rock ? LINEOFSIGHT_ALL_CHECKS : LINEOFSIGHT_CHECK_GOBJECT_ALL, VMAP::ModelIgnoreFlags::Nothing);
         };
         if (!clear(1.5f) || (player->GetMap()->IsNonRaidDungeon() && !clear(player->GetCollisionHeight())))
         {
@@ -329,8 +330,9 @@ bool TryPath(Player* player, Position const& goal)
 
     // A short approach can project above the requested stop into the model over the street.
     auto const& end = points.back();
-    if (end.z > goal.GetPositionZ() + 1.5f && end.z > player->GetPositionZ() + 1.5f &&
-        goal.GetExactDist2d(end.x, end.y) < 1.0f && !BodyFits(player, Position(end.x, end.y, end.z)))
+    bool const raised = end.z > goal.GetPositionZ() + 1.5f && end.z > player->GetPositionZ() + 1.5f &&
+                        goal.GetExactDist2d(end.x, end.y) < 1.0f;
+    if ((rock || raised) && !BodyFits(player, Position(end.x, end.y, end.z)))
         return false;
 
     if (GuidesMovement(player) && RedirectLoop(player, goal, {points.back().x, points.back().y, points.back().z}))

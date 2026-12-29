@@ -212,7 +212,7 @@ bool SurfaceStep(Player* player, float endX, float endY, float maxRise = 1.0f, P
                                   player->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
             return false;
 
-        if (stop)
+        if (stop || (player->GetMapId() == MAP_PIT_OF_SARON && player->GetExactDist(860.0f, 58.0f, 517.0f) < 24.0f))
         {
             auto clear = [&](float level)
             {
