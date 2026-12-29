@@ -9,6 +9,16 @@
 
 namespace DungeonGuide
 {
+// Drakos' eastern lip extends beyond X=1000. Only include supported ground
+// near the portal landing, never the void or the entrance ring.
+constexpr bool DrakosLip(float x, float y, float z, float floor)
+{
+    float const dx = x - 978.0f;
+    float const dy = y - 1053.0f;
+    return dx * dx + dy * dy < 32.0f * 32.0f && floor > 357.0f && floor < 363.0f && z - floor < 2.0f &&
+           z - floor > -2.0f;
+}
+
 struct Duties
 {
     bool Tank;

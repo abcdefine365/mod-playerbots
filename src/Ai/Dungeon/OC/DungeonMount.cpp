@@ -12,6 +12,7 @@
 
 #include "DungeonGuide.h"
 #include "DungeonNav.h"
+#include "DungeonPolicy.h"
 #include "GameObject.h"
 #include "GossipDef.h"
 #include "InstanceScript.h"
@@ -514,7 +515,14 @@ namespace
 {
 bool OnDrakosPlatform(Player* player)
 {
-    return player->GetPositionX() < 1000.0f && std::abs(player->GetPositionZ() - 360.0f) < 8.0f;
+    float const z = player->GetPositionZ();
+    if (std::abs(z - 360.0f) >= 8.0f)
+        return false;
+
+    float const x = player->GetPositionX();
+    float const y = player->GetPositionY();
+    return x < 1000.0f ||
+           (x < 1010.0f && DungeonGuide::DrakosLip(x, y, z, player->GetMapHeight(x, y, z + 2.0f, true, 5.0f)));
 }
 
 bool StepOffPortalRim(PlayerbotAI* ai)
