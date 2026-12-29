@@ -1993,6 +1993,16 @@ bool Update(PlayerbotAI* ai)
     if (state.Control == Mode::Waiting || state.Control == Mode::Follow)
         return false;
 
+    // An explicit stay or a separate owner takes priority over every automatic regroup path.
+    if (party.Human &&
+        (ai->HasStrategy("stay", BOT_STATE_NON_COMBAT) || driver->HasStrategy("stay", BOT_STATE_NON_COMBAT) ||
+         (ai->HasGameClientMaster() && ai->GetMaster() != driver->GetMaster())))
+    {
+        state.Walks = {};
+        state.Trails = {};
+        return false;
+    }
+
     if ((state.Control == Mode::Active || state.Control == Mode::Blocked) && DungeonKeys::RecoverLanding(bot))
         return true;
 
