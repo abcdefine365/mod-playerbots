@@ -21,7 +21,8 @@
 bool ShatterSpreadAction::Execute(Event /*event*/)
 {
     Unit* boss = FindThreatTarget(bot, "krystallus");
-    if (!boss || !botAI->CanMove() || bot->Unit::IsFalling())
+    if (!boss || !botAI->CanMove() || bot->Unit::IsFalling() || bot->GetTransport() || bot->GetVehicle() ||
+        bot->HasUnitState(UNIT_STATE_IN_FLIGHT) || botAI->HasStrategy("stay", BOT_STATE_COMBAT))
         return false;
 
     bool const slammed = bot->HasAura(SPELL_GROUND_SLAM) || bot->HasAura(DEBUFF_GROUND_SLAM);

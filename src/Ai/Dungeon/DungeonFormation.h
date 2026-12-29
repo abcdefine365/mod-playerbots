@@ -92,6 +92,37 @@ constexpr float ShotFloor(float minimum, bool ranged, float melee, float reach)
 
 float HunterFloor(Player* bot, Unit* target);
 
+enum class Shape
+{
+    Pack,
+    Front,
+    Flank,
+    Shelter,
+    Script
+};
+
+constexpr Shape FormationFor(unsigned entry, bool boss, bool casting)
+{
+    if (casting && boss)
+        return Shape::Script;
+    switch (entry)
+    {
+        case 23954:  // Ingvar
+        case 23980:
+            return Shape::Front;
+        case 26723:  // Keristrasza
+            return Shape::Flank;
+        case 36494:  // Garfrost
+            return Shape::Shelter;
+        case 27977:  // Krystallus
+        case 28923:  // Loken
+        case 36476:  // Ick
+            return Shape::Script;
+        default:
+            return boss ? Shape::Script : Shape::Pack;
+    }
+}
+
 bool Adjust(PlayerbotAI* ai, State& state, Player* tank, Player* healer, std::span<Player* const> party);
 void Finish(Player* bot, State& state);
 }  // namespace DungeonFormation

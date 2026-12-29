@@ -25,6 +25,7 @@
 #include "Spell.h"
 #include "SpellMgr.h"
 #include "Timer.h"
+#include "UKTriggers.h"
 
 namespace DungeonFormation
 {
@@ -329,22 +330,26 @@ bool Adjust(PlayerbotAI* ai, State& state, Player* tank, Player* healer, GroupVi
     if (!target || !target->IsCreature() || !target->IsAlive() || !target->IsInCombat() ||
         target->HasBreakableByDamageCrowdControlAura())
         return false;
-    if (target->IsNonMeleeSpellCast(false) && target->ToCreature()->IsDungeonBoss())
+    Shape const shape =
+        FormationFor(target->GetEntry(), target->ToCreature()->IsDungeonBoss(), target->IsNonMeleeSpellCast(false));
+    if (shape == Shape::Script || (shape == Shape::Front && Ingvar::NearbyAxe(bot, target)) ||
+        (shape == Shape::Flank && bot->GetAuraCount(48095) >= 2))
         return false;
     if (bot == healer)
         return Cover(bot, state, tank, party);
-    if (bot == tank && !target->ToCreature()->IsDungeonBoss())
+    if (bot == tank && (shape == Shape::Pack || shape == Shape::Front))
         return Anchor(bot, state, target, healer, party);
-    if (bot == tank || target->ToCreature()->IsDungeonBoss() || target->GetVictim() != tank ||
-        !bot->getAttackers().empty() || !Stable(state, target, now))
+    if (bot == tank || shape == Shape::Shelter || target->GetVictim() != tank || !bot->getAttackers().empty() ||
+        !Stable(state, target, now))
         return false;
     Unit* victim = bot->GetVictim();
     if (!victim)
         victim = ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
     if (victim != target)
         return false;
-    return PlayerbotAI::IsRanged(bot, true) ? Ranged(bot, state, healer, target, party)
-                                            : Melee(bot, state, target, tank, party, false);
+    if (PlayerbotAI::IsRanged(bot, true))
+        return shape == Shape::Pack && Ranged(bot, state, healer, target, party);
+    return Melee(bot, state, target, tank, party, shape == Shape::Flank);
 }
 
 }  // namespace DungeonFormation
