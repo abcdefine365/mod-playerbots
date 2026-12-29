@@ -2980,14 +2980,33 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
                 return TryPath(tank, healer->GetPosition());
             }
 
-            // A raider may hold a follower in combat without entering its melee attacker list.
-            if (!party.Human && tank->GetMapId() == MAP_GUNDRAK)
+            // A patrol can hold a follower in combat without staying in its melee attacker list.
+            if (!party.Human && (tank->GetMapId() == MAP_GUNDRAK || tank->GetMapId() == MAP_PIT_OF_SARON))
                 for (Player* ally : party.Members)
                     for (auto const& reference : ally->GetCombatManager().GetPvECombatRefs())
                     {
                         Unit* enemy = reference.second->GetOther(ally);
-                        if (enemy && enemy->IsAlive() && Eligible(tank, enemy))
+                        if (!enemy || !enemy->IsAlive())
+                            continue;
+                        bool const mine = tank->GetMapId() == MAP_PIT_OF_SARON;
+                        if (mine && (enemy->GetEntry() != 36877 || !ally->IsAlive() || !ally->IsInCombat() ||
+                                     enemy->HasBreakableByDamageCrowdControlAura()))
+                            continue;
+                        if (Eligible(tank, enemy))
                             return Engage(ai).Start(enemy);
+                        // The ambush slope puts the skeleton above acquisition height. Walk to the
+                        // engaged member before trying to attack. Never follow the mob into a new pack.
+                        if (mine && enemy->IsInMap(ally) && ally->IsValidAttackTarget(enemy) &&
+                            ally->IsWithinDistInMap(enemy, 24.0f) && tank->IsWithinDistInMap(ally, 45.0f) &&
+                            tank->GetExactDist(ally) > 5.0f && VoluntaryGround(tank) && ai->CanMove() &&
+                            !ai->HasStrategy("stay", BOT_STATE_NON_COMBAT))
+                        {
+                            uint32 const now = getMSTime();
+                            if (tank->isMoving() || getMSTimeDiff(state.NextCheck, now) < CheckInterval)
+                                return true;
+                            state.NextCheck = now;
+                            return TryPath(tank, ally->GetPosition(), true);
+                        }
                     }
         }
         // A portal or a patrol can get the tank into combat around a corner before a follower has a target.
