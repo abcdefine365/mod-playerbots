@@ -2152,6 +2152,26 @@ static bool UpdateGuide(PlayerbotAI* ai, MoveOwner& intent)
                 return DungeonKeys::LeaveBridgeDeck(bot);
         }
 
+        // A cleric can stay behind the corner after the commander dies. An idle survivor
+        // must get back in range to finish that fight before anyone can revive the tank.
+        if (bot->GetMapId() == MAP_THE_NEXUS && !bot->GetVictim() && bot->getAttackers().empty() && !bot->isMoving() &&
+            bot->movespline->Finalized() && VoluntaryGround(bot) && HasActiveParty(ai) &&
+            !ai->HasStrategy("stay", BOT_STATE_NON_COMBAT) && ai->CanMove())
+        {
+            auto const& refs = bot->GetCombatManager().GetPvECombatRefs();
+            Unit* enemy = refs.size() == 1 ? refs.begin()->second->GetOther(bot) : nullptr;
+            Party party;
+            if (enemy && (enemy->GetEntry() == 26803 || enemy->GetEntry() == 26805) && enemy->IsAlive() &&
+                bot->IsValidAttackTarget(enemy) && bot->IsWithinDistInMap(enemy, 90.0f) &&
+                (!bot->IsWithinDistInMap(enemy, 24.0f) || !bot->IsWithinLOSInMap(enemy)) && Inspect(bot, party) &&
+                !party.Human && !party.Leader->IsAlive())
+            {
+                PlayerbotAI* driver = GET_PLAYERBOT_AI(party.Leader);
+                if (driver && Current(Progress(driver), party) && Progress(driver).Control == Mode::Active)
+                    return TryPath(bot, enemy->GetPosition());
+            }
+        }
+
         // A passive caster or raider can retain real combat references without
         // appearing in the attacker's melee list. Recover a legal tank target.
         if ((bot->GetMapId() == MAP_THE_NEXUS || bot->GetMapId() == MAP_GUNDRAK) &&
