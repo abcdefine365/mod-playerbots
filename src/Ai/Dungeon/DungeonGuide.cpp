@@ -1532,8 +1532,11 @@ bool Update(PlayerbotAI* ai)
                                        victim->GetEntry() == 27639 && !bot->GetVehicle();
             // An idle airborne guardian is out of reach on foot. Let the normal flight
             // strategy remount and defend when the tank is already waiting on a drake.
-            bool const waitingToBoard = bot->GetMapId() == MAP_THE_OCULUS && victim->GetEntry() == 27638 &&
-                                        !bot->GetVehicle() && DungeonMount::Riding(quiet.Leader);
+            bool const waitingToBoard =
+                bot->GetMapId() == MAP_THE_OCULUS && !bot->GetVehicle() && DungeonMount::Riding(quiet.Leader) &&
+                (victim->GetEntry() == 27638 ||
+                 (bot == quiet.Healer && std::all_of(quiet.Members.begin(), quiet.Members.end(),
+                     [bot](Player* member) { return member == bot || DungeonMount::Riding(member); })));
             if (!driver || bot == quiet.Leader || !Current(Progress(driver), quiet) ||
                 (!strandedHealer && Progress(driver).Request) ||
                 (!strandedHealer && !separatedHealer && !idleWinder && !idleCullingTarget && !idleSorceress &&
