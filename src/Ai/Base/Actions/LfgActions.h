@@ -31,6 +31,9 @@ public:
 
     bool Execute(Event event) override;
     bool isUseful() override { return true; }
+
+private:
+    uint32 lastAnswered = 0;
 };
 
 class LfgRoleCheckAction : public LfgJoinAction

@@ -222,73 +222,48 @@ bool LfgRoleCheckAction::Execute(Event /*event*/)
 
 bool LfgAcceptAction::Execute(Event event)
 {
+    if (IsSelfBot(bot))
+        return false;
+
     uint32 id = AI_VALUE(uint32, "lfg proposal");
-
-    // Try accept if already stored
     if (id)
-    {
-        if (bot->IsInCombat() || bot->isDead())
-        {
-            WorldPacket* packet = new WorldPacket(CMSG_LFG_PROPOSAL_RESULT);
-            *packet << id << false;
-            bot->GetSession()->QueuePacket(packet);
-            return true;
-        }
-
         botAI->GetAiObjectContext()->GetValue<uint32>("lfg proposal")->Set(0);
+
+    if (!event.getPacket().empty())
+    {
+        WorldPacket packet(event.getPacket());
+        if (packet.size() - packet.rpos() < sizeof(uint32) * 2 + sizeof(uint8))
+            return false;
+        uint32 dungeon;
+        uint8 state;
+        packet >> dungeon >> state >> id;
+        if (state != LFG_PROPOSAL_INITIATING)
+            return false;
+    }
+
+    // The server broadcasts the same proposal to the entire group after each answer.
+    // A later update must not refresh the same applicant or retract an earlier acceptance.
+    if (!id || id == lastAnswered || sLFGMgr->GetState(bot->GetGUID()) != LFG_STATE_PROPOSAL)
+        return false;
+
+    lastAnswered = id;
+    bool const accept = !bot->IsInCombat() && bot->IsAlive();
+    if (accept)
         bot->ClearUnitState(UNIT_STATE_ALL_STATE);
+    WorldPacket* reply = new WorldPacket(CMSG_LFG_PROPOSAL_RESULT);
+    *reply << id << accept;
+    bot->GetSession()->QueuePacket(reply);
 
-        WorldPacket* packet = new WorldPacket(CMSG_LFG_PROPOSAL_RESULT);
-        *packet << id << true;
-        bot->GetSession()->QueuePacket(packet);
-
+    if (accept)
+    {
         if (RandomPlayerbotMgr::instance().IsRandomBot(bot) && !bot->GetGroup())
         {
             RandomPlayerbotMgr::instance().Refresh(bot);
             botAI->ResetStrategies();
         }
-
         botAI->Reset();
-        return true;
     }
-
-    // If we get the proposal packet, accept immediately
-    if (!event.getPacket().empty())
-    {
-        WorldPacket p(event.getPacket());
-        uint32 dungeonId;
-        uint8 state;
-        p >> dungeonId >> state >> id;
-
-        if (id)
-        {
-            if (bot->IsInCombat() || bot->isDead())
-            {
-                WorldPacket* packet = new WorldPacket(CMSG_LFG_PROPOSAL_RESULT);
-                *packet << id << false;
-                bot->GetSession()->QueuePacket(packet);
-                return true;
-            }
-
-            botAI->GetAiObjectContext()->GetValue<uint32>("lfg proposal")->Set(0);
-            bot->ClearUnitState(UNIT_STATE_ALL_STATE);
-
-            WorldPacket* packet = new WorldPacket(CMSG_LFG_PROPOSAL_RESULT);
-            *packet << id << true;
-            bot->GetSession()->QueuePacket(packet);
-
-            if (RandomPlayerbotMgr::instance().IsRandomBot(bot) && !bot->GetGroup())
-            {
-                RandomPlayerbotMgr::instance().Refresh(bot);
-                botAI->ResetStrategies();
-            }
-
-            botAI->Reset();
-            return true;
-        }
-    }
-
-    return false;
+    return true;
 }
 
 bool LfgLeaveAction::Execute(Event /*event*/)
